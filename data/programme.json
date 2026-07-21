@@ -1,0 +1,2999 @@
+{
+ "meta": {
+  "version": 1,
+  "units": "kg",
+  "totalSessions": 200,
+  "lifts": [
+   {
+    "key": "squat",
+    "name": "Back Squat",
+    "short": "Squat",
+    "type": "barbell"
+   },
+   {
+    "key": "bench",
+    "name": "Bench Press",
+    "short": "Bench",
+    "type": "barbell"
+   },
+   {
+    "key": "deadlift",
+    "name": "Deadlift",
+    "short": "Deadlift",
+    "type": "barbell"
+   },
+   {
+    "key": "pullup",
+    "name": "Weighted Pull-up (added load)",
+    "short": "Pull-up",
+    "type": "addedload"
+   }
+  ],
+  "slots": [
+   "A",
+   "B",
+   "C",
+   "D",
+   "E"
+  ]
+ },
+ "phases": [
+  {
+   "id": 1,
+   "name": "Phase 1",
+   "subtitle": "The Build",
+   "weekStart": 1,
+   "weekEnd": 20,
+   "targetMode": "fixed",
+   "sessions": 100,
+   "calories": "~3,050–3,100/day",
+   "retestWeek": 20
+  },
+  {
+   "id": 2,
+   "name": "Phase 2",
+   "subtitle": "Peak Strength & Power",
+   "weekStart": 21,
+   "weekEnd": 30,
+   "targetMode": "percent",
+   "sessions": 50,
+   "calories": "~2,850–2,950/day",
+   "retestWeek": 30
+  },
+  {
+   "id": 3,
+   "name": "Phase 3",
+   "subtitle": "Cut & Reveal",
+   "weekStart": 31,
+   "weekEnd": 40,
+   "targetMode": "percent",
+   "sessions": 50,
+   "calories": "~2,250–2,350/day",
+   "retestWeek": 40
+  }
+ ],
+ "templates": {
+  "1": {
+   "A": {
+    "slot": "A",
+    "name": "Squat Strength",
+    "focus": "Lower Body",
+    "duration": 55,
+    "mainLift": "squat",
+    "mainLiftName": "Back Squat",
+    "accessories": [
+     {
+      "name": "Romanian Deadlift",
+      "scheme": "3×8-10",
+      "note": "Controlled eccentric"
+     },
+     {
+      "name": "Bulgarian Split Squat",
+      "scheme": "3×8/leg"
+     },
+     {
+      "name": "Leg Curl",
+      "scheme": "3×10-12"
+     },
+     {
+      "name": "Standing Calf Raise",
+      "scheme": "3×12-15"
+     }
+    ]
+   },
+   "B": {
+    "slot": "B",
+    "name": "Push / Bench",
+    "focus": "Upper Body",
+    "duration": 50,
+    "mainLift": "bench",
+    "mainLiftName": "Bench Press",
+    "accessories": [
+     {
+      "name": "Overhead Press",
+      "scheme": "3×6-8"
+     },
+     {
+      "name": "Incline DB Press",
+      "scheme": "3×8-10"
+     },
+     {
+      "name": "Cable Lateral Raise",
+      "scheme": "3×12-15"
+     },
+     {
+      "name": "Triceps Rope Pushdown",
+      "scheme": "3×10-12"
+     }
+    ]
+   },
+   "C": {
+    "slot": "C",
+    "name": "Athletic Conditioning",
+    "focus": "Conditioning",
+    "duration": 40,
+    "mainLift": null,
+    "conditioning": {
+     "description": "Interval-based, not steady state. Rotate weekly between the two formats.",
+     "formats": [
+      "Sled/Bike Sprint Intervals — 8-10 rounds of 20-30s max effort, 60-90s rest",
+      "Mixed Circuit — 4 rounds: KB swings ×15, box jumps ×8, battle ropes 30s, plank 45s (90s rest)"
+     ]
+    }
+   },
+   "D": {
+    "slot": "D",
+    "name": "Posterior Chain",
+    "focus": "Lower Body",
+    "duration": 55,
+    "mainLift": "deadlift",
+    "mainLiftName": "Deadlift",
+    "accessories": [
+     {
+      "name": "Front Squat or Leg Press",
+      "scheme": "3×8-10"
+     },
+     {
+      "name": "Walking Lunge",
+      "scheme": "3×10/leg"
+     },
+     {
+      "name": "Hip Thrust",
+      "scheme": "3×10-12"
+     },
+     {
+      "name": "Hanging Leg Raise",
+      "scheme": "3×12-15"
+     }
+    ]
+   },
+   "E": {
+    "slot": "E",
+    "name": "Pull + Arms/Shoulders",
+    "focus": "Upper Body",
+    "duration": 50,
+    "mainLift": "pullup",
+    "mainLiftName": "Weighted Pull-ups",
+    "accessories": [
+     {
+      "name": "Barbell Row",
+      "scheme": "3×8-10"
+     },
+     {
+      "name": "Face Pull",
+      "scheme": "3×12-15"
+     },
+     {
+      "name": "DB Bicep Curl",
+      "scheme": "3×10-12"
+     },
+     {
+      "name": "Rear Delt Fly",
+      "scheme": "2×12-15"
+     }
+    ]
+   }
+  },
+  "2": {
+   "A": {
+    "slot": "A",
+    "name": "Squat Strength/Power",
+    "focus": "Lower Body",
+    "duration": 55,
+    "mainLift": "squat",
+    "mainLiftName": "Back Squat",
+    "accessories": [
+     {
+      "name": "Box Jump or Jump Squat",
+      "scheme": "4×3",
+      "note": "Explosive, full recovery"
+     },
+     {
+      "name": "Romanian Deadlift",
+      "scheme": "3×6-8"
+     },
+     {
+      "name": "Bulgarian Split Squat",
+      "scheme": "2×8/leg"
+     },
+     {
+      "name": "Standing Calf Raise",
+      "scheme": "2×12-15"
+     }
+    ]
+   },
+   "B": {
+    "slot": "B",
+    "name": "Push Strength/Power",
+    "focus": "Upper Body",
+    "duration": 50,
+    "mainLift": "bench",
+    "mainLiftName": "Bench Press",
+    "accessories": [
+     {
+      "name": "Plyo Push-up or Med Ball Chest Pass",
+      "scheme": "4×3-5",
+      "note": "Explosive"
+     },
+     {
+      "name": "Overhead Press",
+      "scheme": "3×5-6"
+     },
+     {
+      "name": "Cable Lateral Raise",
+      "scheme": "2×12-15"
+     },
+     {
+      "name": "Triceps Rope Pushdown",
+      "scheme": "2×10-12"
+     }
+    ]
+   },
+   "C": {
+    "slot": "C",
+    "name": "Power & Speed",
+    "focus": "Conditioning",
+    "duration": 40,
+    "mainLift": null,
+    "conditioning": {
+     "description": "Sharper, sport-like output.",
+     "formats": [
+      "6-8 × 20m sprint/shuttle repeats, full recovery (90-120s)",
+      "Agility ladder + change-of-direction circuit, 5 rounds, 60s work/60s rest"
+     ]
+    }
+   },
+   "D": {
+    "slot": "D",
+    "name": "Posterior Chain/Power",
+    "focus": "Lower Body",
+    "duration": 55,
+    "mainLift": "deadlift",
+    "mainLiftName": "Deadlift",
+    "accessories": [
+     {
+      "name": "Broad Jump",
+      "scheme": "4×3",
+      "note": "Explosive"
+     },
+     {
+      "name": "Front Squat",
+      "scheme": "3×5-6"
+     },
+     {
+      "name": "Hip Thrust",
+      "scheme": "2×8-10"
+     },
+     {
+      "name": "Hanging Leg Raise",
+      "scheme": "2×12-15"
+     }
+    ]
+   },
+   "E": {
+    "slot": "E",
+    "name": "Pull + Power",
+    "focus": "Upper Body",
+    "duration": 50,
+    "mainLift": "pullup",
+    "mainLiftName": "Weighted Pull-ups",
+    "accessories": [
+     {
+      "name": "Explosive Row (fast concentric)",
+      "scheme": "4×5"
+     },
+     {
+      "name": "Face Pull",
+      "scheme": "2×12-15"
+     },
+     {
+      "name": "DB Bicep Curl",
+      "scheme": "2×10-12"
+     }
+    ]
+   }
+  },
+  "3": {
+   "A": {
+    "slot": "A",
+    "name": "Squat",
+    "focus": "Lower Body",
+    "duration": 45,
+    "mainLift": "squat",
+    "mainLiftName": "Back Squat",
+    "accessories": [
+     {
+      "name": "Leg Press or Split Squat",
+      "scheme": "2×10"
+     },
+     {
+      "name": "Leg Curl",
+      "scheme": "2×10-12"
+     }
+    ]
+   },
+   "B": {
+    "slot": "B",
+    "name": "Push",
+    "focus": "Upper Body",
+    "duration": 40,
+    "mainLift": "bench",
+    "mainLiftName": "Bench Press",
+    "accessories": [
+     {
+      "name": "Overhead Press",
+      "scheme": "2×6-8"
+     },
+     {
+      "name": "Lateral Raise",
+      "scheme": "2×12-15"
+     }
+    ]
+   },
+   "C": {
+    "slot": "C",
+    "name": "Fat-Loss Intervals",
+    "focus": "Conditioning",
+    "duration": 45,
+    "mainLift": null,
+    "conditioning": {
+     "description": "Higher work-to-rest ratio for extra calorie burn, capped under 45 min.",
+     "formats": [
+      "10-12 rounds: 30s hard effort (sprint/bike/sled), 45s rest — optional 5-min bodyweight finisher if energy allows"
+     ]
+    }
+   },
+   "D": {
+    "slot": "D",
+    "name": "Posterior Chain",
+    "focus": "Lower Body",
+    "duration": 45,
+    "mainLift": "deadlift",
+    "mainLiftName": "Deadlift",
+    "accessories": [
+     {
+      "name": "Hip Thrust",
+      "scheme": "2×10"
+     },
+     {
+      "name": "Walking Lunge",
+      "scheme": "2×10/leg"
+     }
+    ]
+   },
+   "E": {
+    "slot": "E",
+    "name": "Pull",
+    "focus": "Upper Body",
+    "duration": 40,
+    "mainLift": "pullup",
+    "mainLiftName": "Weighted Pull-ups",
+    "accessories": [
+     {
+      "name": "Barbell/Cable Row",
+      "scheme": "2×8-10"
+     },
+     {
+      "name": "Face Pull + Curl superset",
+      "scheme": "2×12-15 each"
+     }
+    ]
+   }
+  }
+ },
+ "weeks": [
+  {
+   "week": 1,
+   "phase": 1,
+   "mesocycle": "M1",
+   "label": "Technique & Base",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "5",
+       "kg": 95,
+       "pct": null,
+       "kgRange": null
+      }
+     ],
+     "note": "Test feel"
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "5",
+       "kg": 75,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 1,
+       "reps": "AMRAP",
+       "kg": 140,
+       "pct": null,
+       "kgRange": null,
+       "note": "AMRAP test @ ~140kg to find working max"
+      }
+     ],
+     "note": "AMRAP test"
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 1,
+       "reps": "max",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        0,
+        0
+       ],
+       "note": "Bodyweight — baseline max reps"
+      }
+     ],
+     "note": "Baseline"
+    }
+   }
+  },
+  {
+   "week": 2,
+   "phase": 1,
+   "mesocycle": "M1",
+   "label": "Technique & Base",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "5",
+       "kg": 97.5,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "5",
+       "kg": 77.5,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "5",
+       "kg": 130,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "6-8",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        0,
+        5
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 3,
+   "phase": 1,
+   "mesocycle": "M1",
+   "label": "Technique & Base",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "5",
+       "kg": 100,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "5",
+       "kg": 80,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "5",
+       "kg": 135,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "6-8",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        2.5,
+        7.5
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 4,
+   "phase": 1,
+   "mesocycle": "M1",
+   "label": "Technique & Base",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "5",
+       "kg": 102.5,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "5",
+       "kg": 82.5,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "5",
+       "kg": 140,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "6-8",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        5,
+        10
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 5,
+   "phase": 1,
+   "mesocycle": "M1",
+   "label": "Deload",
+   "isDeload": true,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "5",
+       "kg": 80,
+       "pct": null,
+       "kgRange": null
+      }
+     ],
+     "note": "Light"
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "5",
+       "kg": 65,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "5",
+       "kg": 110,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "8",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        0,
+        0
+       ],
+       "note": "Bodyweight only"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 6,
+   "phase": 1,
+   "mesocycle": "M2",
+   "label": "Strength-Hypertrophy",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "6",
+       "kg": 105,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "6",
+       "kg": 85,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "4",
+       "kg": 145,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "6-8",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        7.5,
+        12.5
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 7,
+   "phase": 1,
+   "mesocycle": "M2",
+   "label": "Strength-Hypertrophy",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "6",
+       "kg": 107.5,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "6",
+       "kg": 87.5,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "4",
+       "kg": 150,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "6-8",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        10,
+        15
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 8,
+   "phase": 1,
+   "mesocycle": "M2",
+   "label": "Strength-Hypertrophy",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "6",
+       "kg": 110,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "6",
+       "kg": 90,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "4",
+       "kg": 155,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "6-8",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        12.5,
+        17.5
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 9,
+   "phase": 1,
+   "mesocycle": "M2",
+   "label": "Strength-Hypertrophy",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "6",
+       "kg": 112.5,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "6",
+       "kg": 92.5,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "4",
+       "kg": 160,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "6-8",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        15,
+        20
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 10,
+   "phase": 1,
+   "mesocycle": "M2",
+   "label": "Deload",
+   "isDeload": true,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "5",
+       "kg": 90,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "5",
+       "kg": 72.5,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "5",
+       "kg": 125,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "10",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        0,
+        0
+       ],
+       "note": "Bodyweight"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 11,
+   "phase": 1,
+   "mesocycle": "M3",
+   "label": "Strength Focus",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "5",
+       "kg": 115,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "5",
+       "kg": 95,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "3",
+       "kg": 165,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "5-6",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        17.5,
+        22.5
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 12,
+   "phase": 1,
+   "mesocycle": "M3",
+   "label": "Strength Focus",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "5",
+       "kg": 117.5,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "5",
+       "kg": 97.5,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "3",
+       "kg": 170,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "5-6",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        20,
+        25
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 13,
+   "phase": 1,
+   "mesocycle": "M3",
+   "label": "Strength Focus",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "5",
+       "kg": 120,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "5",
+       "kg": 100,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "3",
+       "kg": 175,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "5-6",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        22.5,
+        27.5
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 14,
+   "phase": 1,
+   "mesocycle": "M3",
+   "label": "Strength Focus",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "5",
+       "kg": 122.5,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "5",
+       "kg": 102.5,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 5,
+       "reps": "3",
+       "kg": 180,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "5-6",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        25,
+        30
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 15,
+   "phase": 1,
+   "mesocycle": "M3",
+   "label": "Deload",
+   "isDeload": true,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "5",
+       "kg": 100,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "5",
+       "kg": 82.5,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "5",
+       "kg": 145,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "10",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        0,
+        0
+       ],
+       "note": "Bodyweight"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 16,
+   "phase": 1,
+   "mesocycle": "M4",
+   "label": "Peak of Phase 1",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "5",
+       "kg": 125,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "5",
+       "kg": 105,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "3",
+       "kg": 185,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "5",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        27.5,
+        32.5
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 17,
+   "phase": 1,
+   "mesocycle": "M4",
+   "label": "Peak of Phase 1",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "4",
+       "kg": 127.5,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "4",
+       "kg": 107.5,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "3",
+       "kg": 190,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "5",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        30,
+        35
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 18,
+   "phase": 1,
+   "mesocycle": "M4",
+   "label": "Peak of Phase 1",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "4",
+       "kg": 130,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "4",
+       "kg": 110,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "3",
+       "kg": 195,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "5",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        32.5,
+        37.5
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 19,
+   "phase": 1,
+   "mesocycle": "M4",
+   "label": "Peak of Phase 1",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "3",
+       "kg": 132.5,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "3",
+       "kg": 112.5,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "2",
+       "kg": 200,
+       "pct": null,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 1,
+       "reps": "max",
+       "kg": null,
+       "pct": null,
+       "kgRange": null,
+       "note": "New pull-up max attempt"
+      }
+     ],
+     "note": "Max attempt"
+    }
+   }
+  },
+  {
+   "week": 20,
+   "phase": 1,
+   "mesocycle": "M4",
+   "label": "Test Week",
+   "isDeload": false,
+   "isTest": true,
+   "lifts": {
+    "squat": {
+     "segments": [],
+     "note": "New 1RM test"
+    },
+    "bench": {
+     "segments": [],
+     "note": "New 1RM test"
+    },
+    "deadlift": {
+     "segments": [],
+     "note": "New 1RM test"
+    },
+    "pullup": {
+     "segments": [],
+     "note": "Max reps test"
+    }
+   }
+  },
+  {
+   "week": 21,
+   "phase": 2,
+   "mesocycle": "A",
+   "label": "Peak Strength & Power",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "5",
+       "kg": null,
+       "pct": 78,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "5",
+       "kg": null,
+       "pct": 78,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "4",
+       "kg": null,
+       "pct": 80,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "6",
+       "kg": null,
+       "pct": 70,
+       "kgRange": null,
+       "note": "% of tested added-load"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 22,
+   "phase": 2,
+   "mesocycle": "A",
+   "label": "Peak Strength & Power",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "5",
+       "kg": null,
+       "pct": 80,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "5",
+       "kg": null,
+       "pct": 80,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "4",
+       "kg": null,
+       "pct": 82,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "6",
+       "kg": null,
+       "pct": 75,
+       "kgRange": null
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 23,
+   "phase": 2,
+   "mesocycle": "A",
+   "label": "Peak Strength & Power",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "4",
+       "kg": null,
+       "pct": 82,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "4",
+       "kg": null,
+       "pct": 82,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "3",
+       "kg": null,
+       "pct": 84,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "5",
+       "kg": null,
+       "pct": 80,
+       "kgRange": null
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 24,
+   "phase": 2,
+   "mesocycle": "A",
+   "label": "Peak Strength & Power",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "4",
+       "kg": null,
+       "pct": 84,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "4",
+       "kg": null,
+       "pct": 84,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "3",
+       "kg": null,
+       "pct": 86,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "5",
+       "kg": null,
+       "pct": 82,
+       "kgRange": null
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 25,
+   "phase": 2,
+   "mesocycle": "A",
+   "label": "Deload",
+   "isDeload": true,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "5",
+       "kg": null,
+       "pct": 65,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "5",
+       "kg": null,
+       "pct": 65,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "5",
+       "kg": null,
+       "pct": 65,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "8",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        0,
+        0
+       ],
+       "note": "Bodyweight only"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 26,
+   "phase": 2,
+   "mesocycle": "B",
+   "label": "Peak Strength & Power",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "3",
+       "kg": null,
+       "pct": 86,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "3",
+       "kg": null,
+       "pct": 86,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "3",
+       "kg": null,
+       "pct": 88,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "5",
+       "kg": null,
+       "pct": 85,
+       "kgRange": null
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 27,
+   "phase": 2,
+   "mesocycle": "B",
+   "label": "Peak Strength & Power",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "3",
+       "kg": null,
+       "pct": 88,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "3",
+       "kg": null,
+       "pct": 88,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "2",
+       "kg": null,
+       "pct": 90,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 4,
+       "reps": "4",
+       "kg": null,
+       "pct": 88,
+       "kgRange": null
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 28,
+   "phase": 2,
+   "mesocycle": "B",
+   "label": "Peak Strength & Power",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "2",
+       "kg": null,
+       "pct": 90,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "2",
+       "kg": null,
+       "pct": 90,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "2",
+       "kg": null,
+       "pct": 91,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "4",
+       "kg": null,
+       "pct": 90,
+       "kgRange": null
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 29,
+   "phase": 2,
+   "mesocycle": "B",
+   "label": "Peak Strength & Power",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "2",
+       "kg": null,
+       "pct": 92,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "2",
+       "kg": null,
+       "pct": 92,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 2,
+       "reps": "2",
+       "kg": null,
+       "pct": 93,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 3,
+       "reps": "3",
+       "kg": null,
+       "pct": 92,
+       "kgRange": null
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 30,
+   "phase": 2,
+   "mesocycle": "B",
+   "label": "Test Week",
+   "isDeload": false,
+   "isTest": true,
+   "lifts": {
+    "squat": {
+     "segments": [],
+     "note": "Retest 1RM"
+    },
+    "bench": {
+     "segments": [],
+     "note": "Retest 1RM"
+    },
+    "deadlift": {
+     "segments": [],
+     "note": "Retest 1RM"
+    },
+    "pullup": {
+     "segments": [],
+     "note": "Retest max added load"
+    }
+   }
+  },
+  {
+   "week": 31,
+   "phase": 3,
+   "mesocycle": "A",
+   "label": "Cut & Reveal",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "3",
+       "kg": null,
+       "pct": 85,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "6",
+       "kg": null,
+       "pct": 70,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "3",
+       "kg": null,
+       "pct": 85,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "6",
+       "kg": null,
+       "pct": 70,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "3",
+       "kg": null,
+       "pct": 85,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "6",
+       "kg": null,
+       "pct": 70,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "5",
+       "kg": null,
+       "pct": 85,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "8",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        0,
+        0
+       ],
+       "note": "Lighter / bodyweight backoff"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 32,
+   "phase": 3,
+   "mesocycle": "A",
+   "label": "Cut & Reveal",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "3",
+       "kg": null,
+       "pct": 86,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "6",
+       "kg": null,
+       "pct": 70,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "3",
+       "kg": null,
+       "pct": 86,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "6",
+       "kg": null,
+       "pct": 70,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "3",
+       "kg": null,
+       "pct": 86,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "6",
+       "kg": null,
+       "pct": 70,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "5",
+       "kg": null,
+       "pct": 87.5,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "8",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        0,
+        0
+       ],
+       "note": "Lighter / bodyweight backoff"
+      }
+     ],
+     "note": "+2.5% (derived)"
+    }
+   }
+  },
+  {
+   "week": 33,
+   "phase": 3,
+   "mesocycle": "A",
+   "label": "Cut & Reveal",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "2",
+       "kg": null,
+       "pct": 88,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "5",
+       "kg": null,
+       "pct": 70,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "2",
+       "kg": null,
+       "pct": 88,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "5",
+       "kg": null,
+       "pct": 70,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "2",
+       "kg": null,
+       "pct": 88,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "5",
+       "kg": null,
+       "pct": 70,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "5",
+       "kg": null,
+       "pct": 90,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "8",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        0,
+        0
+       ],
+       "note": "Lighter / bodyweight backoff"
+      }
+     ],
+     "note": "+2.5% (derived)"
+    }
+   }
+  },
+  {
+   "week": 34,
+   "phase": 3,
+   "mesocycle": "A",
+   "label": "Cut & Reveal",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "2",
+       "kg": null,
+       "pct": 90,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "5",
+       "kg": null,
+       "pct": 68,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "2",
+       "kg": null,
+       "pct": 90,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "5",
+       "kg": null,
+       "pct": 68,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "2",
+       "kg": null,
+       "pct": 90,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "5",
+       "kg": null,
+       "pct": 68,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "5",
+       "kg": null,
+       "pct": 92.5,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "8",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        0,
+        0
+       ],
+       "note": "Lighter / bodyweight backoff"
+      }
+     ],
+     "note": "+2.5% (derived)"
+    }
+   }
+  },
+  {
+   "week": 35,
+   "phase": 3,
+   "mesocycle": "A",
+   "label": "Deload",
+   "isDeload": true,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 2,
+       "reps": "5",
+       "kg": null,
+       "pct": 60,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 2,
+       "reps": "5",
+       "kg": null,
+       "pct": 60,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 2,
+       "reps": "5",
+       "kg": null,
+       "pct": 60,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "work",
+       "sets": 2,
+       "reps": "8",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        0,
+        0
+       ],
+       "note": "Bodyweight"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "week": 36,
+   "phase": 3,
+   "mesocycle": "B",
+   "label": "Final Push",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "2",
+       "kg": null,
+       "pct": 90,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "5",
+       "kg": null,
+       "pct": 70,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "2",
+       "kg": null,
+       "pct": 90,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "5",
+       "kg": null,
+       "pct": 70,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "2",
+       "kg": null,
+       "pct": 90,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "5",
+       "kg": null,
+       "pct": 70,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "5",
+       "kg": null,
+       "pct": 95,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "8",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        0,
+        0
+       ],
+       "note": "Lighter / bodyweight backoff"
+      }
+     ],
+     "note": "+2.5% from wk34 (derived)"
+    }
+   }
+  },
+  {
+   "week": 37,
+   "phase": 3,
+   "mesocycle": "B",
+   "label": "Final Push",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "2",
+       "kg": null,
+       "pct": 91,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "4",
+       "kg": null,
+       "pct": 70,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "2",
+       "kg": null,
+       "pct": 91,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "4",
+       "kg": null,
+       "pct": 70,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "2",
+       "kg": null,
+       "pct": 91,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "4",
+       "kg": null,
+       "pct": 70,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "5",
+       "kg": null,
+       "pct": 97.5,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "8",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        0,
+        0
+       ],
+       "note": "Lighter / bodyweight backoff"
+      }
+     ],
+     "note": "+2.5% (derived)"
+    }
+   }
+  },
+  {
+   "week": 38,
+   "phase": 3,
+   "mesocycle": "B",
+   "label": "Final Push",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "1-2",
+       "kg": null,
+       "pct": 92,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "4",
+       "kg": null,
+       "pct": 68,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "1-2",
+       "kg": null,
+       "pct": 92,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "4",
+       "kg": null,
+       "pct": 68,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "1-2",
+       "kg": null,
+       "pct": 92,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "4",
+       "kg": null,
+       "pct": 68,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "5",
+       "kg": null,
+       "pct": 100,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "8",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        0,
+        0
+       ],
+       "note": "Lighter / bodyweight backoff"
+      }
+     ],
+     "note": "+2.5% (derived)"
+    }
+   }
+  },
+  {
+   "week": 39,
+   "phase": 3,
+   "mesocycle": "B",
+   "label": "Final Push",
+   "isDeload": false,
+   "isTest": false,
+   "lifts": {
+    "squat": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "1",
+       "kg": null,
+       "pct": 93,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 1,
+       "reps": "5",
+       "kg": null,
+       "pct": 65,
+       "kgRange": null
+      }
+     ]
+    },
+    "bench": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "1",
+       "kg": null,
+       "pct": 93,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 1,
+       "reps": "5",
+       "kg": null,
+       "pct": 65,
+       "kgRange": null
+      }
+     ]
+    },
+    "deadlift": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "1",
+       "kg": null,
+       "pct": 93,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 1,
+       "reps": "5",
+       "kg": null,
+       "pct": 65,
+       "kgRange": null
+      }
+     ]
+    },
+    "pullup": {
+     "segments": [
+      {
+       "label": "top",
+       "sets": 1,
+       "reps": "5",
+       "kg": null,
+       "pct": 100,
+       "kgRange": null
+      },
+      {
+       "label": "backoff",
+       "sets": 2,
+       "reps": "8",
+       "kg": null,
+       "pct": null,
+       "kgRange": [
+        0,
+        0
+       ],
+       "note": "Lighter / bodyweight backoff"
+      }
+     ],
+     "note": "Hold — focus recovery (derived)"
+    }
+   }
+  },
+  {
+   "week": 40,
+   "phase": 3,
+   "mesocycle": "B",
+   "label": "Test / Photos",
+   "isDeload": false,
+   "isTest": true,
+   "lifts": {
+    "squat": {
+     "segments": [],
+     "note": "Test top single or leave in the tank — your call"
+    },
+    "bench": {
+     "segments": [],
+     "note": "Test top single or leave in the tank — your call"
+    },
+    "deadlift": {
+     "segments": [],
+     "note": "Test top single or leave in the tank — your call"
+    },
+    "pullup": {
+     "segments": [],
+     "note": "Max reps test"
+    }
+   }
+  }
+ ]
+}
