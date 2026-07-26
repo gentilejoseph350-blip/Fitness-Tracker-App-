@@ -18,19 +18,28 @@ dependencies at runtime**. Open it, add it to your phone, log your lifts.
   calculate each working weight from your **current 1RM × the session's %**, rounded to
   your chosen increment. Tap into a session to log what you *actually* lifted — that's
   saved as your log and **never changes your 1RM** unless you say so.
-- **Editable 1RMs** — squat, bench, deadlift and pull-up added-load live in Settings.
-  Retest weeks (20 / 30 / 40) turn the session card into a "test & bank a new 1RM"
-  prompt that re-drives every calculated weight after it.
-- **Per-session logging** — actual weight, reps and a free-text notes field for the main
-  lift; a simple tick-list for accessories. Conditioning (session C) is a format toggle
-  plus notes.
+- **Editable 1RMs** — squat, bench, deadlift and pull-up added-load live in Settings
+  behind an explicit **Save** button, so nothing changes until you commit it. Retest
+  weeks (20 / 30 / 40) turn the session card into a "test & bank a new 1RM" prompt that
+  re-drives every calculated weight after it.
+- **Per-set logging** — each compound movement gives a weight box per prescription line
+  and a **reps box for every set** (so a 4×5 is four boxes; Phase 3 splits into a top
+  set + back-off), letting you record exactly how many reps you hit at each set.
+- **Accessory weight estimates** — every supplementary exercise shows a suggested weight
+  (anchored to your 1RMs or a sensible base, nudging up ~2.5–5 kg per week within each
+  block). It's editable and saved per session, and bodyweight/plyometric moves are
+  labelled instead. Tick to mark done.
+- **Notes** — a free-text field per session for how it felt, RPE, anything worth
+  remembering. Conditioning (session C) is a format toggle plus notes.
 - **Progress counter** — a prominent **X / 200** with a per-phase breakdown
   (P1 X/100 · P2 X/50 · P3 X/50).
 - **History** — every completed session, grouped by week, newest first, with weights and
   notes.
 - **Progress charts** — a line chart per main lift built from your **logged actual
   weights** (not just the targets), so you see real progression.
-- **Backup** — export/import your data as JSON from Settings.
+- **Backup & share** — from Settings: **Copy progress for Claude** puts a readable
+  markdown summary on your clipboard to paste into a chat for AI insights, and
+  Export / Copy / Import JSON is your full device backup.
 
 ## Running / installing it
 

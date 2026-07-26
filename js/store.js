@@ -46,6 +46,17 @@
     s.oneRepMaxes = Object.assign({}, d.oneRepMaxes, s.oneRepMaxes || {});
     s.oneRepMaxHistory = Array.isArray(s.oneRepMaxHistory) ? s.oneRepMaxHistory : d.oneRepMaxHistory;
     s.logs = s.logs && typeof s.logs === "object" ? s.logs : {};
+    Object.keys(s.logs).forEach(function (id) {
+      var l = s.logs[id];
+      if (!l || typeof l !== "object") { delete s.logs[id]; return; }
+      if (!l.segWeights) l.segWeights = {};
+      if (!l.setReps) l.setReps = {};
+      if (!l.accessoriesDone) l.accessoriesDone = {};
+      if (!l.accessoryWeights) l.accessoryWeights = {};
+      // fold legacy single weight/reps into the per-set shape
+      if (l.actualWeight != null && Object.keys(l.segWeights).length === 0) l.segWeights["0"] = Number(l.actualWeight);
+      if (l.actualReps != null && l.actualReps !== "" && Object.keys(l.setReps).length === 0) l.setReps["0"] = l.actualReps;
+    });
     s.settings = Object.assign({}, d.settings, s.settings || {});
     if (typeof s.settings.roundingKg !== "number") s.settings.roundingKg = 2.5;
     if (typeof s.settings.currentWeek !== "number") s.settings.currentWeek = 1;
@@ -99,9 +110,66 @@
 
   function ensureLog(id) {
     if (!state.logs[id]) {
-      state.logs[id] = { done: false, actualWeight: null, actualReps: null, notes: "", accessoriesDone: {}, format: 1 };
+      state.logs[id] = {
+        done: false, notes: "", format: 1,
+        segWeights: {},        // { segIndex: kg used for that prescription line }
+        setReps: {},           // { globalSetIndex: reps achieved }
+        accessoriesDone: {},   // { accessoryName: true }
+        accessoryWeights: {}   // { accessoryName: kg used }
+      };
     }
-    return state.logs[id];
+    var l = state.logs[id];
+    if (!l.segWeights) l.segWeights = {};
+    if (!l.setReps) l.setReps = {};
+    if (!l.accessoriesDone) l.accessoriesDone = {};
+    if (!l.accessoryWeights) l.accessoryWeights = {};
+    return l;
+  }
+
+  function setSegWeight(id, segIndex, kg) {
+    var l = ensureLog(id);
+    if (kg == null || kg === "" || isNaN(kg)) delete l.segWeights[segIndex];
+    else l.segWeights[segIndex] = Number(kg);
+    scheduleSave();
+    return l;
+  }
+
+  function setSetReps(id, setIndex, reps) {
+    var l = ensureLog(id);
+    if (reps == null || reps === "") delete l.setReps[setIndex];
+    else l.setReps[setIndex] = reps;
+    scheduleSave();
+    return l;
+  }
+
+  function setAccessoryWeight(id, name, kg) {
+    var l = ensureLog(id);
+    if (kg == null || kg === "" || isNaN(kg)) delete l.accessoryWeights[name];
+    else l.accessoryWeights[name] = Number(kg);
+    scheduleSave();
+    return l;
+  }
+
+  // Representative "session weight" for a main lift (the heaviest logged line).
+  function mainWeight(l) {
+    if (l && l.segWeights) {
+      var vals = Object.keys(l.segWeights).map(function (k) { return Number(l.segWeights[k]); })
+        .filter(function (n) { return !isNaN(n); });
+      if (vals.length) return Math.max.apply(null, vals);
+    }
+    if (l && l.actualWeight != null && !isNaN(l.actualWeight)) return Number(l.actualWeight); // legacy
+    return null;
+  }
+
+  // "5,5,4,3" from per-set reps (in set order).
+  function repsSummary(l) {
+    if (l && l.setReps) {
+      var keys = Object.keys(l.setReps).map(Number).sort(function (a, b) { return a - b; });
+      var arr = keys.map(function (k) { return l.setReps[k]; }).filter(function (v) { return v != null && v !== ""; });
+      if (arr.length) return arr.join(",");
+    }
+    if (l && l.actualReps != null && l.actualReps !== "") return String(l.actualReps); // legacy
+    return null;
   }
 
   function patchLog(id, patch) {
@@ -175,13 +243,14 @@
   // available, else orders by week. Returns [{week, kg, reps, date}]
   function liftSeries(liftKey) {
     var pts = [];
+    var slot = slotForLift(liftKey);
+    if (!slot) return pts;
     for (var w = 1; w <= 40; w++) {
-      var phaseId = Calc.phaseOfWeek(w).id;
-      var slot = slotForLift(liftKey);
-      if (!slot) continue;
       var l = state.logs[sid(w, slot)];
-      if (l && l.done && l.actualWeight != null && !isNaN(l.actualWeight)) {
-        pts.push({ week: w, kg: Number(l.actualWeight), reps: l.actualReps, date: l.completedAt || null });
+      if (!l || !l.done) continue;
+      var kg = mainWeight(l);
+      if (kg != null && !isNaN(kg)) {
+        pts.push({ week: w, kg: kg, reps: repsSummary(l), date: l.completedAt || null });
       }
     }
     return pts;
@@ -209,6 +278,53 @@
     return state;
   }
 
+  // Compact, human/AI-readable markdown for pasting into a Claude chat.
+  function exportSummary() {
+    var p = progress();
+    var L = [];
+    L.push("# Training Ledger — progress summary");
+    L.push("_" + todayDate() + "_");
+    L.push("");
+    L.push("**Overall:** " + p.done + "/" + p.total + " sessions (" + (p.total ? Math.round(p.done / p.total * 100) : 0) + "%)");
+    P.phases.forEach(function (ph) {
+      var d = p.byPhase[ph.id];
+      L.push("- " + ph.name + " — " + ph.subtitle + ": " + d.done + "/" + d.total);
+    });
+    L.push("");
+    L.push("## Current 1RMs");
+    P.meta.lifts.forEach(function (l) {
+      L.push("- " + l.name + ": " + state.oneRepMaxes[l.key] + " kg");
+    });
+    L.push("");
+    L.push("## Main-lift progression (top logged weight per week)");
+    ["squat", "bench", "deadlift", "pullup"].forEach(function (key) {
+      var s = liftSeries(key);
+      var pre = Calc.LIFT_TYPE[key] === "addedload" ? "+" : "";
+      if (!s.length) { L.push("- " + Calc.LIFT_NAME[key] + ": no data yet"); return; }
+      L.push("- " + Calc.LIFT_NAME[key] + ": " + s.map(function (pt) {
+        return "wk" + pt.week + " " + pre + pt.kg + "kg" + (pt.reps ? "×" + pt.reps : "");
+      }).join(", "));
+    });
+    L.push("");
+    L.push("## Most recent sessions");
+    completedByWeek().slice(0, 5).forEach(function (g) {
+      L.push("### Week " + g.week);
+      g.items.forEach(function (it) {
+        var tpl = P.templates[String(Calc.phaseOfWeek(g.week).id)][it.slot];
+        var name = tpl.mainLift ? Calc.LIFT_NAME[tpl.mainLift] : tpl.name;
+        var detail = "";
+        if (tpl.mainLift) {
+          var w = mainWeight(it.log), pre = Calc.LIFT_TYPE[tpl.mainLift] === "addedload" ? "+" : "";
+          var reps = repsSummary(it.log);
+          detail = (w != null ? pre + w + "kg" : "") + (reps ? " (" + reps + ")" : "");
+        } else { detail = "conditioning"; }
+        var note = it.log.notes ? ' — "' + it.log.notes + '"' : "";
+        L.push("- " + it.slot + " " + name + (detail ? " " + detail : "") + note);
+      });
+    });
+    return L.join("\n");
+  }
+
   function resetAll() {
     state = defaults();
     persist();
@@ -221,8 +337,10 @@
     oneRepMaxes: oneRepMaxes, roundingKg: roundingKg, currentWeek: currentWeek, log: log,
     setCurrentWeek: setCurrentWeek, setRounding: setRounding, setOneRM: setOneRM,
     patchLog: patchLog, setDone: setDone, toggleAccessory: toggleAccessory, ensureLog: ensureLog,
+    setSegWeight: setSegWeight, setSetReps: setSetReps, setAccessoryWeight: setAccessoryWeight,
+    mainWeight: mainWeight, repsSummary: repsSummary,
     progress: progress, weekDoneCount: weekDoneCount,
     completedByWeek: completedByWeek, liftSeries: liftSeries,
-    exportJSON: exportJSON, importJSON: importJSON, resetAll: resetAll
+    exportJSON: exportJSON, exportSummary: exportSummary, importJSON: importJSON, resetAll: resetAll
   };
 })();

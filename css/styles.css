@@ -391,6 +391,69 @@ a { color: inherit; text-decoration: none; }
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+/* ---------------- TARGET SCHEME LINE ---------------- */
+.tp-scheme { font-family: var(--font-mono); font-size: 14px; color: var(--muted); margin-top: 12px; }
+
+/* ---------------- PER-SET LOGGING ---------------- */
+.setseg { border-top: 1px solid var(--line); padding: 13px 0 4px; }
+.setseg:first-of-type { border-top: none; padding-top: 4px; }
+.setseg-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.setseg-meta { min-width: 0; }
+.setseg-title { display: block; font-size: 14px; font-weight: 650; }
+.setseg-scheme { display: block; font-family: var(--font-mono); font-size: 12px; color: var(--faint); margin-top: 2px; }
+.setseg-wt { flex: none; display: flex; align-items: center; gap: 4px; }
+.setseg-wt .wpfx { font-size: 12px; color: var(--faint); font-weight: 600; }
+.setseg-wt .wunit { font-size: 12px; color: var(--faint); font-family: var(--font-mono); }
+.w-input {
+  width: 84px; text-align: right; background: var(--surface-2); border: 1px solid var(--line-2);
+  border-radius: 9px; padding: 9px 10px; color: var(--text); font-family: var(--font-mono);
+  font-size: 16px; font-weight: 600; -moz-appearance: textfield; outline: none;
+}
+.w-input::-webkit-outer-spin-button, .w-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.w-input:focus { border-color: var(--accent); }
+.reprow { display: flex; align-items: center; gap: 10px; margin-top: 11px; flex-wrap: wrap; }
+.reprow-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--faint); font-weight: 600; flex: none; }
+.repboxes { display: flex; gap: 8px; flex-wrap: wrap; }
+.repbox { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.repbox-n { font-size: 9.5px; color: var(--faint); font-family: var(--font-mono); }
+.rep-input {
+  width: 52px; height: 48px; text-align: center; background: var(--surface-2); border: 1px solid var(--line-2);
+  border-radius: 10px; color: var(--text); font-family: var(--font-display); font-size: 22px; letter-spacing: 0.5px;
+  -moz-appearance: textfield; outline: none; padding: 0;
+}
+.rep-input::-webkit-outer-spin-button, .rep-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.rep-input:focus { border-color: var(--accent); background: var(--surface-3); }
+.rep-input::placeholder { color: var(--faint); font-family: var(--font-body); font-size: 14px; font-weight: 400; }
+
+/* ---------------- ACCESSORIES (with weight) ---------------- */
+.acc-tick { flex: none; background: none; border: none; padding: 2px; margin: -2px 0; }
+.acc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.acc-main .acc-name { flex: none; }
+.acc-est { color: var(--accent-2); font-family: var(--font-mono); }
+.acc-wt { flex: none; display: flex; align-items: center; gap: 4px; }
+.accw-input {
+  width: 62px; text-align: right; background: var(--surface-2); border: 1px solid var(--line-2);
+  border-radius: 9px; padding: 8px 9px; color: var(--text); font-family: var(--font-mono);
+  font-size: 15px; font-weight: 600; -moz-appearance: textfield; outline: none;
+}
+.accw-input::-webkit-outer-spin-button, .accw-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.accw-input:focus { border-color: var(--accent); }
+.accw-input::placeholder { color: var(--faint); }
+.accw-unit { font-size: 11px; color: var(--faint); font-family: var(--font-mono); }
+.acc-kindtag { flex: none; width: 40px; text-align: center; font-size: 11px; font-weight: 700; color: var(--faint); font-family: var(--font-mono); }
+.acc-title + .acc-row { border-top: none; }
+
+/* ---------------- SETTINGS: SAVE 1RM + SHARE ---------------- */
+.save-orms {
+  width: 100%; margin-top: 14px; background: var(--accent); color: var(--on-accent); border: none;
+  border-radius: 12px; padding: 14px; font-size: 15px; font-weight: 700; letter-spacing: 0.01em;
+}
+.save-orms:active { background: var(--accent-press); }
+.setting-block .btn-row + .btn-row { margin-top: 10px; }
+.btn.accent-btn { background: rgba(255,176,32,0.12); border-color: var(--accent); color: var(--accent); font-weight: 700; }
+.btn.accent-btn:active { background: rgba(255,176,32,0.2); }
+.hist-reps { font-family: var(--font-mono); font-size: 12px; color: var(--muted); margin-left: 8px; font-weight: 400; }
+
 /* ---------------- A11Y ---------------- */
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

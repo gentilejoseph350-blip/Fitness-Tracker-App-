@@ -162,6 +162,72 @@
     };
   }
 
+  /* Flatten a computed target into per-set rows (one row per prescription segment,
+     each carrying its own resolved weight + the number of sets in it). Used to render
+     a weight box per line and a reps box per set. */
+  function perSetTargets(t) {
+    var rows = [], gi = 0, top = null;
+    (t.segments || []).forEach(function (s, idx) {
+      var kg = null, rangeText = null, isRange = false;
+      if (s.isRange) { isRange = true; rangeText = weightText(s); kg = (s.range[0] + s.range[1]) / 2; }
+      else if (s.kg != null) kg = s.kg;
+      var count = s.sets || 1;
+      rows.push({
+        segIndex: idx, label: s.label || "work", kg: kg,
+        isRange: isRange, rangeText: rangeText, reps: s.reps, count: count,
+        start: gi, addedload: t.lift.type === "addedload", pct: s.pct, note: s.note || null
+      });
+      if (kg != null && (top == null || kg > top)) top = kg;
+      gi += count;
+    });
+    return { rows: rows, totalSets: gi, topWeight: top };
+  }
+
+  /* Accessory (supplementary) weight estimates. The plan doesn't prescribe accessory
+     loads, so these are sensible guides: anchored to a % of a main 1RM where that makes
+     sense, otherwise an absolute base, climbing ~inc kg per week within each 5-week block
+     and easing on the deload/test week. Always editable + saved per session in the UI. */
+  var ACCESSORY_MODELS = {
+    "Romanian Deadlift":        { anchor: "deadlift", pct: 0.60, inc: 2.5, kind: "barbell" },
+    "Bulgarian Split Squat":    { base: 20, inc: 2.5, kind: "db", perHand: true },
+    "Leg Curl":                 { base: 40, inc: 2.5, kind: "machine" },
+    "Standing Calf Raise":      { base: 60, inc: 5, kind: "machine" },
+    "Overhead Press":           { anchor: "bench", pct: 0.60, inc: 2.5, kind: "barbell" },
+    "Incline DB Press":         { anchor: "bench", pct: 0.35, inc: 2.5, kind: "db", perHand: true },
+    "Cable Lateral Raise":      { base: 10, inc: 1.25, kind: "cable", perHand: true },
+    "Lateral Raise":            { base: 10, inc: 1.25, kind: "db", perHand: true },
+    "Triceps Rope Pushdown":    { base: 25, inc: 2.5, kind: "cable" },
+    "Front Squat or Leg Press": { anchor: "squat", pct: 0.70, inc: 2.5, kind: "barbell" },
+    "Front Squat":              { anchor: "squat", pct: 0.70, inc: 2.5, kind: "barbell" },
+    "Leg Press or Split Squat": { anchor: "squat", pct: 1.30, inc: 5, kind: "machine" },
+    "Walking Lunge":            { base: 20, inc: 2.5, kind: "db", perHand: true },
+    "Hip Thrust":               { anchor: "deadlift", pct: 0.80, inc: 5, kind: "barbell" },
+    "Hanging Leg Raise":        { kind: "bw" },
+    "Barbell Row":              { anchor: "deadlift", pct: 0.55, inc: 2.5, kind: "barbell" },
+    "Barbell/Cable Row":        { anchor: "deadlift", pct: 0.55, inc: 2.5, kind: "barbell" },
+    "Explosive Row (fast concentric)": { anchor: "deadlift", pct: 0.45, inc: 2.5, kind: "barbell" },
+    "Face Pull":                { base: 20, inc: 1.25, kind: "cable" },
+    "Face Pull + Curl superset":{ base: 15, inc: 1.25, kind: "cable" },
+    "DB Bicep Curl":            { base: 12, inc: 1.25, kind: "db", perHand: true },
+    "Rear Delt Fly":            { base: 8, inc: 1.25, kind: "db", perHand: true },
+    "Box Jump or Jump Squat":   { kind: "plyo" },
+    "Plyo Push-up or Med Ball Chest Pass": { kind: "plyo" },
+    "Broad Jump":               { kind: "plyo" }
+  };
+
+  function accessoryEstimate(name, week, oneRepMaxes, step) {
+    var m = ACCESSORY_MODELS[name] || { base: 20, inc: 2.5, kind: "other" };
+    if (m.kind === "bw") return { kind: "bw" };
+    if (m.kind === "plyo") return { kind: "plyo" };
+    var anchor = m.anchor ? ((oneRepMaxes[m.anchor] || 0) * m.pct) : (m.base || 0);
+    var idx = (week - 1) % 5; // 0..4 within the 5-week block
+    var val = idx === 4 ? anchor * 0.6 : anchor + (m.inc || 2.5) * idx;
+    var rstep = (m.kind === "db" || m.kind === "cable") ? 1.25 : 2.5;
+    val = Math.round(val / rstep) * rstep;
+    if (val < 0) val = 0;
+    return { kind: "weight", kg: val, perHand: !!m.perHand };
+  }
+
   window.Calc = {
     roundTo: roundTo,
     fmtKg: fmtKg,
@@ -170,6 +236,8 @@
     weightText: weightText,
     resolveSegment: resolveSegment,
     targetFor: targetFor,
+    perSetTargets: perSetTargets,
+    accessoryEstimate: accessoryEstimate,
     LIFT_TYPE: LIFT_TYPE,
     LIFT_NAME: LIFT_NAME
   };

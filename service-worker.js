@@ -1,5 +1,5 @@
 /* service-worker.js — offline app shell. Bump CACHE on any asset change. */
-const CACHE = "training-ledger-v1";
+const CACHE = "training-ledger-v2";
 const ASSETS = [
   "./",
   "./index.html",

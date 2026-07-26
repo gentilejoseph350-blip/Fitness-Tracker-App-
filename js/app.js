@@ -152,9 +152,13 @@
         big = '<div class="sc-num">' + esc(h.big) + (h.unit ? '<span class="unit">' + h.unit + '</span>' : "") + '</div>';
       }
       var loggedLine = "";
-      if (done && lg && lg.actualWeight != null) {
-        var lw = (t.lift.type === "addedload" ? "+" : "") + Calc.fmtKg(lg.actualWeight) + "kg";
-        loggedLine = '<div class="sc-logged">logged ' + esc(lw) + (lg.actualReps ? " × " + esc(lg.actualReps) : "") + '</div>';
+      if (done && lg) {
+        var lw = Store.mainWeight(lg);
+        if (lw != null) {
+          var lwText = (t.lift.type === "addedload" ? "+" : "") + Calc.fmtKg(lw) + "kg";
+          var lreps = Store.repsSummary(lg);
+          loggedLine = '<div class="sc-logged">logged ' + esc(lwText) + (lreps ? " × " + esc(lreps) : "") + '</div>';
+        }
       }
       body = '<div class="sc-body">' +
         '<div class="sc-lift">' + esc(t.lift.name) + '</div>' +
@@ -191,7 +195,7 @@
     if (isCond) body = condDetail(id, tpl, lg);
     else body = liftDetail(id, w, tpl, lg);
 
-    var acc = accessoriesBlock(id, tpl, lg);
+    var acc = accessoriesBlock(id, tpl, lg, w);
 
     var cta = '<button class="cta ' + (done ? "cta-undo" : "cta-done") + '" data-action="toggle-done" data-id="' + id + '">' +
       (done ? "Mark not done" : '<span class="cta-chk">' + ICONS.check + '</span> Complete session') + '</button>';
@@ -235,40 +239,46 @@
       return '<div class="badges">' + badges + '</div>' + panel;
     }
 
-    // headline + segments
+    // headline + concise scheme
     var h = t.headline;
     var bignum = '<div class="tp-num">' + esc(h.big) + (h.unit ? '<span class="unit">' + h.unit + '</span>' : "") + '</div>';
-    var segRows = t.segments.map(function (s) {
-      var label = s.label !== "work" ? '<span class="seg-tag">' + esc(s.label) + '</span>' : "";
-      var wt = Calc.weightText(s);
-      return '<div class="segrow">' + label +
-        '<span class="seg-scheme">' + esc(Calc.schemeText(s)) + (s.pct != null ? ' <span class="pct">@' + s.pct + '%</span>' : "") + '</span>' +
-        (wt ? '<span class="seg-wt">' + esc(wt) + '</span>' : "") +
-        (s.note ? '<span class="seg-note">' + esc(s.note) + '</span>' : "") +
-        '</div>';
-    }).join("");
-
     panel =
       '<div class="target-panel card">' +
         '<div class="tp-lift">' + esc(t.lift.name) + '</div>' +
         bignum +
-        '<div class="segments">' + segRows + '</div>' +
+        '<div class="tp-scheme">' + esc(schemeSummary(t)) + '</div>' +
       '</div>';
 
-    // log form
-    var suggested = t.suggestedWeight;
-    var wInput = lg.actualWeight != null ? lg.actualWeight : "";
+    // ---- per-set logging: a weight box per prescription line + a reps box per set ----
+    var pst = Calc.perSetTargets(t);
+    var segWeights = lg.segWeights || {};
+    var setReps = lg.setReps || {};
+    var setBlocks = pst.rows.map(function (r) {
+      var wShown = segWeights[r.segIndex] != null ? segWeights[r.segIndex] : (r.kg != null ? r.kg : "");
+      var wPlaceholder = r.kg != null ? Calc.fmtKg(r.kg) : (r.addedload ? "0" : "0");
+      var segTitle = r.label === "top" ? "Top set" : r.label === "backoff" ? "Back-off" : "Working sets";
+      var repBoxes = "";
+      for (var i = 0; i < r.count; i++) {
+        var gidx = r.start + i;
+        var rv = setReps[gidx] != null ? setReps[gidx] : "";
+        repBoxes += '<label class="repbox"><span class="repbox-n">' + (i + 1) + '</span>' +
+          '<input class="rep-input" type="number" inputmode="numeric" min="0" aria-label="' + segTitle + ' set ' + (i + 1) + ' reps" data-action="set-reps" data-id="' + id + '" data-set="' + gidx + '" value="' + rv + '" placeholder="' + esc(r.reps) + '"></label>';
+      }
+      return '<div class="setseg">' +
+        '<div class="setseg-top">' +
+          '<div class="setseg-meta"><span class="setseg-title">' + segTitle + '</span>' +
+          '<span class="setseg-scheme">' + esc(Calc.schemeText({ sets: r.count, reps: r.reps })) + (r.pct != null ? ' @' + r.pct + '%' : "") + (r.rangeText ? ' · ' + esc(r.rangeText) : "") + '</span></div>' +
+          '<div class="setseg-wt">' + (r.addedload ? '<span class="wpfx">BW +</span>' : "") +
+            '<input class="w-input" type="number" inputmode="decimal" step="0.5" min="0" aria-label="' + segTitle + ' weight (kg)" data-action="seg-weight" data-id="' + id + '" data-seg="' + r.segIndex + '" value="' + (wShown === "" ? "" : Calc.fmtKg(wShown)) + '" placeholder="' + wPlaceholder + '"><span class="wunit">kg</span></div>' +
+        '</div>' +
+        '<div class="reprow"><span class="reprow-label">reps done</span><div class="repboxes">' + repBoxes + '</div></div>' +
+      '</div>';
+    }).join("");
+
     var form =
       '<div class="log-form card">' +
-        '<div class="lf-title">What you actually lifted <span class="muted">— saved as your log, doesn\'t change your 1RM</span></div>' +
-        '<div class="testrow">' +
-          '<div class="fld"><label class="fld-label">' + (addedload ? "Added load (kg)" : "Weight (kg)") + '</label>' +
-          '<input class="num-input" type="number" inputmode="decimal" step="0.5" data-action="actual-weight" data-id="' + id + '" value="' + wInput + '" placeholder="' + (suggested != null ? Calc.fmtKg(suggested) : "0") + '">' +
-          (suggested != null ? '<button class="usecalc" data-action="use-calc" data-id="' + id + '" data-val="' + suggested + '">use ' + Calc.fmtKg(suggested) + '</button>' : "") +
-          '</div>' +
-          '<div class="fld"><label class="fld-label">Reps</label>' +
-          '<input class="num-input" type="number" inputmode="numeric" data-action="actual-reps" data-id="' + id + '" value="' + (lg.actualReps != null ? lg.actualReps : "") + '" placeholder="—"></div>' +
-        '</div>' +
+        '<div class="lf-title">Log your sets <span class="muted">— reps hit at each set. Weights pre-filled from target; adjust if you used something else. Never changes your 1RM.</span></div>' +
+        setBlocks +
       '</div>';
 
     return '<div class="badges">' + badges + '</div>' + panel + form;
@@ -296,18 +306,30 @@
       '</div>';
   }
 
-  function accessoriesBlock(id, tpl, lg) {
+  function accessoriesBlock(id, tpl, lg, week) {
     if (!tpl.accessories || !tpl.accessories.length) return "";
     var done = lg.accessoriesDone || {};
+    var accW = lg.accessoryWeights || {};
     var rows = tpl.accessories.map(function (a) {
       var checked = !!done[a.name];
-      return '<button class="acc-row' + (checked ? " checked" : "") + '" data-action="acc" data-id="' + id + '" data-name="' + esc(a.name) + '">' +
-        '<span class="acc-box">' + (checked ? ICONS.check : "") + '</span>' +
-        '<span class="acc-name">' + esc(a.name) + '</span>' +
-        '<span class="acc-scheme">' + esc(a.scheme) + '</span>' +
-        '</button>';
+      var est = Calc.accessoryEstimate(a.name, week, Store.oneRepMaxes(), Store.roundingKg());
+      var estText = "", wCell;
+      if (est.kind === "weight") {
+        estText = ' · <span class="acc-est">~' + Calc.fmtKg(est.kg) + 'kg' + (est.perHand ? '/hand' : '') + '</span>';
+        var ov = accW[a.name];
+        wCell = '<div class="acc-wt"><input class="accw-input" type="number" inputmode="decimal" step="0.5" min="0" aria-label="' + esc(a.name) + ' weight (kg)" data-action="acc-weight" data-id="' + id + '" data-name="' + esc(a.name) + '" value="' + (ov != null ? Calc.fmtKg(ov) : "") + '" placeholder="' + Calc.fmtKg(est.kg) + '"><span class="accw-unit">kg</span></div>';
+      } else {
+        estText = ' · <span class="acc-est">' + (est.kind === "bw" ? "bodyweight" : "explosive") + '</span>';
+        wCell = '<span class="acc-kindtag">' + (est.kind === "bw" ? "BW" : "◇") + '</span>';
+      }
+      return '<div class="acc-row' + (checked ? " checked" : "") + '">' +
+        '<button class="acc-tick" data-action="acc" data-id="' + id + '" data-name="' + esc(a.name) + '" aria-label="Toggle ' + esc(a.name) + '"><span class="acc-box">' + (checked ? ICONS.check : "") + '</span></button>' +
+        '<div class="acc-main"><span class="acc-name">' + esc(a.name) + '</span>' +
+        '<span class="acc-scheme">' + esc(a.scheme) + estText + '</span></div>' +
+        wCell +
+        '</div>';
     }).join("");
-    return '<div class="acc-block card"><div class="acc-title">Accessories</div>' + rows + '</div>';
+    return '<div class="acc-block card"><div class="acc-title">Accessories <span class="muted">— tick when done · weights are estimates, adjust to what you use</span></div>' + rows + '</div>';
   }
 
   // ---------- History ----------
@@ -327,11 +349,17 @@
         var lg = it.log;
         var isCond = !tpl.mainLift;
         var right = "";
-        if (!isCond && lg.actualWeight != null) {
+        if (!isCond) {
           var addedload = Calc.LIFT_TYPE[tpl.mainLift] === "addedload";
-          right = '<span class="hist-wt">' + (addedload ? "BW +" : "") + Calc.fmtKg(lg.actualWeight) + 'kg' +
-            (lg.actualReps ? ' <span class="x">×</span> ' + esc(lg.actualReps) : "") + '</span>';
-        } else if (isCond) {
+          var w = Store.mainWeight(lg);
+          var reps = Store.repsSummary(lg);
+          if (w != null) {
+            right = '<span class="hist-wt">' + (addedload ? "BW +" : "") + Calc.fmtKg(w) + 'kg' +
+              (reps ? '<span class="hist-reps">' + esc(reps) + '</span>' : "") + '</span>';
+          } else {
+            right = '<span class="hist-wt cond">Done</span>';
+          }
+        } else {
           right = '<span class="hist-wt cond">' + (tpl.conditioning.formats.length > 1 ? "Format " + (lg.format || 1) : "Done") + '</span>';
         }
         var notes = lg.notes ? '<div class="hist-notes">' + esc(lg.notes) + '</div>' : "";
@@ -380,7 +408,7 @@
     var ormRows = LIFT_ORDER.map(function (key) {
       var label = key === "pullup" ? "Pull-up <span class=\"muted\">(added load)</span>" : esc(Calc.LIFT_NAME[key]);
       return '<div class="orm-row"><label class="orm-name">' + label + '</label>' +
-        '<div class="orm-input"><input class="num-input" type="number" inputmode="decimal" step="0.5" data-action="orm" data-lift="' + key + '" value="' + Calc.fmtKg(orm[key]) + '"><span class="kg">kg</span></div></div>';
+        '<div class="orm-input"><input class="num-input" type="number" inputmode="decimal" step="0.5" data-action="orm-draft" data-lift="' + key + '" value="' + Calc.fmtKg(orm[key]) + '"><span class="kg">kg</span></div></div>';
     }).join("");
 
     var round = Store.roundingKg();
@@ -394,16 +422,24 @@
       hist.map(function (h) { return '<div class="hist-1rm"><span>' + esc(Calc.LIFT_NAME[h.lift]) + '</span><span class="mono">' + Calc.fmtKg(h.kg) + ' kg</span><span class="muted">' + esc(h.date) + '</span></div>'; }).join("") + '</div>' : "";
 
     return '<div class="view view-settings">' + head +
-      '<div class="setting-block card"><div class="sb-title">Your 1RMs</div>' + ph + ormRows + '</div>' +
+      '<div class="setting-block card"><div class="sb-title">Your 1RMs</div>' + ph + ormRows +
+        '<button class="save-orms" data-action="save-orms">Save 1RMs</button>' +
+        '<p class="hint">Edit the numbers, then tap Save. Saved values persist on this device and drive every Phase 2–3 calculation.</p></div>' +
       '<div class="setting-block card"><div class="sb-title">Rounding <span class="muted">— auto-calculated weights snap to</span></div><div class="roundopts">' + roundOpts + '</div></div>' +
       '<div class="setting-block card"><div class="sb-title">Jump to week</div>' +
         '<div class="orm-input"><input class="num-input" type="number" min="1" max="40" inputmode="numeric" data-action="set-week" value="' + Store.currentWeek() + '"><span class="kg">/ 40</span></div></div>' +
       histBlock +
-      '<div class="setting-block card"><div class="sb-title">Backup</div>' +
-        '<div class="btn-row"><button class="btn" data-action="export">Export JSON</button>' +
-        '<button class="btn" data-action="import-pick">Import JSON</button>' +
-        '<input id="import-file" type="file" accept="application/json,.json" hidden></div>' +
-        '<p class="hint">Everything lives on this device. Export regularly to back up.</p></div>' +
+      '<div class="setting-block card"><div class="sb-title">Backup &amp; share</div>' +
+        '<div class="btn-row">' +
+          '<button class="btn accent-btn" data-action="copy-summary">Copy progress for Claude</button>' +
+        '</div>' +
+        '<div class="btn-row">' +
+          '<button class="btn" data-action="export">Export JSON</button>' +
+          '<button class="btn" data-action="copy-json">Copy JSON</button>' +
+          '<button class="btn" data-action="import-pick">Import JSON</button>' +
+        '</div>' +
+        '<input id="import-file" type="file" accept="application/json,.json" hidden>' +
+        '<p class="hint">Everything lives on this device. “Copy progress for Claude” puts a readable summary on your clipboard to paste into a chat for insights. Export / Copy JSON is your full backup.</p></div>' +
       '<div class="setting-block card danger-block"><div class="sb-title">Reset</div>' +
         '<button class="btn danger" data-action="reset">Erase all my data</button>' +
         '<p class="hint">Clears logs, 1RMs and settings on this device. Can\'t be undone.</p></div>' +
@@ -475,15 +511,16 @@
         var lg = Store.log(id);
         var willDo = !(lg && lg.done);
         if (willDo) {
-          // default actual weight to suggested if empty and there is a main lift
           var mm = /^w(\d+)-([A-E])$/.exec(id);
           if (mm) {
             var w = +mm[1], slot = mm[2], wk = weekData(w), tpl = template(wk.phase, slot);
             if (tpl.mainLift) {
               var t = Calc.targetFor(w, tpl.mainLift, Store.oneRepMaxes(), Store.roundingKg());
               var cur = Store.ensureLog(id);
-              if ((cur.actualWeight == null || cur.actualWeight === "") && t.suggestedWeight != null)
-                Store.patchLog(id, { actualWeight: t.suggestedWeight });
+              // pre-fill any un-entered set weights with the target so charts/history have data
+              Calc.perSetTargets(t).rows.forEach(function (r) {
+                if (r.kg != null && cur.segWeights[r.segIndex] == null) Store.setSegWeight(id, r.segIndex, r.kg);
+              });
             }
           }
         }
@@ -492,16 +529,28 @@
         else render();
         break;
       }
-      case "acc": Store.toggleAccessory(id, el.getAttribute("data-name")); el.classList.toggle("checked");
-        el.querySelector(".acc-box").innerHTML = el.classList.contains("checked") ? ICONS.check : ""; break;
-      case "set-format": Store.patchLog(id, { format: +el.getAttribute("data-fmt") }); render(); break;
-      case "use-calc": {
-        var val = el.getAttribute("data-val");
-        Store.patchLog(id, { actualWeight: Number(val) });
-        var input = root.querySelector('input[data-action="actual-weight"][data-id="' + id + '"]');
-        if (input) input.value = val;
+      case "acc": {
+        Store.toggleAccessory(id, el.getAttribute("data-name"));
+        var row = el.closest(".acc-row");
+        if (row) {
+          row.classList.toggle("checked");
+          var box = row.querySelector(".acc-box");
+          if (box) box.innerHTML = row.classList.contains("checked") ? ICONS.check : "";
+        }
         break;
       }
+      case "set-format": Store.patchLog(id, { format: +el.getAttribute("data-fmt") }); render(); break;
+      case "save-orms": {
+        LIFT_ORDER.forEach(function (key) {
+          var inp = root.querySelector('input[data-action="orm-draft"][data-lift="' + key + '"]');
+          if (inp) { var v = Number(inp.value); if (!isNaN(v) && v > 0) Store.setOneRM(key, v, "manual"); }
+        });
+        toast("1RMs saved");
+        render();
+        break;
+      }
+      case "copy-json": copyText(Store.exportJSON(), "Backup JSON copied"); break;
+      case "copy-summary": copyText(Store.exportSummary(), "Progress copied — paste into Claude"); break;
       case "save-1rm": {
         var lift = el.getAttribute("data-lift");
         var input2 = root.querySelector('input[data-action="actual-weight"][data-id="' + id + '"]');
@@ -533,15 +582,19 @@
       Store.patchLog(id, { actualWeight: (v == null || isNaN(v)) ? null : v });
     } else if (action === "actual-reps") {
       Store.patchLog(id, { actualReps: el.value === "" ? null : el.value });
+    } else if (action === "seg-weight") {
+      Store.setSegWeight(id, el.getAttribute("data-seg"), el.value);
+    } else if (action === "set-reps") {
+      Store.setSetReps(id, el.getAttribute("data-set"), el.value);
+    } else if (action === "acc-weight") {
+      Store.setAccessoryWeight(id, el.getAttribute("data-name"), el.value);
     } else if (action === "notes") {
       Store.patchLog(id, { notes: el.value });
-    } else if (action === "orm") {
-      var kg = Number(el.value);
-      if (!isNaN(kg)) Store.setOneRM(el.getAttribute("data-lift"), kg, "manual");
     } else if (action === "set-week") {
       var n = parseInt(el.value, 10);
       if (!isNaN(n)) Store.setCurrentWeek(n);
     }
+    // note: "orm-draft" inputs are intentionally NOT saved on input — they commit via Save 1RMs
   });
 
   root.addEventListener("change", function (e) {
@@ -557,14 +610,38 @@
 
   function doExport() {
     var data = Store.exportJSON();
-    var blob = new Blob([data], { type: "application/json" });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement("a");
-    a.href = url;
-    a.download = "training-ledger-backup-" + new Date().toISOString().slice(0, 10) + ".json";
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-    toast("Backup downloaded");
+    try {
+      var blob = new Blob([data], { type: "application/json" });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = "training-ledger-backup-" + new Date().toISOString().slice(0, 10) + ".json";
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      toast("Backup downloaded");
+    } catch (e) {
+      // some in-app / iOS browsers block downloads — fall back to clipboard
+      copyText(data, "Download blocked — JSON copied to clipboard instead");
+    }
+  }
+
+  // Clipboard with graceful fallbacks (execCommand, then a manual prompt).
+  function copyText(text, okMsg) {
+    function legacy() {
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = text; ta.setAttribute("readonly", "");
+        ta.style.position = "fixed"; ta.style.top = "-1000px";
+        document.body.appendChild(ta); ta.select();
+        var ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        if (ok) { toast(okMsg); return; }
+      } catch (e) {}
+      window.prompt("Copy this text (⌘/Ctrl+C):", text);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { toast(okMsg); }, legacy);
+    } else { legacy(); }
   }
 
   // ---------- boot ----------
