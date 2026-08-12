@@ -398,6 +398,32 @@
   }
 
   // ---------- Settings ----------
+  function storageBlock() {
+    var d = Durable.diagnostics();
+    var healthy = Store.isHealthy();
+    var last = Store.lastSaved();
+    var lastText = last ? new Date(last).toLocaleString() : "not yet";
+    var installed = window.matchMedia && window.matchMedia("(display-mode: standalone)").matches;
+
+    var rows = "";
+    if (!healthy) {
+      rows += '<div class="hint danger-hint">Saved data exists but couldn\'t be read, so saving is paused to avoid overwriting it. Import your last backup to recover.</div>';
+    } else if (!d.writable) {
+      rows += '<div class="hint danger-hint">This browser is blocking storage (private mode, or an in-app browser). Nothing you log here will be kept — open the site in Safari or Chrome directly.</div>';
+    } else {
+      rows += '<div class="stat-row"><span class="stat-k">Last saved</span><span class="stat-v ok">' + esc(lastText) + '</span></div>';
+    }
+    rows += '<div class="stat-row"><span class="stat-k">Backup copy</span><span class="stat-v ' + (d.hasBackup ? "ok" : "warn") + '">' + (d.hasBackup ? "yes" : "none yet") + '</span></div>';
+    rows += '<div class="stat-row"><span class="stat-k">Offline database</span><span class="stat-v ' + (d.idb ? "ok" : "warn") + '">' + (d.idb ? "yes" : "unavailable") + '</span></div>';
+    rows += '<div class="stat-row"><span class="stat-k">Protected storage</span><span class="stat-v" id="persist-state">checking…</span></div>';
+    rows += '<div class="stat-row"><span class="stat-k">Installed to home screen</span><span class="stat-v ' + (installed ? "ok" : "warn") + '">' + (installed ? "yes" : "no") + '</span></div>';
+
+    var tip = installed ? "" :
+      '<p class="hint">Add this to your home screen (Share → Add to Home Screen). Installed apps get protected storage, so your log survives long gaps between sessions.</p>';
+
+    return '<div class="setting-block card"><div class="sb-title">Data health</div>' + rows + tip + '</div>';
+  }
+
   function viewSettings() {
     var orm = Store.oneRepMaxes();
     var placeholders = Store.get().settings.placeholdersSet;
@@ -422,6 +448,7 @@
       hist.map(function (h) { return '<div class="hist-1rm"><span>' + esc(Calc.LIFT_NAME[h.lift]) + '</span><span class="mono">' + Calc.fmtKg(h.kg) + ' kg</span><span class="muted">' + esc(h.date) + '</span></div>'; }).join("") + '</div>' : "";
 
     return '<div class="view view-settings">' + head +
+      storageBlock() +
       '<div class="setting-block card"><div class="sb-title">Your 1RMs</div>' + ph + ormRows +
         '<button class="save-orms" data-action="save-orms">Save 1RMs</button>' +
         '<p class="hint">Edit the numbers, then tap Save. Saved values persist on this device and drive every Phase 2–3 calculation.</p></div>' +
@@ -436,10 +463,13 @@
         '<div class="btn-row">' +
           '<button class="btn" data-action="export">Export JSON</button>' +
           '<button class="btn" data-action="copy-json">Copy JSON</button>' +
-          '<button class="btn" data-action="import-pick">Import JSON</button>' +
+        '</div>' +
+        '<div class="btn-row">' +
+          '<button class="btn" data-action="import-pick">Import from file</button>' +
+          '<button class="btn" data-action="import-paste">Paste backup</button>' +
         '</div>' +
         '<input id="import-file" type="file" accept="application/json,.json" hidden>' +
-        '<p class="hint">Everything lives on this device. “Copy progress for Claude” puts a readable summary on your clipboard to paste into a chat for insights. Export / Copy JSON is your full backup.</p></div>' +
+        '<p class="hint">Everything lives on this device. “Copy progress for Claude” puts a readable summary on your clipboard to paste into a chat for insights. Export / Copy JSON is your full backup — keep one somewhere safe (email it to yourself) so you can always restore.</p></div>' +
       '<div class="setting-block card danger-block"><div class="sb-title">Reset</div>' +
         '<button class="btn danger" data-action="reset">Erase all my data</button>' +
         '<p class="hint">Clears logs, 1RMs and settings on this device. Can\'t be undone.</p></div>' +
@@ -483,6 +513,17 @@
     root.classList.toggle("has-tabs", showTabs);
     // scroll top of a view (but keep session detail scroll independent)
     window.scrollTo(0, 0);
+
+    // "Protected storage" is an async query — fill it in once it resolves.
+    var persistEl = document.getElementById("persist-state");
+    if (persistEl) {
+      Durable.isPersisted().then(function (p) {
+        var el = document.getElementById("persist-state");
+        if (!el) return;
+        el.textContent = p ? "granted" : "not granted";
+        el.className = "stat-v " + (p ? "ok" : "warn");
+      });
+    }
   }
 
   // ---------- week jump prompt ----------
@@ -551,6 +592,17 @@
       }
       case "copy-json": copyText(Store.exportJSON(), "Backup JSON copied"); break;
       case "copy-summary": copyText(Store.exportSummary(), "Progress copied — paste into Claude"); break;
+      case "import-paste": {
+        var pasted = prompt("Paste your backup JSON here to restore it:");
+        if (pasted == null || !pasted.trim()) break;
+        try {
+          Store.importJSON(pasted);
+          toast("Backup restored");
+          location.hash = "#/week";
+          render();
+        } catch (err) { alert("Couldn't restore that: " + err.message); }
+        break;
+      }
       case "save-1rm": {
         var lift = el.getAttribute("data-lift");
         var input2 = root.querySelector('input[data-action="actual-weight"][data-id="' + id + '"]');
@@ -566,7 +618,8 @@
       case "import-pick": { var f = document.getElementById("import-file"); if (f) f.click(); break; }
       case "reset":
         if (confirm("Erase ALL your logs, 1RMs and settings on this device? This can't be undone.")) {
-          Store.resetAll(); toast("All data reset"); location.hash = "#/week"; render();
+          Store.resetAll();          // writes a fresh state ahead of the mirror's revision
+          toast("All data reset"); location.hash = "#/week"; render();
         }
         break;
     }
@@ -589,7 +642,7 @@
     } else if (action === "acc-weight") {
       Store.setAccessoryWeight(id, el.getAttribute("data-name"), el.value);
     } else if (action === "notes") {
-      Store.patchLog(id, { notes: el.value });
+      Store.patchLog(id, { notes: el.value }, true);   // deferred: coalesce keystrokes
     } else if (action === "set-week") {
       var n = parseInt(el.value, 10);
       if (!isNaN(n)) Store.setCurrentWeek(n);
@@ -649,6 +702,38 @@
   Store.load();
   if (!location.hash) location.hash = "#/week";
   render();
+
+  /* Flush any in-flight write the moment the app is backgrounded, hidden or closed.
+     On mobile a page can be frozen or killed without warning, and `pagehide` /
+     `visibilitychange` are the only events reliably delivered — `beforeunload` is not
+     fired on iOS. This is what makes "tick complete, lock phone" safe. */
+  function flushNow() { try { Store.flush(); } catch (e) {} }
+  window.addEventListener("pagehide", flushNow);
+  window.addEventListener("beforeunload", flushNow);
+  window.addEventListener("freeze", flushNow);
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden") flushNow();
+  });
+
+  /* Ask the browser to keep this data. Without it, iOS Safari's tracking prevention
+     clears script-writable storage after ~7 days of not visiting the site, and any
+     browser may evict under storage pressure. Installing to the home screen makes the
+     grant far more likely, which is why the UI nudges toward that. */
+  Durable.requestPersist().then(function (granted) {
+    if (granted && location.hash.indexOf("settings") !== -1) render();
+  });
+
+  /* Recover from the IndexedDB mirror if localStorage was cleared out from under us. */
+  Store.reconcile(function (recovered) {
+    if (recovered) { toast("Restored your data from backup storage"); render(); }
+  });
+
+  // Warn loudly rather than letting the user log into a void.
+  if (!Store.isHealthy()) {
+    setTimeout(function () { toast("Couldn't read saved data — saving is paused, check Settings"); }, 600);
+  } else if (!Durable.diagnostics().writable) {
+    setTimeout(function () { toast("This browser is blocking storage — progress won't save"); }, 600);
+  }
 
   // register service worker (only over http/https)
   if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {

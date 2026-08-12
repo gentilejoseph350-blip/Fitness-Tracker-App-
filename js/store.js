@@ -24,20 +24,72 @@
   }
 
   var state = null;
+  var loadFailed = false;   // true if we have reason to believe saved data exists but couldn't be read
+  var freshStart = false;   // no local copy found — hold off writing until the mirror is checked
 
+  /* Synchronous boot read. Critically: if anything goes wrong we do NOT fall back to a
+     blank state and start overwriting — that is how a training history gets silently
+     erased. We flag the failure, keep saves suspended, and let the UI surface it. */
   function load() {
+    var found = null;
     try {
-      var raw = localStorage.getItem(KEY);
-      if (!raw) { state = defaults(); persist(); return state; }
-      var parsed = JSON.parse(raw);
-      state = migrate(parsed);
-      return state;
+      found = Durable.readSync();
     } catch (e) {
-      console.warn("State load failed, starting fresh:", e);
+      console.warn("State read failed:", e);
+      loadFailed = true;
       state = defaults();
       return state;
     }
+
+    if (!found) {
+      /* Nothing in localStorage. This is either a genuine first run OR localStorage was
+         evicted while the IndexedDB mirror survived. Do NOT write anything yet — seeding
+         a blank state here would overwrite the mirror before reconcile() can read it,
+         destroying exactly the data we're trying to protect. */
+      state = defaults();
+      freshStart = true;
+      return state;
+    }
+
+    try {
+      state = migrate(found);
+    } catch (e) {
+      // Data exists but we couldn't process it. Keep it on disk, refuse to overwrite.
+      console.error("State migrate failed — saves suspended to protect existing data:", e);
+      loadFailed = true;
+      state = defaults();
+    }
+    return state;
   }
+
+  /* Second-stage boot: check the IndexedDB mirror in case localStorage was evicted
+     (iOS storage pressure / tracking prevention). Calls back when data was recovered. */
+  function reconcile(cb) {
+    try {
+      // While starting fresh our in-memory state is blank and must never win a merge.
+      Durable.reconcile(freshStart ? null : state).then(function (res) {
+        var recovered = false;
+        if (res && res.state) {
+          try {
+            var incoming = migrate(res.state);
+            if (freshStart || res.recovered) {
+              state = incoming;
+              loadFailed = false;
+              recovered = true;
+            }
+          } catch (e) {}
+        }
+        if (freshStart) {
+          freshStart = false;
+          // Nothing to recover — safe to lay down the initial copy now.
+          if (!recovered) persist();
+        }
+        cb && cb(recovered);
+      });
+    } catch (e) { freshStart = false; cb && cb(false); }
+  }
+
+  function isHealthy() { return !loadFailed; }
 
   function migrate(s) {
     var d = defaults();
@@ -64,14 +116,43 @@
   }
 
   var saveTimer = null;
+  var pendingSave = false;
+  var lastSavedAt = null;
+
+  function stamp() {
+    state.rev = (Number(state.rev) || 0) + 1;
+    state.updatedAt = todayISO();
+  }
+
+  /* Write NOW. Every structural change (completing a session, logging reps, saving a
+     1RM) goes through here, so closing the app or locking the phone immediately
+     afterwards cannot lose it. */
   function persist() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); }
-    catch (e) { console.error("Save failed", e); }
+    if (loadFailed) return false;          // never overwrite data we failed to read
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+    pendingSave = false;
+    stamp();
+    var ok = Durable.write(state);
+    if (ok) lastSavedAt = state.updatedAt;
+    return ok;
   }
+
+  /* For high-frequency input (typing notes) — coalesce briefly, but any lifecycle
+     event or structural change flushes it immediately. */
   function scheduleSave() {
+    if (loadFailed) return;
+    pendingSave = true;
     if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(persist, 120);
+    saveTimer = setTimeout(function () { saveTimer = null; persist(); }, 250);
   }
+
+  /* Called on pagehide / visibilitychange / freeze so nothing is ever left in flight. */
+  function flush() {
+    if (pendingSave || saveTimer) return persist();
+    return true;
+  }
+
+  function lastSaved() { return lastSavedAt || (state && state.updatedAt) || null; }
 
   // ---- session ids ----
   function sid(week, slot) { return "w" + week + "-" + slot; }
@@ -87,13 +168,13 @@
   function setCurrentWeek(w) {
     w = Math.max(1, Math.min(40, w | 0));
     state.settings.currentWeek = w;
-    scheduleSave();
+    persist();
     return w;
   }
 
   function setRounding(step) {
     state.settings.roundingKg = step;
-    scheduleSave();
+    persist();
   }
 
   function setOneRM(lift, kg, source) {
@@ -105,7 +186,7 @@
     if (prev !== kg) {
       state.oneRepMaxHistory.push({ date: todayDate(), lift: lift, kg: kg, source: source || "manual" });
     }
-    scheduleSave();
+    persist();
   }
 
   function ensureLog(id) {
@@ -130,7 +211,7 @@
     var l = ensureLog(id);
     if (kg == null || kg === "" || isNaN(kg)) delete l.segWeights[segIndex];
     else l.segWeights[segIndex] = Number(kg);
-    scheduleSave();
+    persist();
     return l;
   }
 
@@ -138,7 +219,7 @@
     var l = ensureLog(id);
     if (reps == null || reps === "") delete l.setReps[setIndex];
     else l.setReps[setIndex] = reps;
-    scheduleSave();
+    persist();
     return l;
   }
 
@@ -146,7 +227,7 @@
     var l = ensureLog(id);
     if (kg == null || kg === "" || isNaN(kg)) delete l.accessoryWeights[name];
     else l.accessoryWeights[name] = Number(kg);
-    scheduleSave();
+    persist();
     return l;
   }
 
@@ -172,10 +253,12 @@
     return null;
   }
 
-  function patchLog(id, patch) {
+  /* `defer` is only for free-text typing (notes), where coalescing keystrokes is worth
+     it; it still flushes on the next structural change or when the app is backgrounded. */
+  function patchLog(id, patch, defer) {
     var l = ensureLog(id);
     Object.assign(l, patch);
-    scheduleSave();
+    if (defer) scheduleSave(); else persist();
     return l;
   }
 
@@ -183,7 +266,7 @@
     var l = ensureLog(id);
     l.done = !!done;
     l.completedAt = done ? todayISO() : null;
-    scheduleSave();
+    persist();
     return l;
   }
 
@@ -191,7 +274,7 @@
     var l = ensureLog(id);
     if (!l.accessoriesDone) l.accessoriesDone = {};
     l.accessoriesDone[name] = !l.accessoriesDone[name];
-    scheduleSave();
+    persist();
     return l;
   }
 
@@ -273,7 +356,12 @@
     var obj = JSON.parse(text);
     var incoming = obj && obj.data ? obj.data : obj;
     if (!incoming || typeof incoming !== "object") throw new Error("Not a valid backup file.");
-    state = migrate(incoming);
+    if (!incoming.logs || typeof incoming.logs !== "object") throw new Error("That file has no training log in it.");
+    var restored = migrate(incoming);
+    // An import is an explicit recovery action — it must win over whatever is on disk.
+    restored.rev = Math.max(Number(restored.rev) || 0, (Number(state && state.rev) || 0) + 1);
+    state = restored;
+    loadFailed = false;
     persist();
     return state;
   }
@@ -326,13 +414,17 @@
   }
 
   function resetAll() {
+    var prevRev = Number(state && state.rev) || 0;
     state = defaults();
+    state.rev = prevRev + 1;      // stay ahead of the mirror so the reset actually sticks
+    loadFailed = false;
     persist();
     return state;
   }
 
   window.Store = {
     load: load, get: get, persist: persist,
+    reconcile: reconcile, flush: flush, isHealthy: isHealthy, lastSaved: lastSaved,
     sid: sid, slotForLift: slotForLift,
     oneRepMaxes: oneRepMaxes, roundingKg: roundingKg, currentWeek: currentWeek, log: log,
     setCurrentWeek: setCurrentWeek, setRounding: setRounding, setOneRM: setOneRM,

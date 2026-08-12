@@ -64,12 +64,39 @@ Pages URL on your phone:
 
 It then launches full-screen like a native app, and works with no signal in the gym.
 
-## Your data
+## Your data — how it's kept safe
 
-- Stored in `localStorage` on the device under the key `ftrack.v1`. Nothing leaves your
-  phone.
-- **Back up regularly:** Settings → *Export JSON*. Restore with *Import JSON*.
-- Clearing your browser data / site data will wipe it — that's why export exists.
+Nothing leaves your device, and persistence is deliberately layered so a single failure
+can't lose your history:
+
+- **Written immediately.** Every change (completing a session, logging a set, saving a
+  1RM) is committed synchronously — ticking a session and instantly locking your phone
+  is safe. Free-text notes coalesce for a moment, then flush when the app is
+  backgrounded (`pagehide` / `visibilitychange`, the only events iOS reliably fires).
+- **Three copies.** A primary `localStorage` key, a redundant backup key, and an
+  IndexedDB mirror. Each save is stamped with a revision; on launch the app adopts
+  whichever copy is furthest ahead and heals the others — so if `localStorage` is
+  evicted, your log is restored from the mirror automatically.
+- **Never self-destructs.** If saved data can't be read, the app suspends saving and
+  tells you, rather than silently starting blank and overwriting it. Unreadable payloads
+  are quarantined, not deleted.
+- **Protected storage requested** via `navigator.storage.persist()` to avoid eviction.
+
+**Settings → Data health** shows the live state: last save, backup copy, mirror,
+whether protected storage was granted, and whether you've installed to the home screen.
+
+### Two things that genuinely can lose data
+
+1. **Install it to your home screen.** In a plain browser tab, iOS Safari clears
+   script-writable storage after ~7 days without visiting the site. Installed web apps
+   get protected storage and are exempt. This is the single most important step.
+2. **Storage is per-origin.** `https://you.github.io/...` and a custom domain are
+   *different* origins with separate data — switching between them looks like everything
+   vanished. Pick one URL and stick to it. Private/incognito tabs and in-app browsers
+   (opening the link from inside a chat app) also keep separate, temporary storage.
+
+**Back up anyway:** Settings → *Export JSON* (or *Copy JSON*) and keep a copy somewhere
+safe. Restore with *Import from file* or *Paste backup*.
 
 The 1RMs ship with **placeholder starting values** (Squat 150 · Bench 120 · Deadlift 210
 · Pull-up +45 kg). Phase 1 ignores them (it's fixed kg); set your real numbers in
@@ -102,8 +129,9 @@ Phase 3 has a top set + back-off). Deload, retest and AMRAP weeks are flagged.
 index.html              app shell
 css/styles.css          dark "steel & signal" theme
 js/programme.js         the 200-session programme (generated)
+js/storage.js           durable persistence (localStorage ×2 + IndexedDB mirror)
 js/calc.js              weight engine (1RM × % → rounded kg)
-js/store.js             localStorage state, progress, export/import
+js/store.js             app state, progress, export/import
 js/charts.js            dependency-free SVG line charts
 js/app.js               router + views + interactions
 manifest.webmanifest    PWA manifest
