@@ -5,6 +5,25 @@ Thumbs.db
 .idea/
 .vscode/
 
-# Node (only used for local tooling, never committed)
+# Node / build output
 node_modules/
+dist/
+dev-dist/
 npm-debug.log*
+*.tsbuildinfo
+
+# Secrets — never commit. Only .env.example (placeholders) is tracked.
+.env
+.env.*
+!.env.example
+.vercel/
+
+# Personal data — exports/backups downloaded from the app must never be committed.
+training-ledger-*.json
+*-backup*.json
+backups/
+
+# Local test artefacts
+test-results/
+playwright-report/
+dist-e2e/

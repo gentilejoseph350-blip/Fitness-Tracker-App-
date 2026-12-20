@@ -1,9 +1,9 @@
 {
   "name": "Training Ledger",
   "short_name": "Ledger",
-  "description": "Personal 40-week, 200-session strength training log.",
-  "start_url": "./index.html",
-  "scope": "./",
+  "description": "Personal strength training log.",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#0B0C0E",

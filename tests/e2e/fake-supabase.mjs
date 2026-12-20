@@ -1,0 +1,97 @@
+/* A tiny in-memory stand-in for Supabase (login + the few database calls the app makes),
+   plugged into the browser with Playwright's request interception. Used only by tests —
+   it lets us prove saving/failing/retrying end-to-end without a real Supabase project. */
+import { randomUUID } from "node:crypto";
+
+export const FAKE_URL = "https://fake-project.supabase.co";
+const USER = { id: "11111111-1111-1111-1111-111111111111", email: "joe@example.com" };
+const UNIQUE = {
+  workouts: [["user_id", "plan_version", "plan_session_key"]],
+  sets: [["workout_id", "kind", "exercise", "set_index"]],
+  bodyweight: [["user_id", "measured_on"]],
+  user_settings: [["user_id"]],
+  one_rep_maxes: [],
+};
+
+function b64url(o) { return Buffer.from(JSON.stringify(o)).toString("base64url"); }
+function jwt() {
+  const now = Math.floor(Date.now() / 1000);
+  return b64url({ alg: "HS256", typ: "JWT" }) + "." + b64url({ sub: USER.id, role: "authenticated", aud: "authenticated", exp: now + 3600, iat: now, email: USER.email }) + ".sig";
+}
+
+export function createFakeSupabase() {
+  const db = { user_settings: [], workouts: [], sets: [], bodyweight: [], one_rep_maxes: [] };
+  const state = { db, offline: false, failWrites: false, hangWrites: false, writes: 0 };
+
+  function json(route, status, body) {
+    return route.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-expose-headers": "*" }, body: JSON.stringify(body) });
+  }
+  function filterRows(rows, params) {
+    let out = rows;
+    for (const [k, v] of params) {
+      if (["select", "order", "offset", "limit", "on_conflict", "columns"].includes(k)) continue;
+      if (v.startsWith("eq.")) out = out.filter((r) => String(r[k]) === v.slice(3));
+    }
+    const order = params.get("order");
+    if (order) { const col = order.split(".")[0]; out = [...out].sort((a, b) => String(a[col] ?? "").localeCompare(String(b[col] ?? ""))); }
+    const offset = Number(params.get("offset") || 0);
+    const limit = params.has("limit") ? Number(params.get("limit")) : out.length;
+    return out.slice(offset, offset + limit);
+  }
+
+  async function handler(route) {
+    const req = route.request();
+    const url = new URL(req.url());
+    // Interception answers before the browser's offline switch applies, so model it here.
+    if (state.offline) return route.abort("internetdisconnected");
+    if (req.method() === "OPTIONS") return json(route, 200, {});
+
+    if (url.pathname === "/auth/v1/token") {
+      const body = JSON.parse(req.postData() || "{}");
+      if (body.email !== USER.email || body.password !== "correct-horse") return json(route, 400, { code: 400, error_code: "invalid_credentials", msg: "Invalid login credentials" });
+      return json(route, 200, {
+        access_token: jwt(), token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600,
+        refresh_token: "refresh-" + randomUUID(),
+        user: { id: USER.id, aud: "authenticated", role: "authenticated", email: USER.email, app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() },
+      });
+    }
+    if (url.pathname === "/auth/v1/logout") return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*" } });
+    if (url.pathname === "/auth/v1/user") return json(route, 200, { id: USER.id, email: USER.email, aud: "authenticated" });
+
+    const m = /^\/rest\/v1\/(\w+)$/.exec(url.pathname);
+    if (!m || !(m[1] in db)) return json(route, 404, { message: "unknown " + url.pathname });
+    const table = db[m[1]];
+
+    if (req.method() === "GET") return json(route, 200, filterRows(table, url.searchParams));
+
+    if (req.method() === "POST") {
+      if (state.hangWrites) return; // never answer — the app must time out by itself
+      if (state.failWrites) return json(route, 503, { message: "Service unavailable (test)" });
+      let rows = JSON.parse(req.postData() || "[]");
+      if (!Array.isArray(rows)) rows = [rows];
+      const conflict = (url.searchParams.get("on_conflict") || "id").split(",");
+      const out = [];
+      for (const r0 of rows) {
+        const r = { ...r0, user_id: r0.user_id || USER.id };
+        if (r.user_id !== USER.id) return json(route, 403, { code: "42501", message: "new row violates row-level security policy" });
+        if (m[1] === "sets" && !db.workouts.some((w) => w.id === r.workout_id)) return json(route, 409, { code: "23503", message: "violates foreign key constraint" });
+        const idx = table.findIndex((x) => conflict.every((c) => String(x[c]) === String(r[c])));
+        if (idx === -1) {
+          // other unique constraints still apply (like the real database)
+          for (const u of UNIQUE[m[1]]) {
+            if (u.join() === conflict.join()) continue;
+            if (table.some((x) => u.every((c) => String(x[c]) === String(r[c])))) return json(route, 409, { code: "23505", message: "duplicate key value violates unique constraint" });
+          }
+          const row = { id: randomUUID(), created_at: new Date().toISOString(), ...r, updated_at: new Date().toISOString() };
+          table.push(row); out.push(row);
+        } else {
+          table[idx] = { ...table[idx], ...r, updated_at: new Date().toISOString() }; out.push(table[idx]);
+        }
+      }
+      state.writes++;
+      return json(route, 201, out);
+    }
+    return json(route, 405, { message: "method" });
+  }
+  return { state, handler, USER };
+}
