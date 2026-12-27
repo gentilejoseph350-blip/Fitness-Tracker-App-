@@ -86,7 +86,14 @@ async function login(page, password = "correct-horse") {
   await page.fill("#password", password);
   await page.click("button[type=submit]");
 }
-const shot = async (page, name, fullPage = true) => { if (SHOTS) { await page.waitForTimeout(350); await page.screenshot({ path: path.join(SHOTS, name + ".png"), fullPage }); } };
+const shot = async (page, name, fullPage = true) => {
+  if (!SHOTS) return;
+  await page.waitForTimeout(350);
+  // A full-page picture taken part-way down draws the fixed strips in the middle of the page.
+  const y = await page.evaluate((top) => { const was = scrollY; if (top) scrollTo(0, 0); return was; }, fullPage);
+  await page.screenshot({ path: path.join(SHOTS, name + ".png"), fullPage });
+  if (fullPage) await page.evaluate((was) => scrollTo(0, was), y);
+};
 const pickFile = async (page, testId, name, text) => page.getByTestId(testId).setInputFiles({ name, mimeType: "application/json", buffer: Buffer.from(text) });
 const noSidewaysScroll = async (page) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "page scrolls sideways");
 const open = async (page, key, date) => { await page.goto(BASE + "/#/session/" + encodeURIComponent(key + "@" + date)); };
