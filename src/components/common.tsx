@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as Store from "../data/store";
+import { HERE } from "../data/phone";
 
 export function useStore(): number {
   return useSyncExternalStore(Store.subscribe, Store.getTick);
@@ -17,10 +18,12 @@ export function useHash(): { name: string; arg: string } {
 }
 
 // ---------- toast ----------
+/* Short messages. They have their own strip at the top of the screen (the same one as the
+   save indicator), so they can't cover a button. Keep them under about 45 letters. */
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 export function toast(msg: string) {
   let t = document.getElementById("toast");
-  if (!t) { t = document.createElement("div"); t.id = "toast"; document.body.appendChild(t); }
+  if (!t) { t = document.createElement("div"); t.id = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
   t.textContent = msg;
   t.classList.add("show");
   clearTimeout(toastTimer);
@@ -43,6 +46,7 @@ export const ICONS = {
   right: () => svg('<path d="M9 5l7 7-7 7"/>', { sw: "2.2" }),
   back: () => svg('<path d="M15 5l-7 7 7 7"/>', { sw: "2.4" }),
   swap: () => svg('<path d="M4 8h14M14.5 4.5L18 8l-3.5 3.5M20 16H6M9.5 12.5L6 16l3.5 3.5"/>'),
+  note: () => svg('<path d="M4 20l1-4.5L16 4.5a2.1 2.1 0 0 1 3 0l.5.5a2.1 2.1 0 0 1 0 3L8.5 19z"/><path d="M14 6.5l3.5 3.5"/>'),
   send: () => svg('<path d="M12 20V5M5.5 11.5L12 5l6.5 6.5"/>', { sw: "2.6" }),
   close: () => svg('<path d="M6 6l12 12M18 6L6 18"/>', { sw: "2.2" }),
 };
@@ -77,7 +81,8 @@ export function SaveStatus() {
   const q = Store.queue;
   const overall = q.overall();
   if (overall === "idle") return <div className="savebar" />;
-  const text = overall === "saving" ? "Saving…" : overall === "failed" ? "Failed — not saved" : "Saved ✓ " + hhmm(q.lastConfirmedAt as number);
+  const n = q.waiting().length;
+  const text = overall === "waiting" ? "No signal. " + n + (n === 1 ? " entry" : " entries") + " waiting" : overall === "saving" ? "Saving…" : overall === "failed" ? "Failed — not saved" : "Saved ✓ " + hhmm(q.lastConfirmedAt as number);
   return <div className="savebar"><div className={"savepill " + overall} role="status" aria-live="polite" data-testid="save-status">{text}</div></div>;
 }
 
@@ -94,9 +99,24 @@ export function FailedBanner() {
         <div className="fb-item" key={f.key}><b>{f.status.label}</b><span>{f.status.error}</span></div>
       ))}
       {failed.length > first.length && <div className="fb-item"><span>…and {failed.length - first.length} more</span></div>}
-      <p className="fb-hint">What you typed is still on screen. Don't close the app until this is fixed.</p>
+      <p className="fb-hint">{Store.phoneStorageWorks() ? "What you typed is kept on " + HERE + " until it's saved." : "What you typed is still on screen. Don't close the app until this is fixed."}</p>
       <button className="btn primary" data-testid="retry" onClick={() => Store.queue.retryFailed()}>Retry</button>
     </div>
+  );
+}
+
+/** With no signal: say so once, plainly, and say where your entries are. */
+export function OfflineNote() {
+  useStore();
+  const waiting = Store.queue.waiting().length;
+  if (!waiting && !(Store.isPartial() && navigator.onLine === false)) return null;
+  const at = Store.getLoadedAt();
+  return (
+    <p className={"offnote" + (waiting && !Store.phoneStorageWorks() ? " bad" : "")} data-testid="offline-note">
+      {!waiting ? "No signal. This is the copy on " + HERE + (at ? " from " + new Date(at).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "") + "."
+        : Store.phoneStorageWorks() ? "Keep logging. Your entries are kept on " + HERE + " and go up by themselves when there's signal."
+        : "This browser won't let the app keep entries. Don't close the app until there's signal and it says Saved."}
+    </p>
   );
 }
 

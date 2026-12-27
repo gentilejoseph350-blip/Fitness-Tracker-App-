@@ -25,7 +25,7 @@ export function examplePlan(startsOn) {
       ] },
       { key: "walk", name: "Long walk", type: "cardio", minutes: 60, perBlock: 0, items: [] },
     ],
-    checkins: [{ date: add(startsOn, 28), items: ["Weigh in", "Photo"] }], rules: ["Sleep first."],
+    checkins: [{ date: add(startsOn, 14), items: ["InBody at the gym", "2 km row", "Swim test", "Blood pressure"] }, { date: add(startsOn, 28), items: ["Weigh in", "Photo"] }], rules: ["Sleep first."],
   };
 }
 export const planFile = (startsOn) => JSON.stringify({ app: "fat2fit", kind: "plan", format: 1, plan: examplePlan(startsOn) });

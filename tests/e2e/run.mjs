@@ -5,7 +5,7 @@
    made-up data. The chat's own server code (server/chat.js) runs for real.
 
    The parts don't depend on each other (each has its own database), so they run side by
-   side. SHOTS=<folder> also saves a picture of each screen. */
+   side. SHOTS=<folder> also saves a picture of each screen. PART=<name> runs one part. */
 import { createRequire } from "node:module";
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
@@ -29,10 +29,10 @@ const PORT = 4789, COACH_PORT = 4790, REDEPLOY_PORT = 4791;
 const BASE = `http://127.0.0.1:${PORT}`;
 const SHOTS = process.env.SHOTS;
 
-function build(version, dir = OUT) {
+function build(version, dir = OUT, env = {}) {
   return promisify(exec)(`npx vite build --outDir ${dir} --emptyOutDir`, {
     cwd: ROOT,
-    env: { ...process.env, VITE_SUPABASE_URL: FAKE_URL, VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test_only", VERCEL_GIT_COMMIT_SHA: version },
+    env: { ...process.env, VITE_SUPABASE_URL: FAKE_URL, VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test_only", VERCEL_GIT_COMMIT_SHA: version, ...env },
   });
 }
 
@@ -260,51 +260,428 @@ async function training() {
     await page.goto(BASE + "/#/history");
     await page.getByText("felt strong").waitFor();
     await page.getByText("Bench press: 60 kg × 8, 8, 8").waitFor();
+    await page.getByText("Dips: 6 reps").waitFor();
+    await page.getByText("Lateral raise: 8 kg × 12").waitFor();   // every exercise, not just the first two
     await page.getByTestId("old-plan").locator("summary").click();
     await page.getByText("Back Squat: 97.5 kg × 5, 4").waitFor();
     await shot(page, "09-history");
     await page.goto(BASE + "/#/progress");
     await page.getByTestId("weight-chart").locator("svg").waitFor();
+    await page.getByLabel("Exercise").selectOption("Bench press");
+    await page.getByText(/Best 62.5 kg × 6 on .*\. 2.5 kg up on your first entry\./).waitFor();
+    await page.getByRole("button", { name: "Reps" }).click();
+    await page.getByText(/Best 8 reps at 60 kg/).waitFor();
+    await page.getByRole("button", { name: "Est. 1RM" }).click();
+    await page.getByText(/Best 76 kg, from 60 kg × 8/).waitFor();
     await shot(page, "10-progress");
     await noSidewaysScroll(page);
     assertOldDataUntouched();
   });
 
-  await step("nothing but the login session is stored in the browser", async () => {
+  await step("the browser keeps only the login, and one store for unsent entries and the copy", async () => {
     const keys = await page.evaluate(() => Object.keys(localStorage));
     assert.ok(keys.length >= 1 && keys.every((k) => /^sb-.*-auth-token/.test(k)), "localStorage keys: " + JSON.stringify(keys));
     assert.equal((await page.evaluate(() => Object.keys(sessionStorage))).length, 0);
-    assert.deepEqual(await page.evaluate(async () => (indexedDB.databases ? (await indexedDB.databases()).map((d) => d.name) : [])), []);
+    assert.deepEqual(await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name)), ["fat2fit"]);
+    assert.equal((await onPhone(page)).held.length, 0, "nothing is held once it's confirmed");
+  });
+}
+
+/** What the app has stored on the phone. */
+const onPhone = (page) => page.evaluate(() => new Promise((resolve, reject) => {
+  const r = indexedDB.open("fat2fit");
+  r.onerror = () => reject(r.error);
+  r.onsuccess = () => {
+    const tx = r.result.transaction(["held", "copy"]), held = tx.objectStore("held").getAll(), copy = tx.objectStore("copy").getAll();
+    tx.oncomplete = () => { r.result.close(); resolve({ held: held.result, copy: copy.result }); };
+  };
+}));
+const until = async (what, check) => { for (let i = 0; i < 80; i++) { if (await check()) return; await new Promise((r) => setTimeout(r, 100)); } throw new Error("never happened: " + what); };
+
+/** No signal: hold, survive closing the app, send once. */
+async function noSignal() {
+  const { fake, db, phone, page, session, setsIn } = await world();
+  const answers = []; page.on("dialog", (d) => { answers.push(d.message()); return d.accept(); });
+  const signal = async (on) => { fake.state.offline = !on; await phone.setOffline(!on); };
+  // The files come from the service worker in real life; here only the database goes away.
+  const reopen = async () => { await phone.setOffline(false); await page.addInitScript(() => Object.defineProperty(navigator, "onLine", { get: () => !window.__noSignal && !localStorage.getItem("test-offline"), configurable: true })); };
+
+  await step("no signal: entries are marked as waiting, not lost and not called saved", async () => {
+    await until("copy on the phone", async () => (await onPhone(page)).copy.length === 1);
+    await open(page, "push", TODAY);
+    await signal(false);
+    await page.getByTestId("weight-bench-0").fill("60");
+    await page.getByTestId("amount-bench-0").fill("8");
+    await page.getByTestId("tick-bench-0").click();
+    await page.getByTestId("note-bench-0").click();
+    await page.getByTestId("set-note").fill("left shoulder tight");
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await page.getByTestId("tick-bench-1").click();
+    await statusIs(page, "No signal. 2 entries waiting");
+    await page.getByTestId("offline-note").getByText(/kept on this phone|kept on this computer/).waitFor();
+    assert.match(await page.getByTestId("tick-bench-0").getAttribute("class"), /waits/);
+    assert.equal(await page.locator(".fb-title").count(), 0, "it isn't shown as a failure");
+    await noSidewaysScroll(page);
+    await shot(page, "20-no-signal", false);
+    await page.goto(BASE + "/#/today");
+    await page.getByTestId("bodyweight-input").fill("95.4");
+    await page.getByTestId("bodyweight-log").click();
+    await page.getByText(/last: 95.4 kg, today, waiting to send/).waitFor();
+    assert.equal(db.workouts.length + db.sets.length + db.bodyweight.length, 3, "nothing reached the database");
   });
 
+  await step("closing and reopening with no signal: the app opens and the entries are still there", async () => {
+    await reopen();
+    await page.evaluate(() => localStorage.setItem("test-offline", "1"));
+    await page.reload();
+    await page.getByRole("button", { name: "Carry on" }).waitFor();
+    await statusIs(page, "No signal. 3 entries waiting");
+    await page.goto(BASE + "/#/history");
+    await page.getByText("waiting to send").waitFor();
+    await page.getByText("Set 1: left shoulder tight").waitFor();
+    await shot(page, "21-history-waiting");
+    await open(page, "push", TODAY);
+    assert.equal(await page.getByTestId("weight-bench-0").inputValue(), "60");
+    await page.getByTestId("tick-bench-2").click();          // keep logging, still no signal
+    await statusIs(page, "4 entries waiting");
+  });
+
+  await step("a login that ran out while there was no signal doesn't lock you out", async () => {
+    await page.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.endsWith("-auth-token")), s = JSON.parse(localStorage.getItem(k)); s.expires_at = 1000; localStorage.setItem(k, JSON.stringify(s)); });
+    await page.reload();
+    await page.getByTestId("tick-bench-2").waitFor();
+    await statusIs(page, "4 entries waiting");
+    assert.equal(await page.locator("#password").count(), 0);
+  });
+
+  await step("signal returns: everything goes up by itself, once", async () => {
+    await page.evaluate(() => localStorage.removeItem("test-offline"));
+    fake.state.offline = false;
+    await page.evaluate(() => { for (let i = 0; i < 3; i++) window.dispatchEvent(new Event("online")); });
+    await expectSaved(page);
+    const w = session("push", TODAY);
+    assert.equal(db.workouts.filter((x) => x.plan_session_key === "push@" + TODAY).length, 1);
+    assert.deepEqual(setsIn(w, "Bench press").map((s) => [Number(s.weight_kg), s.reps, s.note]), [[60, 8, "left shoulder tight"], [60, 6, ""], [60, 6, ""]]);
+    assert.equal(db.bodyweight.length, 1); assert.equal(Number(db.bodyweight[0].weight_kg), 95.4);
+    await until("nothing held", async () => (await onPhone(page)).held.length === 0);
+    assert.ok(fake.state.refreshes >= 1, "the login was renewed");
+    await page.reload();
+    await page.getByTestId("tick-bench-2").waitFor();
+    assert.equal(db.sets.length, 5, "reopening sends nothing twice");
+  });
+
+  await step("deleting with no signal waits too, then really deletes", async () => {
+    fake.state.offline = true;
+    await page.getByTestId("delete-session").click();
+    await until("asked first", () => answers.some((a) => /Delete Push, .*\? Its 3 sets will go with it\. This can't be undone\./.test(a)));
+    await page.goto(BASE + "/#/history");
+    await page.getByText("Finished sessions show up here.").waitFor();
+    assert.ok(session("push", TODAY), "still in the database until there's signal");
+    await statusIs(page, "waiting");
+    fake.state.offline = false;
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expectSaved(page);
+    assert.equal(session("push", TODAY), undefined);
+    assert.equal(db.sets.length, 2, "only the old programme's sets are left");
+  });
+
+  await step("the login is refused later: the entry stays safe and goes up after signing in", async () => {
+    fake.state.offline = true;
+    await page.goto(BASE + "/#/today");
+    await page.getByTestId("bodyweight-input").fill("95.1");
+    await page.getByTestId("bodyweight-log").click();
+    await statusIs(page, "1 entry waiting");
+    fake.state.offline = false; fake.state.refuseRefresh = true;
+    await page.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.endsWith("-auth-token")), s = JSON.parse(localStorage.getItem(k)); s.expires_at = 1000; localStorage.setItem(k, JSON.stringify(s)); window.dispatchEvent(new Event("online")); });
+    await page.locator("#password").waitFor({ timeout: 15000 });
+    await page.getByText(/1 entry is safe on this device/).waitFor();
+    await shot(page, "22-login-ran-out", false);
+    assert.equal(Number(db.bodyweight[0].weight_kg), 95.4);
+    fake.state.refuseRefresh = false;
+    await page.fill("#email", "joe@example.com"); await page.fill("#password", "correct-horse");
+    await page.click("button[type=submit]");
+    await until("sent after signing in", () => Number(db.bodyweight[0].weight_kg) === 95.1);
+    await expectSaved(page);
+  });
+
+  await step("signing out warns about unsent entries, then leaves nothing on the phone", async () => {
+    fake.state.offline = true;
+    await page.getByTestId("bodyweight-input").fill("94.9");
+    await page.getByTestId("bodyweight-log").click();
+    await statusIs(page, "1 entry waiting");
+    await page.goto(BASE + "/#/settings");
+    await page.getByTestId("sign-out").click();
+    await page.locator("#password").waitFor();
+    assert.match(answers.at(-1), /1 entry hasn't been sent yet\. Signing out deletes it for good/);
+    const left = await onPhone(page);
+    assert.deepEqual([left.held.length, left.copy.length], [0, 0]);
+    assert.equal(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("sb-")).length), 0);
+    fake.state.offline = false;
+  });
+}
+
+/** Deleting, set by set and whole; notes; dates; the rest timer. */
+async function fixing() {
+  const { fake, db, page, session, setsIn, assertOldDataUntouched } = await world();
+  const answers = []; let accept = true; page.on("dialog", (d) => { answers.push(d.message()); return accept ? d.accept() : d.dismiss(); });
+
+  await step("rest timer: starts on a tick, 2:00 for main lifts, adjustable, stoppable, covers nothing", async () => {
+    await open(page, "push", TODAY);
+    assert.equal(await page.getByTestId("rest").count(), 0);
+    await page.getByTestId("weight-bench-0").fill("60"); await page.getByTestId("amount-bench-0").fill("8");
+    await page.getByTestId("tick-bench-0").click();
+    await page.getByTestId("rest").getByText(/^(2:00|1:5\d)$/).waitFor();
+    await page.getByRole("button", { name: "15 seconds more" }).click();
+    await page.getByTestId("rest").getByText(/^2:1\d$/).waitFor();
+    const [rest, finish] = await Promise.all([page.getByTestId("rest").boundingBox(), page.getByTestId("toggle-done").boundingBox()]);
+    assert.ok(rest.y + rest.height <= finish.y, "timer sits above Finish, not on it");
+    await shot(page, "23-rest", false);
+    await page.getByRole("button", { name: "Stop the rest timer" }).click();
+    assert.equal(await page.getByTestId("rest").count(), 0);
+    await page.getByTestId("weight-raise-0").fill("8"); await page.getByTestId("amount-raise-0").fill("12");
+    await page.getByTestId("tick-raise-0").click();
+    await page.getByTestId("rest").getByText(/^(1:30|1:2\d)$/).waitFor();
+  });
+
+  await step("rest timer: length and off switch are kept in settings", async () => {
+    await page.goto(BASE + "/#/settings");
+    await page.getByTestId("rest-main").selectOption("180");
+    await page.getByTestId("rest-settings").getByRole("button", { name: "Off" }).click();
+    await expectSaved(page);
+    assert.deepEqual(db.user_settings[0].prefs.rest, { on: false, main: 180, other: 90, sound: true });
+    await page.reload();
+    await open(page, "push", TODAY);
+    await page.getByTestId("tick-bench-1").click();
+    await expectSaved(page);
+    assert.equal(await page.getByTestId("rest").count(), 0);
+  });
+
+  await step("add a set, remove it; delete a middle set and the rest close up", async () => {
+    await page.getByTestId("tick-bench-2").click();
+    await page.getByTestId("add-set-bench").click();
+    await page.getByTestId("unadd-bench").click();
+    assert.equal(await page.getByTestId("tick-bench-3").count(), 0);
+    await page.getByTestId("add-set-bench").click();
+    await page.getByTestId("weight-bench-3").fill("70"); await page.getByTestId("amount-bench-3").fill("4");
+    await page.getByTestId("tick-bench-3").click();
+    assert.equal(await page.getByTestId("tick-bench-4").count(), 0, "typing in an added set doesn't add another");
+    await expectSaved(page);
+    const w = session("push", TODAY);
+    assert.equal(setsIn(w, "Bench press").length, 4);
+    accept = false;
+    await page.getByTestId("more-bench-1").click(); await page.getByTestId("set-delete").click();
+    assert.match(answers.at(-1), /Delete set 2 of Bench press \(60 kg × 6\)\? This can't be undone\./);
+    assert.equal(setsIn(w, "Bench press").length, 4, "said no: nothing deleted");
+    accept = true;
+    await shot(page, "24-set-sheet", false);
+    await page.getByTestId("set-delete").click();
+    await page.getByTestId("tick-bench-3").waitFor({ state: "detached" });
+    await expectSaved(page);
+    assert.deepEqual(setsIn(w, "Bench press").map((s) => [s.set_index, Number(s.weight_kg), s.reps]), [[0, 60, 8], [1, 60, 6], [2, 70, 4]]);
+  });
+
+  await step("set notes are saved, shown next time, and in History", async () => {
+    await page.getByTestId("more-bench-2").click();
+    await page.getByTestId("set-note").fill("grip slipped");
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await page.getByRole("button", { name: "grip slipped" }).waitFor();
+    await expectSaved(page);
+    assert.equal(setsIn(session("push", TODAY), "Bench press")[2].note, "grip slipped");
+  });
+
+  await step("correct the date of a logged session: same session, new day, no duplicate", async () => {
+    await page.getByTestId("session-date").fill(YESTERDAY);
+    await page.getByTestId("toggle-done").click();
+    await expectSaved(page);
+    const rows = db.workouts.filter((w) => w.plan_session_key?.startsWith("push@"));
+    assert.deepEqual(rows.map((w) => [w.performed_on, w.completed]), [[YESTERDAY, true]]);
+    await page.getByTestId("pick").click(); await page.getByTestId("pick-push").click();     // a new one today
+    await page.getByText("Last time you noted: grip slipped").waitFor();
+    await page.getByTestId("tick-bench-0").click();
+    await expectSaved(page);
+    assert.equal(db.workouts.filter((w) => w.plan_session_key?.startsWith("push@")).length, 2);
+    assert.equal(db.workouts.filter((w) => w.performed_on === YESTERDAY && w.completed).length, 1, "yesterday's is untouched");
+  });
+
+  await step("delete a session: asks, names what goes, and takes only its own sets", async () => {
+    const mine = db.workouts.find((w) => w.performed_on === TODAY), other = db.workouts.find((w) => w.performed_on === YESTERDAY);
+    const before = db.sets.filter((s) => s.workout_id === other.id).length;
+    await page.getByTestId("delete-session").click();
+    assert.match(answers.at(-1), /Delete Push, .*Its 1 set will go with it/);
+    await until("deleted", () => !db.workouts.includes(mine) && !db.workouts.some((w) => w.id === mine.id));
+    await expectSaved(page);
+    assert.equal(db.sets.filter((s) => s.workout_id === mine.id).length, 0);
+    assert.equal(db.sets.filter((s) => s.workout_id === other.id).length, before);
+    assertOldDataUntouched();
+    await page.goto(BASE + "/#/history");
+    assert.equal(await page.getByRole("button", { name: "Delete" }).count(), 0);
+    await page.getByText("Set 3: grip slipped").waitFor();
+    await page.getByTestId("week-" + (YESTERDAY < monday ? add(monday, -7) : monday)).getByText("1 session").waitFor();
+    await noSidewaysScroll(page);
+  });
+
+  await step("delete a weigh-in", async () => {
+    await page.goto(BASE + "/#/today");
+    await page.getByTestId("bodyweight-input").fill("95.4"); await page.getByTestId("bodyweight-log").click();
+    await page.getByText(/last: 95.4 kg/).waitFor(); await expectSaved(page);
+    await page.goto(BASE + "/#/progress");
+    await page.getByTestId("show-weighins").click();
+    await page.getByRole("button", { name: /Delete the weigh-in/ }).click();
+    assert.match(answers.at(-1), /95.4 kg\)\? This can't be undone/);
+    await until("weigh-in gone", () => db.bodyweight.length === 0);
+    await expectSaved(page);
+  });
+
+  await step("a delete the database refuses shows as failed, and Retry finishes it", async () => {
+    await open(page, "walk", TODAY);
+    await page.getByTestId("notes").fill("windy"); await expectSaved(page);
+    fake.state.failWrites = true;
+    await page.getByTestId("delete-session").click();
+    await page.getByText(/Delete Long walk/).waitFor();
+    await statusIs(page, "Failed");
+    assert.ok(session("walk", TODAY));
+    fake.state.failWrites = false;
+    await page.getByTestId("retry").click();
+    await expectSaved(page);
+    assert.equal(session("walk", TODAY), undefined);
+  });
+}
+
+/** Goal, check-ins and moving a planned session. */
+async function planning() {
+  const { fake, db, page } = await world();
+  const answers = []; page.on("dialog", (d) => { answers.push(d.message()); return d.accept(); });
+
+  await step("BEFORE the stage 1 update: logging still works, new things say what they need", async () => {
+    fake.state.noStage1 = true;
+    const { ctx, page: p } = await newPhone(fake);
+    await login(p);
+    await p.getByTestId("update-needed").getByText(/Set notes, check-in results/).waitFor();
+    await shot(p, "25-stage1-update");
+    await open(p, "legs-a", TODAY);
+    await p.getByTestId("weight-squat-0").fill("100"); await p.getByTestId("amount-squat-0").fill("5"); await p.getByTestId("tick-squat-0").click();
+    await expectSaved(p);
+    assert.equal(Number(db.sets.at(-1).weight_kg), 100);
+    fake.state.noStage1 = false;
+    await p.goto(BASE + "/#/today");
+    await p.getByRole("button", { name: "Check again" }).click();
+    await p.getByTestId("update-needed").waitFor({ state: "detached" });
+    await ctx.close();
+  });
+
+  await step("targets are near the top of Today, above the session", async () => {
+    await page.reload();
+    const [targets, hero] = await Promise.all([page.locator(".targets").boundingBox(), page.locator(".hero").boundingBox()]);
+    assert.ok(targets.y < hero.y && targets.y < 200, "targets at " + targets.y);
+    await page.locator(".targets").getByText("2,400").waitFor();
+  });
+
+  await step("edit the goal: saved as a change, drawn on the chart, can be undone", async () => {
+    await page.goto(BASE + "/#/plan");
+    await page.getByTestId("edit-goal").click();
+    await page.getByTestId("goal-text").fill("Get to 93 kg and bench 100."); await page.getByTestId("goal-kg").fill("93");
+    await shot(page, "26-goal", false);
+    await page.getByTestId("goal-save").click();
+    await page.getByText("Goal weight 93 kg").waitFor(); await expectSaved(page);
+    assert.deepEqual(db.plan_changes[0].payload, { goal: "Get to 93 kg and bench 100.", kg: 93 });
+    assert.equal(db.plans[0].doc.goal, "Get stronger.", "the original plan is never edited");
+    db.bodyweight.push(...[0, 3, 7, 10].map((n) => ({ id: "66666666-0000-4000-8000-00000000000" + (n % 10), user_id: USER.id, measured_on: add(TODAY, -n), weight_kg: 97 + n / 10 })));
+    await page.reload();
+    await page.goto(BASE + "/#/progress");
+    await page.getByTestId("weight-chart").getByText("Goal 93 kg").waitFor();
+    await page.getByTestId("weight-chart").getByText(/above your goal/).waitFor();
+  });
+
+  await step("check-ins: change the date, add one, remove one", async () => {
+    await page.goto(BASE + "/#/plan");
+    await page.getByTestId("checkin-c2").click();
+    await page.getByTestId("ci-date").fill(add(PLAN_START, 30)); await page.getByTestId("ci-save").click();
+    await expectSaved(page);
+    await page.getByTestId("add-checkin").click();
+    await page.getByTestId("ci-date").fill(add(PLAN_START, 40)); await page.getByTestId("ci-items").fill("InBody\n2 km row"); await page.getByTestId("ci-save").click();
+    await page.getByText("InBody, 2 km row").first().waitFor(); await expectSaved(page);
+    await page.getByTestId("checkin-c2").click(); await page.getByRole("button", { name: "Remove this check-in" }).click();
+    await page.getByTestId("checkin-c2").waitFor({ state: "detached" }); await expectSaved(page);
+    assert.deepEqual(db.plan_changes.map((c) => c.kind), ["set_goal", "set_checkin", "set_checkin", "remove_checkin"]);
+    await shot(page, "27-plan");
+  });
+
+  await step("move a planned session: suggested on the new day only, rest of the plan unchanged", async () => {
+    await page.goto(BASE + "/#/plan/push");
+    await page.getByTestId("move").click();
+    const day = add(TODAY, 2);
+    await page.getByTestId("move-day").fill(day);
+    await shot(page, "28-move", false);
+    await page.getByTestId("move-confirm").click();
+    await expectSaved(page);
+    const c = db.plan_changes.at(-1);
+    assert.deepEqual([c.kind, c.payload, c.effective_from, c.effective_to], ["move_session", { session: "push", day }, TODAY, day]);
+    await page.goto(BASE + "/#/today");
+    await page.getByText(/^Push is on/).waitFor();
+    await page.locator(".movedrow").getByRole("button", { name: "Undo" }).click();
+    await expectSaved(page);
+    assert.equal(await page.locator(".movedrow").count(), 0);
+  });
+
+  await step("fill in check-in results; a high blood pressure says see your GP", async () => {
+    await page.getByTestId("fill-body_scan").click();
+    await page.getByTestId("check-weight_kg").fill("97.2"); await page.getByTestId("check-body_fat_pct").fill("21.5"); await page.getByTestId("check-muscle_kg").fill("43.1");
+    await page.getByTestId("check-save").click(); await page.getByTestId("check-close").click();
+    await page.getByTestId("fill-row").click();
+    await page.getByTestId("check-seconds").fill("7"); await page.getByTestId("check-save").click();
+    await page.getByText("Write the time as minutes and seconds, like 7:42.").waitFor();
+    await page.getByTestId("check-seconds").fill("7:42"); await page.getByTestId("check-save").click();
+    await page.getByText("2,000 m in 7:42").first().waitFor(); await page.getByTestId("check-close").click();
+    const bp = async (a, b) => { await page.getByTestId("fill-blood_pressure").click(); await page.getByTestId("check-systolic").fill(a); await page.getByTestId("check-diastolic").fill(b); await page.getByTestId("check-save").click(); };
+    await bp("122", "78"); await page.getByTestId("check-close").waitFor();
+    assert.equal(await page.getByTestId("bp-advice").count(), 0); await page.getByTestId("check-close").click();
+    await bp("142", "88"); await page.getByTestId("bp-advice").getByText(/See your GP about it/).waitFor();
+    await shot(page, "29-bp", false); await page.getByTestId("check-close").click();
+    await bp("184", "110"); await page.getByRole("dialog").getByText(/Call 999 now if you have chest pain/).waitFor(); await page.getByTestId("check-close").click();
+    await page.getByTestId("checkin").getByText(/Call 999 now/).waitFor();   // still there after closing the form
+    await expectSaved(page);
+    assert.deepEqual(db.check_ins.map((c) => c.kind), ["body_scan", "row", "blood_pressure", "blood_pressure", "blood_pressure"]);
+    assert.deepEqual(db.check_ins[1].result, { metres: 2000, seconds: 462 });
+    await shot(page, "30-today");
+    await noSidewaysScroll(page);
+    await page.goto(BASE + "/#/progress");
+    await page.getByRole("button", { name: /Delete the row result/ }).click();
+    await until("result gone", () => db.check_ins.length === 4);
+    assert.match(answers.at(-1), /Delete row, .*2,000 m in 7:42/);
+    await expectSaved(page);
+    await shot(page, "31-progress");
+  });
+
+  await step("short messages never cover a button", async () => {
+    await page.goto(BASE + "/#/plan");
+    await page.getByTestId("edit-goal").click(); await page.getByTestId("goal-kg").fill("92"); await page.getByTestId("goal-save").click();
+    await page.waitForFunction(() => document.getElementById("toast")?.classList.contains("show"));
+    await page.waitForTimeout(250);
+    const inside = await page.evaluate(() => { const t = document.getElementById("toast").getBoundingClientRect(), b = document.querySelector(".savebar").getBoundingClientRect(); return t.top >= b.top && t.bottom <= b.bottom && t.left >= 0 && t.right <= innerWidth; });
+    assert.ok(inside, "messages stay inside their own strip");
+    for (const name of ["today", "plan", "history", "progress", "settings", "session/" + encodeURIComponent("push@" + TODAY)]) {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.goto(BASE + "/#/" + name); await page.waitForTimeout(80);
+      await noSidewaysScroll(page);
+    }
+  });
 }
 
 async function failures() {
-  const { fake, db, phone, page } = await world();
-
-  await step("airplane mode: save shows FAILED, typed value stays, Retry works", async () => {
-    await open(page, "legs-a", TODAY);
-    await phone.setOffline(true); fake.state.offline = true;
-    const n = db.sets.length;
-    await page.getByTestId("weight-squat-0").fill("100");
-    await statusIs(page, "Failed", 20000);
-    await page.locator(".fb-title").waitFor();
-    assert.equal(await page.getByTestId("weight-squat-0").inputValue(), "100", "typed value kept on screen");
-    assert.match(await page.getByTestId("weight-squat-0").getAttribute("class"), /fail/);
-    assert.equal(db.sets.length, n, "nothing reached the database");
-    await shot(page, "11-failed", false);
-    await phone.setOffline(false); fake.state.offline = false;
-    await page.getByTestId("retry").click();
-    await expectSaved(page);
-    assert.equal(await page.locator(".fb-title").count(), 0);
-    assert.ok(db.sets.some((s) => Number(s.weight_kg) === 100), "retried value is in the database");
-  });
+  const { fake, page } = await world();
+  await open(page, "legs-a", TODAY);
+  await page.getByTestId("weight-squat-0").fill("100");
+  await expectSaved(page);
 
   await step("a server error also shows FAILED (and Retry fixes it)", async () => {
     fake.state.failWrites = true;
     await page.getByTestId("amount-squat-0").fill("7");
     await statusIs(page, "Failed");
     await page.getByText("Service unavailable (test)").waitFor();
+    await page.locator(".fb-title").waitFor();
+    assert.equal(await page.getByTestId("amount-squat-0").inputValue(), "7", "typed value kept on screen");
+    assert.match(await page.getByTestId("amount-squat-0").getAttribute("class"), /fail/);
+    await shot(page, "11-failed", false);
     fake.state.failWrites = false;
     await page.getByTestId("retry").click();
     await expectSaved(page);
@@ -318,13 +695,12 @@ async function failures() {
     await expectSaved(page);
   });
 
-  await step("a request that never answers fails after the timeout (not 'saving…' forever)", async () => {
+  await step("a request that never answers counts as no signal after the timeout (not 'saving…' forever)", async () => {
     fake.state.hangWrites = true;
     await page.getByTestId("amount-squat-2").fill("6");
-    await statusIs(page, "Failed", 25000);
-    await page.getByText(/timed out/).waitFor();
+    await statusIs(page, "1 entry waiting", 25000);
     fake.state.hangWrites = false;
-    await page.getByTestId("retry").click();
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await expectSaved(page);
   });
 
@@ -428,6 +804,9 @@ async function backup() {
   await page.getByTestId("bodyweight-log").click();
   await page.getByText(/last: 82.4 kg/).waitFor();
   await expectSaved(page);
+  db.sets.at(-1).note = "cold water";
+  db.check_ins.push({ id: "88888888-0000-4000-8000-000000000001", user_id: USER.id, measured_on: TODAY, kind: "row", result: { metres: 2000, seconds: 462 }, note: "", created_at: TODAY + "T08:00:00Z" });
+  db.user_settings.push({ user_id: USER.id, coach_notes: "", prefs: {} });
   db.chat_messages.push({ id: "77777777-0000-4000-8000-000000000001", user_id: USER.id, role: "user", content: "hello", actions: [], created_at: TODAY + "T08:00:00Z" });
 
   let exported;
@@ -438,9 +817,11 @@ async function backup() {
     await page.getByTestId("export-ready").waitFor();
     const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("export-save").click()]);
     assert.match(dl.suggestedFilename(), /^fat2fit-export-/);
+    await until("export date kept", () => db.user_settings[0].prefs.lastExportAt);
     exported = JSON.parse(fs.readFileSync(await dl.path(), "utf8"));
-    assert.equal(exported.format, 3);
-    for (const t of ["workouts", "sets", "bodyweight", "plans", "plan_changes", "chat_messages"]) assert.equal(exported.tables[t].length, db[t].length, t);
+    assert.equal(exported.format, 4);
+    assert.equal(exported.tables.check_ins.length, 1); assert.equal(exported.tables.user_settings.length, 1); assert.equal(exported.tables.sets.find((s) => s.note)?.note, "cold water");
+    for (const t of ["workouts", "sets", "bodyweight", "plans", "plan_changes", "chat_messages", "check_ins"]) assert.equal(exported.tables[t].length, db[t].length, t);
   });
 
   await step("import: into an empty database everything comes back; twice makes no duplicates", async () => {
@@ -454,12 +835,20 @@ async function backup() {
     }
     // Weigh-ins are matched by day rather than by id (one a day), so their id may differ.
     const strip = (rows) => rows.map(({ updated_at, ...r }) => (r.measured_on ? { ...r, id: r.measured_on } : r)).sort((a, b) => (a.id < b.id ? -1 : 1));
-    for (const t of ["workouts", "bodyweight", "plans", "plan_changes", "chat_messages"]) {
+    for (const t of ["workouts", "sets", "bodyweight", "plans", "plan_changes", "chat_messages", "check_ins"]) {
       const a = strip(db[t]), b = strip(was[t]);
       assert.equal(a.length, b.length, t);
       a.forEach((r, i) => { for (const [k, v] of Object.entries(r)) if (v != null) assert.deepEqual(v, b[i][k], t + "." + k); });
     }
     assert.equal(db.sets.length, was.sets.length);
+  });
+
+  await step("a format 3 export (from before stage 1) still imports", async () => {
+    const { check_ins, ...tables } = exported.tables, n = db.check_ins.length;
+    await page.evaluate(() => { document.getElementById("toast").textContent = ""; });
+    await pickFile(page, "import-file", "v3.json", JSON.stringify({ ...exported, format: 3, tables }));
+    await page.waitForFunction(() => /Import confirmed/.test(document.getElementById("toast")?.textContent || ""), null, { timeout: 10000 });
+    assert.equal(db.check_ins.length, n);
   });
 
   await step("a format 2 export (from before FAT2FIT) still imports", async () => {
@@ -502,25 +891,47 @@ async function backup() {
 async function redeploy() {
   const fake = createFakeSupabase(), BASE = `http://127.0.0.1:${REDEPLOY_PORT}`;
   const server2 = await serve(OUT_REDEPLOY, REDEPLOY_PORT);
+  const { plan } = JSON.parse(planFile(PLAN_START));
+  fake.state.db.plans.push({ id: plan.id, user_id: USER.id, name: plan.name, starts_on: plan.startsOn, ends_on: plan.endsOn, doc: plan, activated_at: PLAN_START + "T08:00:00Z", created_at: PLAN_START + "T08:00:00Z" });
+  const ctx = await browser.newContext({ timezoneId: "Europe/London" }); // service worker ON
+  await ctx.route(FAKE_URL + "/**", fake.handler);
+  const page = await ctx.newPage();
   await step("after a redeploy the installed app loads the new version by itself", async () => {
-    const ctx = await browser.newContext(); // service worker ON
-    await ctx.route(FAKE_URL + "/**", fake.handler);
-    const p = await ctx.newPage();
+    const p = page;
     await p.goto(BASE + "/");
     await p.getByText("Version aaaaaaa").waitFor();
     await p.evaluate(async () => { await navigator.serviceWorker.ready; });
     await p.reload(); // now served by the service worker (like the installed app offline)
     await p.getByText("Version aaaaaaa").waitFor();
-    await build("bbbbbbb2222222", OUT_REDEPLOY); // the "redeploy"
+    assert.equal(await p.locator(".testcopy").count(), 0);
+    await build("bbbbbbb2222222", OUT_REDEPLOY, { VERCEL_ENV: "preview" }); // the "redeploy"
     await p.reload(); // reopen the app
     await p.getByText("Version bbbbbbb").waitFor({ timeout: 15000 });
+    await p.getByText(/TEST COPY, using the database “fake-project”/).waitFor(); // built as a Vercel preview
+  });
+  await step("the installed app opens with no signal at all, and logs", async () => {
+    const p = page;
+    await p.fill("#email", "joe@example.com"); await p.fill("#password", "correct-horse"); await p.click("button[type=submit]");
+    await p.getByTestId("start").waitFor();
+    await until("copy on the phone", async () => (await onPhone(p)).copy.length === 1);
+    fake.state.offline = true; await ctx.setOffline(true);
+    await p.reload();
+    await p.getByTestId("start").waitFor();
+    await p.getByTestId("offline-note").getByText(/No signal\. This is the copy on/).waitFor();
+    await p.getByTestId("bodyweight-input").fill("95"); await p.getByTestId("bodyweight-log").click();
+    await statusIs(p, "1 entry waiting");
+    fake.state.offline = false; await ctx.setOffline(false);   // the phone says it's back: nothing to tap
+    await expectSaved(p);
+    assert.equal(Number(fake.state.db.bodyweight[0].weight_kg), 95);
     await ctx.close();
   });
   server2.close();
 }
 
 try {
-  const results = await Promise.allSettled([training(), failures(), theCoach(), backup(), redeploy()]);
+  const parts = { training, noSignal, fixing, planning, failures, theCoach, backup, redeploy };
+  if (process.env.PART && !parts[process.env.PART]) throw new Error("No part called " + process.env.PART);
+  const results = await Promise.allSettled(Object.entries(parts).filter(([n]) => !process.env.PART || n === process.env.PART).map(([, run]) => run()));
   const bad = results.filter((r) => r.status === "rejected");
   for (const r of bad) console.error("FAILED", r.reason);
   if (bad.length) throw new Error(bad.length + " part(s) failed");

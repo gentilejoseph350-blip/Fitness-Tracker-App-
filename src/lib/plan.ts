@@ -4,7 +4,7 @@
    this public repo). It is not edited in place: each edit is a dated PlanChange, and the
    plan for any day is the original plus every change that covers that day and hasn't been
    undone. So "from this date on" and "undo" both work, and nothing is ever overwritten. */
-import { addDays, daysBetween, isDate } from "./dates";
+import { addDays, dayDate, daysBetween, isDate, weekday } from "./dates";
 
 export type Unit = "reps" | "seconds" | "metres" | "widths" | "lengths";
 export type Load = "kg" | "per_hand" | "added" | "none";
@@ -29,17 +29,21 @@ export interface Phase {
   target: number; floor: number; aim: string;
 }
 export interface Plan {
-  id: string; name: string; startsOn: string; endsOn: string; goal: string;
-  phases: Phase[]; sessions: PlanSession[]; checkins: { date: string; items: string[] }[]; rules: string[];
+  id: string; name: string; startsOn: string; endsOn: string; goal: string; goalKg?: number | null;
+  phases: Phase[]; sessions: PlanSession[]; checkins: PlannedCheckIn[]; rules: string[];
 }
+export interface PlannedCheckIn { id?: string; date: string; items: string[] }
 
-export type ChangeKind = "set_exercise" | "add_exercise" | "remove_exercise" | "set_phase" | "set_stage";
 export type ChangeBody =
   | { kind: "set_exercise"; payload: { session: string; item: string; exercise: Exercise } }
   | { kind: "add_exercise"; payload: { session: string; id: string; exercise: Exercise } }
   | { kind: "remove_exercise"; payload: { session: string; item: string } }
   | { kind: "set_phase"; payload: { phase: string; fields: Partial<Pick<Phase, "kcal" | "protein" | "steps" | "target" | "floor">> } }
-  | { kind: "set_stage"; payload: { session: string; stage: number } };
+  | { kind: "set_stage"; payload: { session: string; stage: number } }
+  | { kind: "set_goal"; payload: { goal: string; kg: number | null } }
+  | { kind: "set_checkin"; payload: { id: string; date: string; items: string[] } }   // a new id adds one
+  | { kind: "remove_checkin"; payload: { id: string } }
+  | { kind: "move_session"; payload: { session: string; day: string } };              // just the one session
 export type PlanChange = ChangeBody & {
   id: string; planId: string; from: string; to: string | null; summary: string; source: "app" | "chat";
   undoneAt: string | null; createdAt: string;
@@ -124,6 +128,9 @@ export function parsePlanFile(text: string): Plan {
   return f.plan as Plan;
 }
 
+/** Plan files don't number their check-ins. Number them, so an edit can point at one. */
+export function numbered(p: Plan): Plan { return { ...p, checkins: p.checkins.map((c, i) => ({ ...c, id: c.id || "c" + (i + 1) })) }; }
+
 // ---------------- the plan on a given day ----------------
 export function isLive(c: PlanChange, date: string): boolean {
   return !c.undoneAt && c.from <= date && (c.to == null || date <= c.to);
@@ -131,6 +138,14 @@ export function isLive(c: PlanChange, date: string): boolean {
 function itemLists(s: PlanSession): PlanItem[][] { return [s.items, ...(s.stages || []).map((x) => x.items)]; }
 
 function applyChange(plan: Plan, c: ChangeBody): void {
+  if (c.kind === "move_session") return;   // it changes when, not what: see training.ts
+  if (c.kind === "set_goal") { plan.goal = c.payload.goal; plan.goalKg = c.payload.kg; return; }
+  if (c.kind === "set_checkin" || c.kind === "remove_checkin") {
+    plan.checkins = plan.checkins.filter((x) => x.id !== c.payload.id);
+    if (c.kind === "set_checkin") plan.checkins.push({ ...c.payload });
+    plan.checkins.sort((a, b) => (a.date < b.date ? -1 : 1));
+    return;
+  }
   if (c.kind === "set_phase") {
     const f = plan.phases.find((x) => x.id === c.payload.phase);
     if (f) Object.assign(f, c.payload.fields);
@@ -212,8 +227,25 @@ export function changeProblem(plan: Plan, c: ChangeBody): string | null {
     if (kcal != null && (kcal < 1500 || kcal > 6000)) return "Calories must be between 1,500 and 6,000. For anything lower, speak to your GP or a dietitian.";
     return null;
   }
+  if (c.kind === "set_goal") {
+    const { goal, kg } = c.payload;
+    if (!goal.trim()) return "Write your goal first.";
+    if (goal.length > 400) return "Keep the goal under 400 characters.";
+    return kg == null || (kg >= 40 && kg <= 250) ? null : "The goal weight must be in kg, from 40 to 250.";
+  }
+  if (c.kind === "remove_checkin") return plan.checkins.some((x) => x.id === c.payload.id) ? null : "That check-in isn't in your plan any more.";
+  if (c.kind === "set_checkin") {
+    const { id, date, items } = c.payload;
+    if (!isDate(date) || date < plan.startsOn || date > plan.endsOn) return "Pick a date inside your plan.";
+    if (plan.checkins.some((x) => x.id !== id && x.date === date)) return "There's already a check-in that day.";
+    return items.length && items.length <= 12 && items.every((x) => x.trim() && x.length <= 80) ? null : "Add at least one thing to check, one per line.";
+  }
   const s = plan.sessions.find((x) => x.key === c.payload.session);
   if (!s) return "That session isn't in your plan.";
+  if (c.kind === "move_session") {
+    if (!isDate(c.payload.day) || c.payload.day > plan.endsOn) return "Pick a day inside your plan.";
+    return !s.days || s.days.includes(weekday(c.payload.day)) ? null : s.name + " doesn't run on that day of the week.";
+  }
   if (c.kind === "set_stage") return s.stages?.[c.payload.stage] ? null : "That stage isn't in your plan.";
   const lists = itemLists(s);
   if (c.kind === "add_exercise") {
@@ -245,8 +277,15 @@ export function describeChange(plan: Plan, c: ChangeBody): string {
     const f = plan.phases.find((x) => x.id === c.payload.phase);
     return (f?.name || "Phase") + ": " + Object.entries(c.payload.fields).map(([k, v]) => FIELD_TEXT[k] + " " + v.toLocaleString("en-GB")).join(", ");
   }
+  if (c.kind === "set_goal") return "Goal: " + c.payload.goal.trim() + (c.payload.kg ? " (" + c.payload.kg + " kg)" : "");
+  if (c.kind === "remove_checkin") return "Check-in on " + dayDate(plan.checkins.find((x) => x.id === c.payload.id)?.date || plan.startsOn) + ": removed";
+  if (c.kind === "set_checkin") {
+    const was = plan.checkins.find((x) => x.id === c.payload.id);
+    return "Check-in " + (!was ? "added on " + dayDate(c.payload.date) : was.date === c.payload.date ? "on " + dayDate(was.date) : "moved from " + dayDate(was.date) + " to " + dayDate(c.payload.date)) + ": " + c.payload.items.join(", ");
+  }
   const s = plan.sessions.find((x) => x.key === c.payload.session);
   const where = s ? s.name : c.payload.session;
+  if (c.kind === "move_session") return where + ": moved to " + dayDate(c.payload.day);
   if (c.kind === "set_stage") return where + ": use stage “" + (s?.stages?.[c.payload.stage]?.name || "?") + "”";
   if (c.kind === "add_exercise") return where + ": add " + c.payload.exercise.name + ", " + schemeText(c.payload.exercise);
   const item = s && itemLists(s).flat().find((i) => i.id === c.payload.item);
@@ -255,4 +294,13 @@ export function describeChange(plan: Plan, c: ChangeBody): string {
   const e = c.payload.exercise;
   if (item && item.name.toLowerCase() === e.name.toLowerCase()) return where + ": " + e.name + " to " + schemeText(e);
   return where + ": " + old + " → " + e.name + ", " + schemeText(e);
+}
+
+/** The goal weight to draw on the chart: the one you set, or the one in your goal's own
+    words ("92–93 kg" counts as 93, the end you reach first when losing). */
+export function goalWeight(p: Plan): number | null {
+  if (p.goalKg !== undefined) return p.goalKg;
+  const m = /(\d{2,3}(?:\.\d+)?)(?:\s*(?:-|–|to)\s*(\d{2,3}(?:\.\d+)?))?\s*kg\b/i.exec(p.goal);
+  const kg = m && Number(m[2] || m[1]);
+  return kg && kg >= 40 && kg <= 250 ? kg : null;
 }

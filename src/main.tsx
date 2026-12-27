@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import * as Store from "./data/store";
+import { askToKeep } from "./data/phone";
 import { startPwa } from "./pwa";
 import "./styles.css";
 
@@ -12,13 +13,17 @@ createRoot(document.getElementById("root") as HTMLElement).render(<StrictMode><A
 // Going to the background: send anything waiting on a typing pause right away.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") Store.queue.flush();
-  else void Store.refreshIfIdle(); // back on screen: pick up changes made on another device
+  else { Store.nudge(); void Store.refresh(30000); } // back on screen: send what's waiting, pick up changes from another device
 });
+// Signal is back. The timer is for when the phone doesn't say so.
+window.addEventListener("online", () => Store.nudge());
+setInterval(() => { if (document.visibilityState === "visible") Store.nudge(); }, 20000);
+askToKeep();
 window.addEventListener("pagehide", () => Store.queue.flush());
-// Desktop browsers: warn before closing the tab with unsaved changes (iOS ignores this).
+// Desktop browsers: warn before closing the tab in the middle of a save (iOS ignores this).
 window.addEventListener("beforeunload", (e) => {
   Store.queue.flush();
-  if (Store.queue.unsavedCount() > 0) { e.preventDefault(); e.returnValue = ""; }
+  if (Store.queue.busy() || (Store.queue.unsavedCount() > 0 && !Store.phoneStorageWorks())) { e.preventDefault(); e.returnValue = ""; }
 });
 
 if (import.meta.env.PROD) startPwa();

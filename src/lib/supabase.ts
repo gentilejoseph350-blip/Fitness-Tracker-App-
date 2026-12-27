@@ -1,9 +1,9 @@
 /* The one connection to Supabase. Settings come from environment variables
    (VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY) — never hard-coded, never committed.
 
-   Supabase keeps the login session in browser storage. That is the ONLY thing this app
-   stores in the browser; all training data lives in the database. */
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+   Supabase keeps the login session in browser storage. The only other thing kept on the
+   phone is in data/phone.ts: unsent entries, and a copy of recent data for no signal. */
+import { createClient, isAuthRetryableFetchError, type SupabaseClient } from "@supabase/supabase-js";
 
 const url = (import.meta.env.VITE_SUPABASE_URL || "").trim();
 const key = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || "").trim();
@@ -47,21 +47,67 @@ function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise
     .finally(() => clearTimeout(timer));
 }
 
+const project = configProblem ? "" : new URL(url).hostname.split(".")[0];
+/** Which Supabase project this copy of the app talks to (the first part of its address). */
+export const PROJECT = project;
+/** Built by Vercel for a branch that isn't the live one. It must use the test project. */
+export const TEST_COPY = __TEST_COPY__;
+const LOGIN_KEY = "sb-" + project + "-auth-token";   // Supabase's own default name, spelt out
+
 export const supabase: SupabaseClient = createClient(
   configProblem ? "https://not-configured.invalid" : url,
   configProblem ? "not-configured" : key,
   {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: LOGIN_KEY },
     global: { fetch: fetchWithTimeout },
   },
 );
 
+export interface Person { id: string; email: string }
+/** Who is signed in on this phone, without asking the network. With no signal Supabase
+    can't renew an expired login and reports "no session", though you never signed out. */
+export function storedPerson(): Person | null {
+  try {
+    const u = JSON.parse(localStorage.getItem(LOGIN_KEY) || "null")?.user;
+    return u?.id ? { id: String(u.id), email: String(u.email || "") } : null;
+  } catch { return null; }
+}
+
+const watchers = new Set<() => void>();
+/** Tells you whenever the person signed in on this phone may have changed. */
+export function watchPerson(fn: (p: Person | null) => void): () => void {
+  const tell = () => fn(storedPerson());
+  const { data } = supabase.auth.onAuthStateChange(tell);
+  watchers.add(tell);
+  return () => { data.subscription.unsubscribe(); watchers.delete(tell); };
+}
+/** Sign this phone out. With no signal Supabase can spend half a minute trying to renew an
+    expired login first, so don't wait for it: the login goes from the phone either way. */
+export async function forgetLogin(): Promise<void> {
+  await Promise.race([supabase.auth.signOut({ scope: "local" }).catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
+  localStorage.removeItem(LOGIN_KEY);
+  watchers.forEach((w) => w());
+}
+
+const NO_CONNECTION = /Failed to fetch|NetworkError|Load failed|network connection was lost|appears to be offline|timed out|No signal/i;
+/** Did this fail because we couldn't reach the database (rather than it saying no)? */
+export function isNoConnection(e: unknown): boolean {
+  return isAuthRetryableFetchError(e) || NO_CONNECTION.test(e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message) : String(e));
+}
+/** Before every write. Without a login Supabase would send the request as a stranger, so
+    stop here with the real reason instead. */
+export async function needLogin(): Promise<void> {
+  if (navigator.onLine === false) throw new Error("No signal.");
+  const { data, error } = await supabase.auth.getSession();
+  if (data.session) return;
+  if (error && isNoConnection(error)) throw new Error("No signal.");
+  throw new Error("You've been signed out. Sign in again and your entries go up. They're kept safe until then.");
+}
+
 /** Turn any error into a short message a person can act on. */
 export function friendlyError(e: unknown): string {
   const msg = e instanceof Error ? e.message : (e && typeof e === "object" && "message" in e) ? String((e as { message: unknown }).message) : String(e);
-  if (/Failed to fetch|NetworkError|Load failed|network connection was lost|internet connection appears to be offline/i.test(msg)) {
-    return "Couldn't reach the database — you may be offline.";
-  }
-  if (/JWT expired|invalid JWT|not authenticated/i.test(msg)) return "Your login has expired — sign in again (your typed values are kept until then).";
+  if (isNoConnection(e)) return "Couldn't reach the database. You may have no signal.";
+  if (/JWT expired|invalid JWT|not authenticated/i.test(msg)) return "Your login has expired. Sign in again. Your entries are kept safe until then.";
   return msg;
 }

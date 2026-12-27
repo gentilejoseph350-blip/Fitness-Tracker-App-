@@ -17,6 +17,8 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(commitId()),
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+    // Vercel builds every branch except the live one as a "preview": our test copy.
+    __TEST_COPY__: JSON.stringify(process.env.VERCEL_ENV === "preview"),
   },
   plugins: [
     react(),

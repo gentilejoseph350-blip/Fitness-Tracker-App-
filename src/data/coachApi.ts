@@ -22,6 +22,7 @@ export const getProblem = () => problem;
 interface Reply { text?: string; actions?: ChatAction[]; spent?: number; limit?: number; code?: string; message?: string }
 
 async function call(method: "GET" | "POST", body?: unknown): Promise<{ http: number; json: Reply | null }> {
+  if (navigator.onLine === false) throw new Error("No signal. The coach needs a connection.");
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (!token) throw new Error("Sign in again to use the coach.");

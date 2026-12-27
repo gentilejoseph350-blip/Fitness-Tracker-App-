@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import * as Store from "../data/store";
-import { ICONS, NumInput, Sheet, useStore } from "../components/common";
+import { ICONS, NumInput, Sheet, toast, useStore } from "../components/common";
+import { CheckInSheet, PressureAdvice } from "../components/CheckInSheet";
+import { MoveSheet } from "../components/PlanSheets";
 import { UpdateNeeded } from "../components/UpdateNeeded";
 import { PlanLoader } from "../components/PlanLoader";
 import { addDays, dayDate, daysBetween, longDate, relativeDate, todayDate } from "../lib/dates";
 import { blockOn, phaseOn, schemeText, snapshotOf, weekOn, type Block, type Phase, type Plan } from "../lib/plan";
 import { span, weekAverage, type Done } from "../lib/training";
+import { CHECKS, isCheckKind, pressureAverage, pressureLevel, pressureNote, resultText, whatFor, type CheckKind } from "../lib/checkins";
 
 export function openSession(planKey: string, date: string) { location.hash = "#/session/" + encodeURIComponent(Store.sessionKeyFor(planKey, date)); }
 
@@ -21,24 +24,28 @@ export function TodayView() {
         <div><p className="wordmark">FAT2FIT</p><p className="dim">{longDate(today)}</p></div>
         <a className="iconbtn" href="#/settings" aria-label="Settings">{ICONS.settings()}</a>
       </header>
-      {Store.needsUpdate() ? <UpdateNeeded /> : !base ? (
+      {phase && <section className="targets" aria-label="Daily targets">
+        <div><b>{phase.kcal.toLocaleString("en-GB")}</b><span>kcal to eat{phase.kcalNote ? ", " + phase.kcalNote : ""}</span></div>
+        <div><b>{phase.protein} g</b><span>protein</span></div>
+        <div><b>{phase.steps.toLocaleString("en-GB")}</b><span>steps</span></div>
+      </section>}
+      {Store.needsStage1() && <UpdateNeeded />}
+      {Store.needsUpdate() ? null : !base ? (
         <section className="panel notice"><h2>Load your training plan</h2><p>Choose the plan file Claude gave you. It's kept in your private database, not in the app's public code.</p><PlanLoader /></section>
       ) : null}
       {plan && <TodaySession plan={plan} today={today} phase={phase} />}
       {plan && block && <BlockStrip block={block} done={Store.finished()} today={today} />}
-      <Weight phase={phase} />
-      {phase && <section className="targets" aria-label="Daily targets">
-        <div><b>{phase.kcal.toLocaleString("en-GB")}</b><span>kcal{phase.kcalNote ? ", " + phase.kcalNote : ""}</span></div>
-        <div><b>{phase.protein} g</b><span>protein</span></div>
-        <div><b>{phase.steps.toLocaleString("en-GB")}</b><span>steps</span></div>
-      </section>}
       {plan && <CheckIn plan={plan} today={today} />}
+      <Weight phase={phase} />
+      <ExportReminder today={today} />
     </div>
   );
 }
 
 function TodaySession({ plan, today, phase }: { plan: Plan; today: string; phase: Phase | null | undefined }) {
   const [picking, setPicking] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const moved = Store.moves(today).filter((m) => m.day > today);
   const suggestion = Store.suggestion(today);
   const mine = Store.workoutsNewestFirst().filter((w) => w.date === today && !w.legacy && w.snapshot && Store.hasContent(w));
   const open = mine.find((w) => !w.completed);
@@ -62,6 +69,12 @@ function TodaySession({ plan, today, phase }: { plan: Plan; today: string; phase
         {session && <button className="btn primary big" data-testid="start" onClick={() => { if (open) location.hash = "#/session/" + encodeURIComponent(open.sessionKey!); else openSession(session.key, today); }}>{open ? "Carry on" : "Start"}</button>}
         <button className={"btn big" + (session ? "" : " primary")} data-testid="pick" onClick={() => setPicking(true)}>{session ? "Something else" : "Pick a session"}</button>
       </div>
+      {session && !open && today >= plan.startsOn && today < plan.endsOn && <button className="btn quiet small" data-testid="move" onClick={() => setMoving(true)}>Do this one another day</button>}
+      {moved.map((m) => (
+        <p key={m.id} className="movedrow"><span>{plan.sessions.find((x) => x.key === m.key)?.name} is on {dayDate(m.day)}</span>
+          <button className="link" onClick={() => { Store.undoChange(m.id); toast("Move undone"); }}>Undo</button></p>
+      ))}
+      {moving && session && <MoveSheet session={session} onClose={() => setMoving(false)} />}
       {picking && <PickSheet today={today} onClose={() => setPicking(false)} />}
     </section>
   );
@@ -116,17 +129,18 @@ function Weight({ phase }: { phase: Phase | null | undefined }) {
   const [submitted, setSubmitted] = useState<string | null>(null);
   const key = Store.bodyweightSaveKey(date);
   const st = Store.queue.keyState(key);
-  const latest = Store.bodyweightEntries().find((b) => b.id);
+  const latest = Store.bodyweightEntries().find((b) => b.id || Store.queue.keyState(Store.bodyweightSaveKey(b.measuredOn))?.state === "waiting");
+  const latestWaits = latest && Store.queue.keyState(Store.bodyweightSaveKey(latest.measuredOn))?.state === "waiting";
   const w = Store.weighIns(), now = weekAverage(w, today), before = weekAverage(w, addDays(today, -7));
   const move = now && before ? now.avg - before.avg : null;
 
-  // Clear the box only once the database has confirmed this exact entry.
-  useEffect(() => { if (submitted === key && st?.state === "saved") { setText(""); setSubmitted(null); } }, [submitted, key, st?.state]);
+  // Clear the box only once the database has confirmed this exact entry, or it's held for sending.
+  useEffect(() => { if (submitted === key && (st?.state === "saved" || st?.state === "waiting")) { setText(""); setSubmitted(null); } }, [submitted, key, st?.state]);
   const busy = submitted === key && (st?.state === "saving" || st?.state === "pending");
 
   return (
     <section className="panel" data-testid="bodyweight-card">
-      <div className="split"><h2>Weight</h2><p className="dim">{latest ? "last: " + latest.weight + " kg, " + relativeDate(latest.measuredOn, today) : "no weigh-ins yet"}</p></div>
+      <div className="split"><h2>Weight</h2><p className="dim">{latest ? "last: " + latest.weight + " kg, " + relativeDate(latest.measuredOn, today) + (latestWaits ? ", waiting to send" : "") : "no weigh-ins yet"}</p></div>
       <form className="weigh" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { Store.logBodyweight(date, text); setSubmitted(key); } }}>
         <input className="field" type="date" value={date} max={today} aria-label="Date" onChange={(e) => setDate(e.target.value || today)} />
         <NumInput className="field num" value={text} onChange={setText} placeholder="kg" ariaLabel="Weight in kg" testId="bodyweight-input" saveKeys={submitted ? [submitted] : []} />
@@ -138,8 +152,44 @@ function Weight({ phase }: { phase: Phase | null | undefined }) {
   );
 }
 
+/** Shown from a week before a check-in to three days after. Each thing to measure ticks
+    itself off once you've filled it in. */
 function CheckIn({ plan, today }: { plan: Plan; today: string }) {
+  const [fill, setFill] = useState<CheckKind | null>(null);
   const c = plan.checkins.find((x) => { const n = daysBetween(today, x.date); return n >= -3 && n <= 7; });
-  if (!c) return null;
-  return <section className="panel"><h2>Check-in {relativeDate(c.date, today)}</h2><p>{c.items.join(". ")}.</p></section>;
+  if (!c && !fill) return null;
+  const latestBp = Store.checkResults("blood_pressure")[0], alarming = latestBp?.date === today && pressureLevel(latestBp.result.systolic, latestBp.result.diastolic) === "very_high";
+  const since = c ? addDays(c.date, -7) : today, bp = pressureAverage(Store.checkResults(), today);
+  return (
+    <section className="panel" data-testid="checkin"><h2>Check-in {c && relativeDate(c.date, today)}</h2>
+      <div className="list tight">{c?.items.map((item) => {
+        const kind = whatFor(item), done = isCheckKind(kind) ? Store.checkResults(kind).find((r) => r.date >= since) : undefined;
+        return (
+          <div className="listrow" key={item}>
+            <span><b>{item}</b>{done && <span className="dim">{resultText(done)}, {relativeDate(done.date, today)}{pressureNote(done)}</span>}</span>
+            {isCheckKind(kind) ? <button className="btn small" aria-label={"Fill in " + CHECKS[kind].name.toLowerCase()} data-testid={"fill-" + kind} onClick={() => setFill(kind)}>{done ? "Add another" : "Fill in"}</button>
+              : kind === "lifts" ? <a className="btn small" href="#/progress">Best lifts</a> : <span />}
+          </div>
+        );
+      })}</div>
+      {alarming && <PressureAdvice systolic={latestBp.result.systolic} diastolic={latestBp.result.diastolic} />}
+      {bp && <p>Blood pressure average over {bp.n} readings this week: <b>{bp.systolic}/{bp.diastolic}</b>.{["high", "very_high"].includes(pressureLevel(bp.systolic, bp.diastolic)) && " That's high. Take these readings to your GP."}</p>}
+      {fill && <CheckInSheet kind={fill} onClose={() => setFill(null)} />}
+    </section>
+  );
+}
+
+const EXPORT_EVERY_DAYS = 14;
+/** The free database keeps no backups you can restore, so nudge now and then. */
+function ExportReminder({ today }: { today: string }) {
+  const p = Store.prefs(), all = Store.workoutsNewestFirst().filter(Store.hasContent), oldest = all[all.length - 1];
+  if (Store.needsStage1() || Store.isPartial() || !oldest || daysBetween(oldest.date, today) < 7) return null;
+  const last = p.lastExportAt?.slice(0, 10);
+  if ((last && daysBetween(last, today) < EXPORT_EVERY_DAYS) || (p.exportLaterUntil && p.exportLaterUntil > today)) return null;
+  return (
+    <section className="panel" data-testid="export-reminder"><h2>Save a copy of your data</h2>
+      <p>{last ? "Your last export was " + relativeDate(last, today) + "." : "You haven't exported yet."} The free database has no backups you can restore.</p>
+      <div className="row"><a className="btn primary" href="#/settings">Export</a><button className="btn" onClick={() => Store.setPrefs({ exportLaterUntil: addDays(today, 7) })}>Ask me next week</button></div>
+    </section>
+  );
 }

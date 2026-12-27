@@ -2,7 +2,10 @@
 
 A personal training hub that installs to the iPhone home screen (a PWA): today's session,
 quick logging, an editable training plan, and an optional built-in coach (Claude).
-All data lives in a Supabase database. Nothing is stored on the phone except the login.
+All data lives in a Supabase database. The phone keeps only the login, entries that haven't
+been sent yet, and a copy of recent data so the app opens with no signal.
+
+What's done, what isn't and what couldn't be checked: [docs/BACKLOG.md](docs/BACKLOG.md).
 
 **The training plan is private and is not in this repo.** It's a file you load once in the
 app, which keeps it in your own database.
@@ -11,7 +14,7 @@ app, which keeps it in your own database.
 
 | Piece | What it is |
 |---|---|
-| **Supabase** (free tier) | Postgres database + login. The only place data lives. |
+| **Supabase** (free tier) | Postgres database + login. The home of all your data. |
 | **Vercel** (free Hobby tier) | Builds and hosts the app at a fixed `https://….vercel.app` address. |
 | **App** | Vite + React + TypeScript. |
 | **Coach** (optional, **costs money**) | `api/chat.js`, a small server function on Vercel that talks to the Claude API. Off until you add a key. |
@@ -31,14 +34,21 @@ app, which keeps it in your own database.
   write their rows. Not-logged-in visitors get no access at all. Tested in
   `supabase/tests/rls_test.sql`.
 - **Save indicator:** "Saving…" → "Saved ✓ (time)" only after the database confirms the
-  write → or "Failed — not saved" with a red banner, the reason, and a **Retry** button. What
-  you typed stays on screen. Nothing is silently dropped. Any request that hasn't answered
-  after 15 seconds counts as failed.
-- **No internet = no saving.** Data is never kept on the phone, so if a save fails and you
-  swipe the app away before Retry succeeds, that unsaved entry is lost. The red banner warns you.
+  write. If the database refuses, "Failed — not saved" with a red banner, the reason, and a
+  **Retry** button. What you typed stays on screen. Nothing is silently dropped.
+- **No signal:** "No signal. 3 entries waiting", and a dashed tick on each set that hasn't gone
+  up. Entries are held on the phone and sent by themselves when there's signal, in order.
+  Each has its own ID, so sending one twice can't make a duplicate. They survive closing the
+  app, but not deleting it from the home screen. Any request that hasn't answered after 15
+  seconds counts as no signal.
+- **What's kept on the phone:** unsent entries, and a read-only copy of the plan and the last 90
+  days (`src/data/phone.ts`). Signing out wipes both, and warns first if anything is unsent.
+- **Deleting** a session, set, weigh-in or check-in result asks first and says what will go.
+  It's permanent. Afterwards it exists only in exports you made earlier.
+- **Two devices:** if you change the same thing on both, the last one sent wins.
 - **Updates:** after a redeploy the installed app switches to the new version by itself the
-  next time it opens or comes back to the screen. If a save is still pending, it waits until
-  that save is confirmed. **Settings → This app** shows the version (the commit id). Compare it
+  next time it opens or comes back to the screen. It waits while a save is on its way, a form
+  is open or the rest timer is running. **Settings → This app** shows the version (the commit id). Compare it
   with the newest deployment in Vercel.
 - **Export / Import:** Settings → *Export my data* reads every table from the database
   and saves one JSON file. *Import a file* restores such a file (adds or overwrites rows,
@@ -53,14 +63,16 @@ app, which keeps it in your own database.
    in a password manager. The app never needs it.
 2. **Tables:** Supabase → SQL Editor → paste all of
    `supabase/migrations/20261220000000_phase1_schema.sql` → Run. Then do the same with
-   `supabase/migrations/20261227000000_fat2fit.sql` (the app also offers this one to copy).
+   `supabase/migrations/20261227000000_fat2fit.sql`, then
+   `supabase/migrations/20261228000000_stage1.sql`. The app's Today screen also offers
+   whichever of the last two are missing, to copy in one go. Those two are safe to run again.
 3. **Your account:** Authentication → Users → Add user → Create new user (tick *Auto Confirm User*).
 4. **Switch off sign-ups:** Authentication → Sign In / Providers → turn **off** "Allow new
    users to sign up" → Save. (Menu names change sometimes. It's the "allow new users to sign
    up" switch.)
 5. **Vercel:** sign up with GitHub (Hobby), *Add New → Project*, import this repo. Framework:
    Vite (auto). Settings → Git → **Production Branch** = the branch with this code. Settings →
-   Environment Variables, add both, for all environments:
+   Environment Variables, add both, ticking **Production only** (see "The test copy" below):
    - `VITE_SUPABASE_URL`: Supabase → Project Settings → Data API / API → Project URL
    - `VITE_SUPABASE_PUBLISHABLE_KEY`: Supabase → Project Settings → API Keys → the
      **publishable** key (older projects: the **anon public** key). **Never** the secret /
@@ -70,6 +82,23 @@ app, which keeps it in your own database.
 6. **iPhone:** open the production URL in Safari → Share → *Add to Home Screen* → open it from
    the icon → sign in. (The home-screen app keeps its own login, separate from Safari.)
 7. **Plan:** load your plan file on the Today screen.
+
+## The test copy
+
+Vercel builds every other branch as a **Preview**: a separate copy of the app to try before it
+goes live. It must never touch your real data, so it gets its own database:
+
+1. Supabase: create a second free project, for example `fat2fit-test` (the free plan allows
+   two). Run the three SQL files in it, in order. Add a user with a **different password**, and
+   turn sign-ups off there too.
+2. Vercel → Settings → Environment Variables: edit the two existing `VITE_SUPABASE_…`
+   variables so only **Production** is ticked. Then add both names again with the **test**
+   project's values and only **Preview** ticked.
+3. Previews show a red **TEST COPY** strip with the name of the database they use. If it
+   isn't the test project's, stop and fix step 2.
+
+A branch listed under `git.deploymentEnabled` as `false` in `vercel.json` isn't built at all.
+That's on for a new branch until steps 1 and 2 are done.
 
 ## Turning on the coach (optional, costs money)
 
@@ -108,7 +137,8 @@ Database checks on a plain local Postgres (no Supabase needed):
 ```bash
 psql -d <scratch-db> -f supabase/tests/local_auth_stub.sql \
   -f supabase/migrations/20261220000000_phase1_schema.sql -f supabase/tests/rls_test.sql \
-  -f supabase/migrations/20261227000000_fat2fit.sql -f supabase/tests/fat2fit_test.sql
+  -f supabase/migrations/20261227000000_fat2fit.sql -f supabase/tests/fat2fit_test.sql \
+  -f supabase/migrations/20261228000000_stage1.sql -f supabase/tests/stage1_test.sql
 ```
 
 ## Layout
@@ -117,13 +147,17 @@ psql -d <scratch-db> -f supabase/tests/local_auth_stub.sql \
 index.html                 app shell (Vite entry)
 src/main.tsx, App.tsx      start-up, login gate, screens + tab bar
 src/views/                 Today, Session, Plan, Coach, History, Progress, Settings, Login
-src/components/            shared pieces: swap sheet, plan loader, save status, icons
-src/data/store.ts          in-memory data + every database read/write
-src/data/saveQueue.ts      saving / saved / failed + retry
+src/components/            shared pieces: swap, set, check-in and plan forms, rest timer, save status
+src/data/store.ts          the app's data while it's open, and what each change does
+src/data/db.ts             the few database calls it uses
+src/data/phone.ts          what's kept on the phone: unsent entries + a copy for no signal
+src/data/saveQueue.ts      saving / waiting / saved / failed + retry
 src/data/exportImport.ts   export all data / import an export
 src/data/coachApi.ts       talks to /api/chat
 src/lib/plan.ts            the plan as data: dated changes, undo, two-week blocks
 src/lib/training.ts        today's suggestion, next weights, weekly average
+src/lib/checkins.ts        check-in results, and what a blood pressure reading means
+src/lib/rest.ts            the rest timer
 src/lib/coach.ts           what the coach is told, and what its cards do
 src/lib/supabase.ts        the database connection (env vars, 15 s timeout)
 src/pwa.ts                 service worker registration + safe auto-update

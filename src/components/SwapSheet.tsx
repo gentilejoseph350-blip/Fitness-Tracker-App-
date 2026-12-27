@@ -18,6 +18,7 @@ export function SwapSheet({ session, item, add, onClose }: { session: string; it
   const [e, setE] = useState<Exercise>(item ? plain(item) : blank);
   const [text, setText] = useState({ sets: String(e.sets), min: e.min == null ? "" : String(e.min), max: e.max == null ? "" : String(e.max) });
   const [when, setWhen] = useState<When>("onwards");
+  const [error, setError] = useState<string | null>(null);
   const [from, setFrom] = useState(today < plan.startsOn ? plan.startsOn : today);
   const [id] = useState(() => "added-" + crypto.randomUUID().slice(0, 8));
 
@@ -32,8 +33,8 @@ export function SwapSheet({ session, item, add, onClose }: { session: string; it
   const planThen = Store.planOn(from);
 
   const go = (b: ChangeBody) => {
-    try { Store.changePlan(b, from, when === "day" ? from : null); toast("Plan changed. Undo it any time on the Plan screen."); onClose(); }
-    catch (err) { toast((err as Error).message); }
+    try { Store.changePlan(b, from, when === "day" ? from : null); toast("Plan changed. You can undo it in Plan."); onClose(); }
+    catch (err) { setError((err as Error).message); }
   };
   const remove = () => {
     if (!item || !confirm("Take " + item.name + " out of this session " + (when === "day" ? "on " + dayDate(from) : "from " + dayDate(from) + " onwards") + "? Past sessions stay as they are, and you can undo it.")) return;
@@ -70,6 +71,7 @@ export function SwapSheet({ session, item, add, onClose }: { session: string; it
       <p className={"outcome" + (problem ? " bad" : "")} role="status">
         {same ? "Pick a swap, or change the sets or reps." : problem || (planThen ? describeChange(planThen, body) + ". " : "") + (when === "day" ? "Only on " + dayDate(from) + "." : "From " + dayDate(from) + " onwards. Past sessions stay as they are.")}
       </p>
+      {error && <p className="outcome bad" role="alert">{error}</p>}
       <button className="btn primary wide" disabled={same || !!problem} onClick={() => go(body)} data-testid="swap-confirm">{item ? "Make the change" : "Add it"}</button>
       {item && <button className="btn quiet wide" onClick={remove}>Take it out of the session</button>}
     </Sheet>

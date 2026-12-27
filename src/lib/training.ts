@@ -5,6 +5,8 @@ import { blockOn, quota, type Block, type Exercise, type Plan, type PlanSession 
 
 export type Effort = "easy" | "solid" | "grind";
 export interface Done { key: string; date: string; effort: Effort | null }
+/** One session you've put on a particular day. It stops counting once it's done or the day has gone. */
+export interface Move { id: string; key: string; day: string }
 
 export interface Suggestion {
   key: string | null;                     // null = nothing left that has to be done
@@ -13,8 +15,9 @@ export interface Suggestion {
 }
 
 /** Pick today's session from what's left in the two-week block. `done` = finished
-    sessions of this plan (any date); `plan` = the plan as it stands today. */
-export function suggest(plan: Plan, done: Done[], today: string): Suggestion | null {
+    sessions of this plan (any date); `plan` = the plan as it stands today. A session you
+    moved to today comes first; one you moved to a later day is left out until then. */
+export function suggest(plan: Plan, done: Done[], today: string, moves: Move[] = []): Suggestion | null {
   const block = blockOn(plan, today);
   if (!block) return null;
   const inBlock = done.filter((d) => d.date >= block.from && d.date <= block.to);
@@ -29,8 +32,13 @@ export function suggest(plan: Plan, done: Done[], today: string): Suggestion | n
     session: s, done: count(s.key), quota: quota(s, block),
     available: !s.days || s.days.includes(weekday(today)),
   }));
-  const open = options.filter((o) => o.available && o.done < o.quota && !doneToday.some((d) => d.key === o.session.key));
+  const later = (key: string) => moves.filter((m) => m.key === key && m.day > today).length;
+  const open = options.filter((o) => o.available && o.done + later(o.session.key) < o.quota && !doneToday.some((d) => d.key === o.session.key));
   const text = (o: (typeof options)[number]) => "You've done " + o.done + " of " + o.quota + " this " + span(block) + ".";
+
+  const due = moves.find((m) => m.day === today && !doneToday.some((d) => d.key === m.key));
+  const dueToday = due && options.find((o) => o.session.key === due.key);
+  if (dueToday) return { key: dueToday.session.key, reason: "You moved this one to today. " + text(dueToday), options };
 
   const swim = open.find((o) => o.session.type === "swim");
   if (doneToday.length) {
@@ -121,6 +129,28 @@ export function nextTarget(e: Exercise, last: LoggedSet[] | null): NextTarget {
   return { sets, up, message: up ? "Every set hit " + top + " last time, so go up " + num(e.inc) + " kg." : "" };
 }
 function schemeText0(e: Exercise): string { return e.scheme || (e.min != null && e.max != null && e.min !== e.max ? e.min + "–" + e.max : num(e.max ?? e.min)); }
+
+// ---------------- progress ----------------
+export type Metric = "weight" | "amount" | "e1rm";
+/** Estimated one-rep max (Epley): weight × (1 + reps ÷ 30). Past 12 reps it's too rough to
+    be worth showing. For pull-ups and dips your own weight counts, then comes off again. */
+export function oneRepMax(s: LoggedSet, bodyweight = 0): number | null {
+  if (!s.amount || s.amount > 12 || s.weight == null || s.weight + bodyweight <= 0) return null;
+  const all = s.weight + bodyweight;
+  return (s.amount === 1 ? all : all * (1 + s.amount / 30)) - bodyweight;
+}
+/** The best set of a day by that measure, or null if none has one. */
+export function bestBy(metric: Metric, sets: LoggedSet[], bodyweight = 0): { value: number; set: LoggedSet } | null {
+  let best: { value: number; set: LoggedSet } | null = null;
+  for (const set of sets) {
+    const value = metric === "weight" ? set.weight : metric === "amount" ? set.amount : oneRepMax(set, bodyweight);
+    if (value == null || (metric === "amount" && value === 0)) continue;
+    if (!best || value > best.value || (value === best.value && (set.amount || 0) > (best.set.amount || 0))) best = { value, set };
+  }
+  return best;
+}
+/** Rest after a set: longer for heavy, low-rep lifts. */
+export function isMainLift(e: Exercise): boolean { return e.load !== "none" && e.unit === "reps" && (e.max ?? 8) <= 10; }
 
 // ---------------- weigh-ins ----------------
 export interface WeighIn { date: string; kg: number }

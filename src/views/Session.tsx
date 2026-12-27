@@ -2,12 +2,23 @@ import { useState } from "react";
 import * as Store from "../data/store";
 import { Choice, ICONS, NumInput, toast, useStore } from "../components/common";
 import { SwapSheet } from "../components/SwapSheet";
-import { relativeDate, todayDate } from "../lib/dates";
+import { EFFORTS, SetSheet } from "../components/SetSheet";
+import { RestTimer } from "../components/RestTimer";
+import * as Rest from "../lib/rest";
+import { dayDate, relativeDate, todayDate } from "../lib/dates";
 import { schemeText, unitWord, type PlanItem } from "../lib/plan";
-import { num, setsText, type Effort } from "../lib/training";
+import { isMainLift, num, setsText } from "../lib/training";
 
 const TYPE_DELAY = 700;
-const EFFORTS: { v: Effort; text: string }[] = [{ v: "easy", text: "Easy" }, { v: "solid", text: "Solid" }, { v: "grind", text: "A grind" }];
+/** Delete a session after saying exactly what will go. */
+export function askToDelete(w: Store.Workout): boolean {
+  const sets = Store.workoutSets(w.key).filter((e) => e.done || e.weight || e.amount || e.note).length;
+  const parts = [sets ? sets + (sets === 1 ? " set" : " sets") : "", w.notes.trim() ? "notes" : ""].filter(Boolean).join(" and ");
+  if (!confirm("Delete " + w.title + ", " + dayDate(w.date) + "? " + (parts ? "Its " + parts + " will go with it. " : "") + "This can't be undone.")) return false;
+  Store.deleteWorkout(w);
+  toast("Session deleted");
+  return true;
+}
 const back = () => { if (history.length > 1) history.back(); else location.hash = "#/today"; };
 
 export function SessionView({ id }: { id: string }) {
@@ -31,6 +42,7 @@ export function SessionView({ id }: { id: string }) {
     // A class, swim or walk went for its usual time unless you say otherwise.
     if (w.minutes.trim() === "" && snap.type !== "weights") Store.editWorkout(w, { minutes: String(snap.minutes) });
     Store.setFinished(w, true);
+    Rest.stop();
     toast("Session finished");
     location.hash = "#/today";
   };
@@ -52,20 +64,24 @@ export function SessionView({ id }: { id: string }) {
         <Choice label="How it felt" value={w.effort} options={EFFORTS} onChange={(v) => Store.editWorkout(w, { effort: w.effort === v ? null : v })} />
         <label className="inline" htmlFor="minutes"><span>Minutes</span>
           <NumInput id="minutes" className="field num" decimal={false} value={w.minutes} placeholder={String(snap.minutes)} saveKeys={[Store.workoutSaveKey(w)]} testId="minutes" onChange={(v) => Store.editWorkout(w, { minutes: v }, TYPE_DELAY)} /></label>
+        {Store.hasContent(w) && <label className="inline"><span>Date</span>
+          <input type="date" className="field date" value={w.date} min={Store.basePlan()?.startsOn} max={w.date > today ? w.date : today} data-testid="session-date" onChange={(e) => { if (e.target.value) Store.editWorkout(w, { date: e.target.value }, TYPE_DELAY); }} /></label>}
         <label className="label" htmlFor="notes">Notes</label>
         <textarea id="notes" className={"field" + (Store.queue.keyState(Store.workoutSaveKey(w))?.state === "failed" ? " fail" : "")} rows={3} placeholder="Anything worth remembering" value={w.notes} data-testid="notes" onChange={(e) => Store.editWorkout(w, { notes: e.target.value }, TYPE_DELAY)} />
       </section>
-      <div className="finish"><button className={"btn wide big" + (w.completed ? "" : " primary")} data-testid="toggle-done" onClick={w.completed ? () => Store.setFinished(w, false) : finish}>{w.completed ? "Reopen session" : "Finish session"}</button></div>
+      {Store.workout(w.key) && <button className="btn danger wide" data-testid="delete-session" onClick={() => { if (askToDelete(w)) { Rest.stop(); back(); } }}>Delete this session</button>}
+      <div className="finish"><RestTimer /><button className={"btn wide big" + (w.completed ? "" : " primary")} data-testid="toggle-done" onClick={w.completed ? () => Store.setFinished(w, false) : finish}>{w.completed ? "Reopen session" : "Finish session"}</button></div>
       {swap && <SwapSheet session={snap.key} item={swap === "add" ? undefined : swap} add={swap === "add"} onClose={() => setSwap(null)} />}
     </div>
   );
 }
 
 function ExerciseBlock({ w, item, tip, onSwap }: { w: Store.Workout; item: PlanItem; tip: boolean; onSwap?: () => void }) {
-  const [extra, setExtra] = useState(0);
+  const [rows, setRows] = useState(0);   // how many rows "Add a set" has asked for
+  const [detail, setDetail] = useState<number | null>(null);
   const t = Store.targetFor(item, w, w.date);
   const have = Store.setsOf(w.key, item.name);
-  const count = Math.max(item.sets, have.length ? have[have.length - 1].index + 1 : 0) + extra;
+  const used = Math.max(item.sets, have.length ? have[have.length - 1].index + 1 : 0), count = Math.max(used, rows);
   const weighted = item.load !== "none";
   const unit = item.load === "per_hand" ? "kg each" : item.load === "added" ? "+ kg" : "kg";
 
@@ -77,7 +93,7 @@ function ExerciseBlock({ w, item, tip, onSwap }: { w: Store.Workout; item: PlanI
   };
   const tick = (i: number) => {
     const e = Store.setAt(w, item.name, i), g = guess(i);
-    if (e?.done) { Store.editSet(w, item, i, { done: false }); return; }
+    if (e?.done) { Store.editSet(w, item, i, { done: false }); Rest.stop(); return; }
     const weight = e?.weight.trim() ? e.weight : g.weight, amount = e?.amount.trim() ? e.amount : g.amount;
     const missing = !amount ? "amount" : item.load !== "added" && weighted && !weight ? "weight" : null;
     if (missing) {
@@ -86,6 +102,8 @@ function ExerciseBlock({ w, item, tip, onSwap }: { w: Store.Workout; item: PlanI
       return;
     }
     Store.editSet(w, item, i, { weight, amount, done: true });
+    const rest = Store.prefs().rest;
+    if (rest.on && !w.completed && w.date === todayDate()) Rest.start(isMainLift(item) ? rest.main : rest.other, rest.sound);
   };
 
   return (
@@ -96,23 +114,28 @@ function ExerciseBlock({ w, item, tip, onSwap }: { w: Store.Workout; item: PlanI
       </div>
       {t.message && (t.up || tip || item.load === "added") && <p className={t.up ? "up" : "dim"}>{t.message}</p>}
       {item.note && <p className="dim">{item.note}</p>}
+      {!!t.last?.notes.length && <p className="quote">Last time you noted: {t.last.notes.join(". ")}</p>}
       <div className="sets">
         {Array.from({ length: count }, (_, i) => {
-          const e = Store.setAt(w, item.name, i), g = guess(i), key = Store.setSaveKey(w, item.name, i), failed = Store.queue.keyState(key)?.state === "failed";
+          const e = Store.setAt(w, item.name, i), g = guess(i), key = Store.setSaveKey(w, item.name, i), state = Store.queue.keyState(key)?.state, failed = state === "failed", waits = state === "waiting";
           return (
             <div className={"set" + (e?.done ? " done" : "")} key={i}>
-              <span className="n">{i + 1}</span>
+              <button className="n" aria-label={"Set " + (i + 1) + " options: note or delete"} data-testid={"more-" + item.id + "-" + i} onClick={() => setDetail(i)}>{i + 1}</button>
               {weighted && <label><NumInput id={"weight-" + item.id + "-" + i} className="field num" value={e?.weight || ""} placeholder={g.weight || (item.load === "added" ? "0" : "–")} saveKeys={[key]} ariaLabel={item.name + " set " + (i + 1) + " weight"} testId={"weight-" + item.id + "-" + i} onChange={(v) => Store.editSet(w, item, i, { weight: v }, TYPE_DELAY)} /><span>{unit}</span></label>}
               <label><NumInput id={"amount-" + item.id + "-" + i} className="field num" decimal={false} value={e?.amount || ""} placeholder={g.amount || "–"} saveKeys={[key]} ariaLabel={item.name + " set " + (i + 1) + " " + unitWord(item.unit)} testId={"amount-" + item.id + "-" + i} onChange={(v) => Store.editSet(w, item, i, { amount: v }, TYPE_DELAY)} /><span>{unitWord(item.unit)}</span></label>
-              <button className={"tickbtn" + (failed ? " fail" : "")} aria-pressed={!!e?.done} aria-label={"Set " + (i + 1) + " done"} data-testid={"tick-" + item.id + "-" + i} onClick={() => tick(i)}>{ICONS.check()}</button>
+              <button className={"tickbtn" + (failed ? " fail" : waits ? " waits" : "")} aria-pressed={!!e?.done} aria-label={"Set " + (i + 1) + " done" + (waits ? ", waiting for signal" : "")} data-testid={"tick-" + item.id + "-" + i} onClick={() => tick(i)}>{ICONS.check()}</button>
               {e?.done && i === have.filter((x) => x.done).pop()?.index && (
-                <div className="felt"><Choice label={"How set " + (i + 1) + " felt"} value={e.effort} options={EFFORTS} onChange={(v) => Store.editSet(w, item, i, { effort: e.effort === v ? null : v })} /></div>
+                <div className="felt"><Choice label={"How set " + (i + 1) + " felt"} value={e.effort} options={EFFORTS} onChange={(v) => Store.editSet(w, item, i, { effort: e.effort === v ? null : v })} />
+                  <button className="iconbtn" aria-label={"Note on set " + (i + 1)} data-testid={"note-" + item.id + "-" + i} onClick={() => setDetail(i)}>{ICONS.note()}</button></div>
               )}
+              {e?.note.trim() && <button className="setnote" onClick={() => setDetail(i)}>{e.note}</button>}
             </div>
           );
         })}
       </div>
-      <button className="btn quiet small" onClick={() => setExtra(extra + 1)}>Add a set</button>
+      <div className="split"><button className="btn quiet small" data-testid={"add-set-" + item.id} onClick={() => setRows(count + 1)}>Add a set</button>
+        {count > used ? <button className="btn quiet small" data-testid={"unadd-" + item.id} onClick={() => setRows(count - 1)}>Remove it</button> : tip && <span className="dim">Tap a set's number to note or delete it</span>}</div>
+      {detail != null && <SetSheet w={w} item={item} index={detail} onRemoveBlank={detail >= used ? () => setRows(count - 1) : undefined} onDeleted={() => setRows(0)} onClose={() => setDetail(null)} />}
     </section>
   );
 }

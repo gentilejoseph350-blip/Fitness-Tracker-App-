@@ -1,10 +1,14 @@
 import { useState } from "react";
 import { supabase, friendlyError } from "../lib/supabase";
 import { APP_VERSION } from "../pwa";
+import * as Store from "../data/store";
+import { useStore } from "../components/common";
 
 /** Email + password only. There is deliberately no sign-up form: the one account is
     created in the Supabase dashboard and public sign-ups are switched off there. */
 export function LoginView() {
+  useStore();
+  const kept = Store.heldAfterSignOut();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -26,6 +30,7 @@ export function LoginView() {
   return (
     <div className="view login">
       <h1 className="wordmark">FAT2FIT</h1>
+      {kept > 0 && <p className="outcome" role="status">Your login ran out. {kept === 1 ? "1 entry is" : kept + " entries are"} safe on this device and will go up when you sign in.</p>}
       <form onSubmit={submit}>
         <label className="label" htmlFor="email">Email</label>
         <input id="email" className="field" type="email" autoComplete="username" inputMode="email" autoCapitalize="none"

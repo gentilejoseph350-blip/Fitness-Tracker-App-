@@ -3,6 +3,7 @@
 
 declare const __APP_VERSION__: string;
 declare const __BUILD_TIME__: string;
+declare const __TEST_COPY__: boolean;
 
 interface ImportMetaEnv {
   readonly VITE_SUPABASE_URL?: string;

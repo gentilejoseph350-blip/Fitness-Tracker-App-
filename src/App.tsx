@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
-import type { Session } from "@supabase/supabase-js";
-import { supabase, configProblem } from "./lib/supabase";
+import { configProblem, PROJECT, storedPerson, TEST_COPY, watchPerson, type Person } from "./lib/supabase";
 import * as Store from "./data/store";
-import { FailedBanner, ICONS, SaveStatus, useHash, useStore } from "./components/common";
+import { FailedBanner, ICONS, OfflineNote, SaveStatus, useHash, useStore } from "./components/common";
 import { LoginView } from "./views/Login";
 import { TodayView } from "./views/Today";
 import { SessionView } from "./views/Session";
@@ -10,7 +9,7 @@ import { PlanView } from "./views/Plan";
 import { CoachView } from "./views/Coach";
 import { HistoryView, LogView } from "./views/History";
 import { ProgressView } from "./views/Progress";
-import { SettingsView } from "./views/Settings";
+import { SettingsView, signOutAfterAsking } from "./views/Settings";
 import { APP_VERSION } from "./pwa";
 
 const TABS = [
@@ -29,6 +28,7 @@ export function App() {
 function Shell({ children, tab }: { children: React.ReactNode; tab?: string }) {
   return (
     <>
+      {TEST_COPY && <p className="testcopy" role="note">TEST COPY, using the database “{PROJECT}”. Don't log real training here.</p>}
       <main id="app" className={tab ? "has-tabs" : ""}>{children}</main>
       {tab && (
         <nav className="tabbar" aria-label="Main">
@@ -43,24 +43,17 @@ function Shell({ children, tab }: { children: React.ReactNode; tab?: string }) {
 
 function SignedInGate() {
   useStore();
-  const [session, setSession] = useState<Session | null | undefined>(undefined);
-
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
-    return () => data.subscription.unsubscribe();
-  }, []);
+  // Read from the phone, so the app opens with no signal too.
+  const [person, setPerson] = useState<Person | null>(storedPerson);
+  useEffect(() => watchPerson((p) => setPerson((was) => (was?.id === p?.id ? was : p))), []);
 
   // Load (or reset) the data whenever the signed-in person changes.
-  const uid = session?.user.id;
   useEffect(() => {
-    if (session === undefined) return;
-    if (!session) { Store.signedOut(); return; }
-    if (Store.getUserId() !== session.user.id) void Store.load(session.user);
-  }, [uid, session === undefined]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!person) Store.signedOut();
+    else if (Store.getUserId() !== person.id) void Store.load(person);
+  }, [person]);
 
-  if (session === undefined) return <Shell><Splash text="Starting…" /></Shell>;
-  if (!session) return <Shell><LoginView /></Shell>;
+  if (!person) return <Shell><LoginView /></Shell>;
 
   const phase = Store.getPhase();
   if (phase === "loading" || phase === "signed-out") return <Shell><Splash text="Loading your data…" /></Shell>;
@@ -72,8 +65,8 @@ function SignedInGate() {
           <p className="outcome bad" role="alert">{Store.getLoadError()}</p>
           <p>Nothing has been lost. Your data is in the database, and this screen just couldn't reach it.</p>
           <div className="row">
-            <button className="btn primary" onClick={() => void Store.load(session.user)}>Try again</button>
-            <button className="btn" onClick={() => void supabase.auth.signOut()}>Sign out</button>
+            <button className="btn primary" onClick={() => void Store.load(person)}>Try again</button>
+            <button className="btn" onClick={() => void signOutAfterAsking()}>Sign out</button>
           </div>
           <p className="dim">Version {APP_VERSION}</p>
         </div>
@@ -97,7 +90,7 @@ function Main() {
     case "settings": content = <SettingsView />; break;
     default: content = <TodayView />; tab = "today";
   }
-  return <Shell tab={tab}><SaveStatus /><FailedBanner />{content}</Shell>;
+  return <Shell tab={tab}><SaveStatus /><FailedBanner /><OfflineNote />{content}</Shell>;
 }
 
 function Splash({ text }: { text: string }) {

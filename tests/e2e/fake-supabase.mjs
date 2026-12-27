@@ -10,21 +10,24 @@ const UNIQUE = {
   sets: [["workout_id", "kind", "exercise", "set_index"]],
   bodyweight: [["user_id", "measured_on"]],
   user_settings: [["user_id"]],
-  one_rep_maxes: [], plans: [], plan_changes: [], chat_messages: [],
+  one_rep_maxes: [], plans: [], plan_changes: [], chat_messages: [], check_ins: [],
 };
 /* What the FAT2FIT database update adds. With state.oldDatabase on, these don't exist. */
 const NEW_TABLES = ["plans", "plan_changes", "chat_messages"];
 const NEW_COLUMNS = { user_settings: ["coach_notes"], workouts: ["title", "session_type", "plan_snapshot", "minutes", "effort"], sets: ["seconds", "distance_m", "effort"] };
 
+/* What the stage 1 update adds. With state.noStage1 on, these don't exist. */
+const STAGE1_TABLES = ["check_ins"];
+const STAGE1_COLUMNS = { user_settings: ["prefs"], sets: ["note"] };
+
 function b64url(o) { return Buffer.from(JSON.stringify(o)).toString("base64url"); }
-function jwt() {
-  const now = Math.floor(Date.now() / 1000);
+function jwt(now) {
   return b64url({ alg: "HS256", typ: "JWT" }) + "." + b64url({ sub: USER.id, role: "authenticated", aud: "authenticated", exp: now + 3600, iat: now, email: USER.email }) + ".sig";
 }
 
 export function createFakeSupabase() {
-  const db = { user_settings: [], workouts: [], sets: [], bodyweight: [], one_rep_maxes: [], plans: [], plan_changes: [], chat_messages: [] };
-  const state = { db, offline: false, failWrites: false, hangWrites: false, oldDatabase: false, writes: 0 };
+  const db = { user_settings: [], workouts: [], sets: [], bodyweight: [], one_rep_maxes: [], plans: [], plan_changes: [], chat_messages: [], check_ins: [] };
+  const state = { db, offline: false, failWrites: false, hangWrites: false, oldDatabase: false, noStage1: false, refuseRefresh: false, writes: 0, refreshes: 0 };
 
   function json(route, status, body) {
     return route.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-expose-headers": "*" }, body: JSON.stringify(body) });
@@ -51,9 +54,13 @@ export function createFakeSupabase() {
 
     if (url.pathname === "/auth/v1/token") {
       const body = JSON.parse(req.postData() || "{}");
-      if (body.email !== USER.email || body.password !== "correct-horse") return json(route, 400, { code: 400, error_code: "invalid_credentials", msg: "Invalid login credentials" });
+      const refresh = url.searchParams.get("grant_type") === "refresh_token";
+      if (refresh) state.refreshes++;
+      if (refresh && state.refuseRefresh) return json(route, 400, { code: 400, error_code: "refresh_token_not_found", msg: "Invalid Refresh Token: Refresh Token Not Found" });
+      const now = Math.floor((state.clock ? state.clock() : Date.now()) / 1000);
+      if (!refresh && (body.email !== USER.email || body.password !== "correct-horse")) return json(route, 400, { code: 400, error_code: "invalid_credentials", msg: "Invalid login credentials" });
       return json(route, 200, {
-        access_token: jwt(), token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600,
+        access_token: jwt(now), token_type: "bearer", expires_in: 3600, expires_at: now + 3600,
         refresh_token: "refresh-" + randomUUID(),
         user: { id: USER.id, aud: "authenticated", role: "authenticated", email: USER.email, app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() },
       });
@@ -63,10 +70,22 @@ export function createFakeSupabase() {
 
     const m = /^\/rest\/v1\/(\w+)$/.exec(url.pathname);
     if (!m || !(m[1] in db)) return json(route, 404, { message: "unknown " + url.pathname });
-    if (state.oldDatabase && NEW_TABLES.includes(m[1])) return json(route, 404, { code: "PGRST205", message: "Could not find the table 'public." + m[1] + "' in the schema cache" });
+    const noStage1 = state.oldDatabase || state.noStage1;
+    if ((state.oldDatabase && NEW_TABLES.includes(m[1])) || (noStage1 && STAGE1_TABLES.includes(m[1]))) return json(route, 404, { code: "PGRST205", message: "Could not find the table 'public." + m[1] + "' in the schema cache" });
     const table = db[m[1]];
 
     if (req.method() === "GET") return json(route, 200, filterRows(table, url.searchParams));
+
+    if (req.method() === "DELETE") {
+      if (state.hangWrites) return;
+      if (state.failWrites) return json(route, 503, { message: "Service unavailable (test)" });
+      const gone = filterRows(table, url.searchParams);
+      if (gone.length === table.length && gone.length > 1) return json(route, 400, { message: "test: refusing a delete that matches everything" });
+      for (const r of gone) table.splice(table.indexOf(r), 1);
+      if (m[1] === "workouts") db.sets = state.db.sets = db.sets.filter((x) => !gone.some((w) => w.id === x.workout_id)); // cascades
+      state.writes++;
+      return json(route, 200, gone);
+    }
 
     if (req.method() === "POST") {
       if (state.hangWrites) return; // never answer — the app must time out by itself
@@ -74,7 +93,8 @@ export function createFakeSupabase() {
       let rows = JSON.parse(req.postData() || "[]");
       if (!Array.isArray(rows)) rows = [rows];
       const conflict = (url.searchParams.get("on_conflict") || "id").split(",");
-      const missing = state.oldDatabase && (NEW_COLUMNS[m[1]] || []).find((c) => rows.some((r) => c in r));
+      const has = (cols) => (cols[m[1]] || []).find((c) => rows.some((r) => c in r));
+      const missing = (state.oldDatabase && has(NEW_COLUMNS)) || (noStage1 && has(STAGE1_COLUMNS));
       if (missing) return json(route, 400, { code: "PGRST204", message: "Could not find the '" + missing + "' column" });
       const out = [];
       for (const r0 of rows) {
