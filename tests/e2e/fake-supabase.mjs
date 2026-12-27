@@ -10,8 +10,11 @@ const UNIQUE = {
   sets: [["workout_id", "kind", "exercise", "set_index"]],
   bodyweight: [["user_id", "measured_on"]],
   user_settings: [["user_id"]],
-  one_rep_maxes: [],
+  one_rep_maxes: [], plans: [], plan_changes: [], chat_messages: [],
 };
+/* What the FAT2FIT database update adds. With state.oldDatabase on, these don't exist. */
+const NEW_TABLES = ["plans", "plan_changes", "chat_messages"];
+const NEW_COLUMNS = { user_settings: ["coach_notes"], workouts: ["title", "session_type", "plan_snapshot", "minutes", "effort"], sets: ["seconds", "distance_m", "effort"] };
 
 function b64url(o) { return Buffer.from(JSON.stringify(o)).toString("base64url"); }
 function jwt() {
@@ -20,8 +23,8 @@ function jwt() {
 }
 
 export function createFakeSupabase() {
-  const db = { user_settings: [], workouts: [], sets: [], bodyweight: [], one_rep_maxes: [] };
-  const state = { db, offline: false, failWrites: false, hangWrites: false, writes: 0 };
+  const db = { user_settings: [], workouts: [], sets: [], bodyweight: [], one_rep_maxes: [], plans: [], plan_changes: [], chat_messages: [] };
+  const state = { db, offline: false, failWrites: false, hangWrites: false, oldDatabase: false, writes: 0 };
 
   function json(route, status, body) {
     return route.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-expose-headers": "*" }, body: JSON.stringify(body) });
@@ -60,6 +63,7 @@ export function createFakeSupabase() {
 
     const m = /^\/rest\/v1\/(\w+)$/.exec(url.pathname);
     if (!m || !(m[1] in db)) return json(route, 404, { message: "unknown " + url.pathname });
+    if (state.oldDatabase && NEW_TABLES.includes(m[1])) return json(route, 404, { code: "PGRST205", message: "Could not find the table 'public." + m[1] + "' in the schema cache" });
     const table = db[m[1]];
 
     if (req.method() === "GET") return json(route, 200, filterRows(table, url.searchParams));
@@ -70,6 +74,8 @@ export function createFakeSupabase() {
       let rows = JSON.parse(req.postData() || "[]");
       if (!Array.isArray(rows)) rows = [rows];
       const conflict = (url.searchParams.get("on_conflict") || "id").split(",");
+      const missing = state.oldDatabase && (NEW_COLUMNS[m[1]] || []).find((c) => rows.some((r) => c in r));
+      if (missing) return json(route, 400, { code: "PGRST204", message: "Could not find the '" + missing + "' column" });
       const out = [];
       for (const r0 of rows) {
         const r = { ...r0, user_id: r0.user_id || USER.id };

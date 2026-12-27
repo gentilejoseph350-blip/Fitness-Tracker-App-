@@ -6,31 +6,40 @@
    - Nothing is ever written to localStorage / IndexedDB. Close the app and memory is gone;
      reopen and it reloads from the database.
    - Values you type are kept exactly as typed (text). They are checked and converted when
-     sent, so a bad value fails visibly instead of being silently changed or dropped. */
+     sent, so a bad value fails visibly instead of being silently changed or dropped.
+   - Each workout keeps its own copy of what was planned that day (its snapshot), so
+     changing the plan can never change a past session. */
 import { supabase, friendlyError } from "../lib/supabase";
 import { SaveQueue } from "./saveQueue";
-import { PLAN_VERSION, P, parseSid, slotForLift, sid, SLOTS, TOTAL_WEEKS, template, weekData,
-  type LiftKey, type Slot } from "../lib/programme";
-import { LIFT_NAME, LIFT_TYPE, perSetTargets, phaseOfWeek, targetFor, type OneRepMaxes } from "../lib/calc";
+import { dayDate, todayDate } from "../lib/dates";
+import { LEGACY_VERSION, legacyName } from "../lib/programme";
+import { changeProblem, describeChange, planAt, snapshotOf, type ChangeBody, type Plan, type PlanChange, type PlanItem, type SessionType, type Snapshot } from "../lib/plan";
+import { nextTarget, suggest, type Done, type Effort, type LoggedSet, type NextTarget, type Suggestion, type WeighIn } from "../lib/training";
+import type { ChatAction } from "../lib/coach";
 
 // ---------------- types ----------------
-export type SetKind = "main" | "accessory" | "test";
-
 export interface Workout {
-  id: string; sessionKey: string; performedOn: string; completed: boolean; completedAt: string | null;
-  notes: string; conditioningFormat: number | null; inDb: boolean;
+  key: string;                      // this app's name for it: planVersion|sessionKey (never changes)
+  id: string; planVersion: string; sessionKey: string | null;
+  date: string; completed: boolean; completedAt: string | null; notes: string;
+  title: string; type: SessionType; snapshot: Snapshot | null; minutes: string; effort: Effort | null;
+  conditioningFormat: number | null; legacy: boolean; inDb: boolean;
 }
 export interface SetEntry {
-  id: string; sessionKey: string; kind: SetKind; exercise: string; segmentIndex: number | null; setIndex: number;
-  weight: string; reps: string; done: boolean; inDb: boolean;
+  id: string; workoutKey: string; kind: string; exercise: string; segmentIndex: number | null; index: number;
+  weight: string; amount: string;   // amount = reps, seconds or metres, depending on the exercise
+  done: boolean; effort: Effort | null; inDb: boolean;
 }
 export interface BodyweightEntry { id: string | null; measuredOn: string; weight: string }
-export interface OneRepMaxEntry { id: string; lift: LiftKey; kg: number; source: "manual" | "retest" | "import"; recordedAt: string }
-export interface Settings { currentWeek: number; roundingKg: number }
+export type Lift = "squat" | "bench" | "deadlift" | "pullup";
+export const LIFTS: { key: Lift; name: string }[] = [
+  { key: "squat", name: "Squat" }, { key: "bench", name: "Bench press" }, { key: "deadlift", name: "Deadlift" }, { key: "pullup", name: "Pull-up (added kg)" },
+];
+export interface OneRepMaxEntry { id: string; lift: Lift; kg: number; source: string; recordedAt: string }
+export interface ChatMessage { id: string; role: "user" | "assistant"; text: string; actions: ChatAction[]; createdAt: string }
 
 type Phase = "signed-out" | "loading" | "ready" | "error";
-
-export const DEFAULT_1RM: OneRepMaxes = { squat: 150, bench: 120, deadlift: 210, pullup: 45 };
+type Row = Record<string, unknown>;
 const PAGE = 1000;
 
 // ---------------- state ----------------
@@ -40,11 +49,15 @@ let loadError: string | null = null;
 let loadedAt: number | null = null;
 let userId = "";
 let email = "";
-let settings: Settings = { currentWeek: 1, roundingKg: 2.5 };
-let workouts = new Map<string, Workout>();     // by plan session key, e.g. "w3-A"
-let sets = new Map<string, SetEntry>();        // by setKey()
-let bodyweight = new Map<string, BodyweightEntry>(); // by date "YYYY-MM-DD"
-let oneRepMaxes: OneRepMaxEntry[] = [];
+
+interface Loaded {
+  needsUpdate: boolean;             // the FAT2FIT database update hasn't been run yet
+  coachNotes: string; plan: Plan | null; changes: PlanChange[]; chat: ChatMessage[];
+  workouts: Map<string, Workout>; sets: Map<string, SetEntry>;
+  bodyweight: Map<string, BodyweightEntry>; oneRepMaxes: OneRepMaxEntry[];
+}
+const empty = (): Loaded => ({ needsUpdate: false, coachNotes: "", plan: null, changes: [], chat: [], workouts: new Map(), sets: new Map(), bodyweight: new Map(), oneRepMaxes: [] });
+let s: Loaded = empty();
 
 let tick = 0;
 const listeners = new Set<() => void>();
@@ -56,47 +69,50 @@ export { queue };
 
 // ---------------- small helpers ----------------
 function uuid(): string { return crypto.randomUUID(); }
-export function todayDate(): string {
-  const d = new Date();
-  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-}
-export function setKey(sessionKey: string, kind: SetKind, exercise: string, setIndex: number) {
-  return sessionKey + "|" + kind + "|" + exercise + "|" + setIndex;
-}
 function numText(n: unknown): string { return n == null ? "" : String(Number(n)); }
+const setKey = (workoutKey: string, kind: string, exercise: string, index: number) => workoutKey + "|" + kind + "|" + exercise + "|" + index;
 
-function parseWeight(text: string, what: string): number | null {
+export function parseWeight(text: string, what: string): number | null {
   const t = text.trim().replace(",", ".");
   if (t === "") return null;
   const n = Number(t);
   if (!isFinite(n) || n < 0 || n >= 10000) throw new Error('"' + text + '" isn\'t a valid weight for ' + what + ".");
   return Math.round(n * 100) / 100;
 }
-function parseReps(text: string, what: string): number | null {
+function parseWhole(text: string, unit: string, what: string): number | null {
   const t = text.trim();
   if (t === "") return null;
-  if (!/^\d+$/.test(t)) throw new Error('"' + text + '" isn\'t a whole number of reps for ' + what + ".");
+  if (!/^\d{1,6}$/.test(t)) throw new Error('"' + text + '" isn\'t a whole number of ' + unit + " for " + what + ".");
   return Number(t);
 }
 
+type DbError = Error & { code?: string };
+function dbError(e: { message: string; code?: string }): DbError { const x = new Error(e.message) as DbError; x.code = e.code; return x; }
+/** The table or column doesn't exist = the database update hasn't been run. */
+function isMissing(e: unknown): boolean { return ["PGRST205", "PGRST204", "42P01", "42703"].includes((e as DbError)?.code || ""); }
+
 /** Insert-or-update one row and insist the database hands it back (= confirmed). */
-async function upsertOne(table: string, row: Record<string, unknown>, onConflict: string): Promise<Record<string, unknown>> {
+async function upsertOne(table: string, row: Row, onConflict: string): Promise<Row> {
   const { data, error } = await supabase.from(table).upsert(row, { onConflict }).select();
-  if (error) { const e = new Error(error.message) as Error & { code?: string }; e.code = error.code; throw e; }
+  if (error) throw dbError(error);
   if (!data || data.length !== 1) throw new Error("The database didn't confirm the save.");
-  return data[0] as Record<string, unknown>;
+  return data[0] as Row;
 }
 
 /** Read every row of a table (in pages, so nothing is cut off past 1000 rows). */
-export async function fetchAll(table: string, orderBy: string): Promise<Record<string, unknown>[]> {
-  const out: Record<string, unknown>[] = [];
+export async function fetchAll(table: string, orderBy: string): Promise<Row[]> {
+  const out: Row[] = [];
   for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase.from(table).select("*").order(orderBy, { ascending: true }).range(from, from + PAGE - 1);
-    if (error) throw new Error(table + ": " + error.message);
-    out.push(...((data || []) as Record<string, unknown>[]));
+    const { data, error } = await supabase.from(table).select("*").order(orderBy, { ascending: true }).order(table === "user_settings" ? "user_id" : "id").range(from, from + PAGE - 1);
+    if (error) throw Object.assign(dbError(error), { message: table + ": " + error.message });
+    out.push(...((data || []) as Row[]));
     if (!data || data.length < PAGE) break;
   }
   return out;
+}
+/** Like fetchAll, but null when the table isn't there yet. */
+export async function fetchIfThere(table: string, orderBy: string): Promise<Row[] | null> {
+  try { return await fetchAll(table, orderBy); } catch (e) { if (isMissing(e)) return null; throw e; }
 }
 
 // ---------------- load / sign-in / sign-out ----------------
@@ -105,60 +121,59 @@ export function getLoadError() { return loadError; }
 export function getLoadedAt() { return loadedAt; }
 export function getEmail() { return email; }
 export function getUserId() { return userId; }
-
-interface Loaded {
-  settings: Settings; workouts: Map<string, Workout>; sets: Map<string, SetEntry>;
-  bodyweight: Map<string, BodyweightEntry>; oneRepMaxes: OneRepMaxEntry[];
-}
+export function needsUpdate() { return s.needsUpdate; }
 
 async function fetchEverything(): Promise<Loaded> {
-  const [st, wo, se, bw, orm] = await Promise.all([
-    fetchAll("user_settings", "user_id"),
-    fetchAll("workouts", "created_at"),
-    fetchAll("sets", "created_at"),
-    fetchAll("bodyweight", "measured_on"),
-    fetchAll("one_rep_maxes", "recorded_at"),
+  const [st, wo, se, bw, orm, pl, ch, msgs] = await Promise.all([
+    fetchAll("user_settings", "user_id"), fetchAll("workouts", "created_at"), fetchAll("sets", "created_at"),
+    fetchAll("bodyweight", "measured_on"), fetchAll("one_rep_maxes", "recorded_at"),
+    fetchIfThere("plans", "activated_at"), fetchIfThere("plan_changes", "created_at"), fetchIfThere("chat_messages", "created_at"),
   ]);
-  const s0 = st[0];
-  const loadedSettings = s0 ? { currentWeek: Number(s0.current_week) || 1, roundingKg: Number(s0.rounding_kg) || 2.5 } : { currentWeek: 1, roundingKg: 2.5 };
-  const wMap = new Map<string, Workout>();
-  const idToKey = new Map<string, string>();
-  for (const r of wo) {
-    if (r.plan_version !== PLAN_VERSION || typeof r.plan_session_key !== "string") continue; // other plans: not shown in Phase 1
-    const w: Workout = {
-      id: String(r.id), sessionKey: r.plan_session_key, performedOn: String(r.performed_on),
-      completed: !!r.completed, completedAt: (r.completed_at as string) || null, notes: String(r.notes || ""),
-      conditioningFormat: r.conditioning_format == null ? null : Number(r.conditioning_format), inDb: true,
-    };
-    wMap.set(w.sessionKey, w); idToKey.set(w.id, w.sessionKey);
-  }
-  const sMap = new Map<string, SetEntry>();
-  for (const r of se) {
-    const sk = idToKey.get(String(r.workout_id));
-    if (!sk) continue;
-    const e: SetEntry = {
-      id: String(r.id), sessionKey: sk, kind: r.kind as SetKind, exercise: String(r.exercise),
-      segmentIndex: r.segment_index == null ? null : Number(r.segment_index), setIndex: Number(r.set_index),
-      weight: numText(r.weight_kg), reps: numText(r.reps), done: !!r.done, inDb: true,
-    };
-    sMap.set(setKey(sk, e.kind, e.exercise, e.setIndex), e);
-  }
-  const bMap = new Map<string, BodyweightEntry>();
-  for (const r of bw) bMap.set(String(r.measured_on), { id: String(r.id), measuredOn: String(r.measured_on), weight: numText(r.weight_kg) });
-  const orms = orm.map((r) => ({ id: String(r.id), lift: r.lift as LiftKey, kg: Number(r.kg), source: r.source as OneRepMaxEntry["source"], recordedAt: String(r.recorded_at) }));
-  return { settings: loadedSettings, workouts: wMap, sets: sMap, bodyweight: bMap, oneRepMaxes: orms };
-}
+  const out = empty();
+  out.needsUpdate = !pl || !ch || !msgs;
+  out.coachNotes = String(st[0]?.coach_notes || "");
 
-function apply(d: Loaded) {
-  settings = d.settings; workouts = d.workouts; sets = d.sets; bodyweight = d.bodyweight; oneRepMaxes = d.oneRepMaxes;
-  loadedAt = Date.now();
+  const newest = (pl || []).reduce<Row | null>((m, r) => (!m || String(r.activated_at) > String(m.activated_at) ? r : m), null);
+  out.plan = newest ? { ...(newest.doc as Plan), id: String(newest.id) } : null;
+  out.changes = (ch || []).map((r) => ({
+    id: String(r.id), planId: String(r.plan_id), kind: r.kind, payload: r.payload, from: String(r.effective_from),
+    to: (r.effective_to as string) || null, summary: String(r.summary || ""), source: r.source, undoneAt: (r.undone_at as string) || null, createdAt: String(r.created_at),
+  }) as PlanChange);
+  out.chat = (msgs || []).map((r) => ({ id: String(r.id), role: r.role as ChatMessage["role"], text: String(r.content || ""), actions: (r.actions as ChatAction[]) || [], createdAt: String(r.created_at) }));
+
+  const byId = new Map<string, Workout>();
+  for (const r of wo) {
+    const version = String(r.plan_version), sk = (r.plan_session_key as string) || null;
+    const snap = (r.plan_snapshot as Snapshot) || null, legacy = version === LEGACY_VERSION;
+    const w: Workout = {
+      key: sk ? version + "|" + sk : "id|" + r.id, id: String(r.id), planVersion: version, sessionKey: sk, date: String(r.performed_on),
+      completed: !!r.completed, completedAt: (r.completed_at as string) || null, notes: String(r.notes || ""),
+      title: String(r.title || snap?.name || (legacy ? legacyName(sk) : "Session")), type: (r.session_type as SessionType) || snap?.type || "weights",
+      snapshot: snap, minutes: numText(r.minutes), effort: (r.effort as Effort) || null,
+      conditioningFormat: r.conditioning_format == null ? null : Number(r.conditioning_format), legacy, inDb: true,
+    };
+    out.workouts.set(w.key, w); byId.set(w.id, w);
+  }
+  for (const r of se) {
+    const w = byId.get(String(r.workout_id));
+    if (!w) continue;
+    const e: SetEntry = {
+      id: String(r.id), workoutKey: w.key, kind: String(r.kind), exercise: String(r.exercise),
+      segmentIndex: r.segment_index == null ? null : Number(r.segment_index), index: Number(r.set_index), weight: numText(r.weight_kg),
+      amount: numText(r.reps ?? r.seconds ?? r.distance_m), done: !!r.done, effort: (r.effort as Effort) || null, inDb: true,
+    };
+    out.sets.set(setKey(w.key, e.kind, e.exercise, e.index), e);
+  }
+  for (const r of bw) out.bodyweight.set(String(r.measured_on), { id: String(r.id), measuredOn: String(r.measured_on), weight: numText(r.weight_kg) });
+  out.oneRepMaxes = orm.map((r) => ({ id: String(r.id), lift: r.lift as Lift, kg: Number(r.kg), source: String(r.source), recordedAt: String(r.recorded_at) }));
+  return out;
 }
 
 export async function load(user: { id: string; email?: string | null }): Promise<void> {
   userId = user.id; email = user.email || "";
   phase = "loading"; loadError = null; emit();
   try {
-    apply(await fetchEverything());
+    s = await fetchEverything(); loadedAt = Date.now();
     phase = "ready";
   } catch (e) {
     loadError = friendlyError(e); phase = "error";
@@ -172,141 +187,199 @@ export async function load(user: { id: string; email?: string | null }): Promise
 export async function refreshIfIdle(minAgeMs = 60000): Promise<void> {
   if (phase !== "ready" || queue.unsavedCount() > 0) return;
   if (loadedAt && Date.now() - loadedAt < minAgeMs) return;
-  const who = userId;
+  const who = userId, before = tick;
   try {
     const d = await fetchEverything();
-    if (phase === "ready" && userId === who && queue.unsavedCount() === 0) { apply(d); emit(); }
+    // `tick` moves on every change, so anything typed (even if already saved) while this
+    // was loading means the fetched copy may be older than the screen: keep the screen.
+    if (phase === "ready" && userId === who && tick === before) { s = d; loadedAt = Date.now(); emit(); }
   } catch { /* keep current data */ }
 }
 
 export function signedOut() {
   queue.clear();
-  phase = "signed-out"; userId = ""; email = ""; loadedAt = null;
-  workouts = new Map(); sets = new Map(); bodyweight = new Map(); oneRepMaxes = []; settings = { currentWeek: 1, roundingKg: 2.5 };
+  phase = "signed-out"; userId = ""; email = ""; loadedAt = null; s = empty();
   emit();
 }
 
-// ---------------- workouts ----------------
-export function workout(sessionKey: string): Workout | undefined { return workouts.get(sessionKey); }
+// ---------------- the plan ----------------
+export function basePlan(): Plan | null { return s.plan; }
+export function planOn(date: string): Plan | null { return s.plan && planAt(s.plan, s.changes, date); }
+/** Newest first, this plan only. */
+export function planChanges(): PlanChange[] {
+  const id = s.plan?.id;
+  return s.changes.filter((c) => c.planId === id).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+}
+const planVersion = () => "plan:" + s.plan?.id;
 
-function ensureWorkout(sessionKey: string): Workout {
-  let w = workouts.get(sessionKey);
-  if (!w) {
-    w = { id: uuid(), sessionKey, performedOn: todayDate(), completed: false, completedAt: null, notes: "", conditioningFormat: null, inDb: false };
-    workouts.set(sessionKey, w);
-  }
-  return w;
+export function loadPlan(p: Plan) {
+  const activated = new Date().toISOString();
+  s.plan = p;
+  queue.save("plan:" + p.id, "Training plan “" + p.name + "”", async () => {
+    await upsertOne("plans", { id: p.id, user_id: userId, name: p.name, starts_on: p.startsOn, ends_on: p.endsOn, doc: p, activated_at: activated }, "id");
+  });
+  emit();
 }
 
-function sessionLabel(sessionKey: string): string {
-  const p = parseSid(sessionKey);
-  if (!p) return sessionKey;
-  const tpl = template(weekData(p.week).phase, p.slot);
-  return "Week " + p.week + " · " + p.slot + " " + tpl.name;
+function saveChange(c: PlanChange) {
+  queue.save("change:" + c.id, "Plan change — " + c.summary, async () => {
+    await upsertOne("plan_changes", {
+      id: c.id, user_id: userId, plan_id: c.planId, kind: c.kind, payload: c.payload, effective_from: c.from, effective_to: c.to,
+      summary: c.summary, source: c.source, undone_at: c.undoneAt, created_at: c.createdAt,
+    }, "id");
+  });
+}
+
+/** Why this change can't be made, or null. Changes only ever apply from today onwards. */
+export function changeBlocked(body: ChangeBody, from: string): string | null {
+  const p = planOn(from);
+  if (!p || !s.plan) return "Load your training plan first.";
+  if (from < todayDate()) return "Plan changes start today at the earliest. Past days stay as they were.";
+  if (from > s.plan.endsOn) return "That's after your plan ends.";
+  return changeProblem(p, body);
+}
+export function changePlan(body: ChangeBody, from: string, to: string | null, source: "app" | "chat" = "app") {
+  const no = changeBlocked(body, from);
+  if (no) throw new Error(no);
+  const c = { ...body, id: uuid(), planId: s.plan!.id, from, to, summary: describeChange(planOn(from)!, body), source, undoneAt: null, createdAt: new Date().toISOString() } as PlanChange;
+  s.changes = s.changes.concat(c);
+  saveChange(c); refreshOpenWorkouts(); emit();
+}
+export function undoChange(id: string) {
+  const c = s.changes.find((x) => x.id === id);
+  if (!c || c.undoneAt) return;
+  c.undoneAt = new Date().toISOString();
+  saveChange(c); refreshOpenWorkouts(); emit();
+}
+
+/** Today's unfinished sessions pick up a plan change. Anything finished, or from an earlier
+    day, is left alone. An exercise you've already logged sets for always stays. */
+function refreshOpenWorkouts() {
+  const today = todayDate();
+  for (const w of s.workouts.values()) {
+    if (w.completed || w.legacy || w.date < today || w.planVersion !== planVersion() || !w.snapshot) continue;
+    const plan = planOn(w.date), fresh = plan && snapshotOf(plan, w.snapshot.key, w.date);
+    if (!fresh) continue;
+    const kept = w.snapshot.items.filter((i) => !fresh.items.some((f) => f.name === i.name) && setsOf(w.key, i.name).length > 0);
+    // Keep ids unique: a logged exercise that was swapped out sits next to its replacement.
+    w.snapshot = { ...fresh, items: [...kept.map((i) => ({ ...i, id: i.id.startsWith("kept-") ? i.id : "kept-" + i.id })), ...fresh.items] };
+    saveWorkout(w);
+  }
+}
+
+// ---------------- workouts ----------------
+export function workout(key: string): Workout | undefined { return s.workouts.get(key); }
+export function workoutsNewestFirst(): Workout[] {
+  return Array.from(s.workouts.values()).sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : (a.completedAt || "") < (b.completedAt || "") ? 1 : -1));
+}
+/** Has anything actually been recorded in it? (Opening a session doesn't count.) */
+export function hasContent(w: Workout): boolean { return w.completed || !!w.notes || workoutSets(w.key).some((x) => x.done || x.weight || x.amount); }
+export function finished(): Done[] {
+  return Array.from(s.workouts.values()).filter((w) => w.completed && w.planVersion === planVersion() && w.snapshot)
+    .map((w) => ({ key: w.snapshot!.key, date: w.date, effort: w.effort }));
+}
+export function suggestion(date: string): Suggestion | null { const p = planOn(date); return p && suggest(p, finished(), date); }
+
+/** A session's own key, e.g. "lower@2027-01-08" (or "…~2" for a second one that day). */
+export function sessionKeyFor(planKey: string, date: string): string {
+  let sk = planKey + "@" + date;
+  for (let n = 2; s.workouts.get(planVersion() + "|" + sk)?.completed; n++) sk = planKey + "@" + date + "~" + n;
+  return sk;
+}
+/** The session with that key: the one already started, or a new one that is only shown on
+    screen and not saved until you log something in it. */
+export function sessionByKey(sk: string): Workout | null {
+  const have = s.workouts.get(planVersion() + "|" + sk);
+  if (have) return have;
+  const m = /^([a-z0-9-]+)@(\d{4}-\d{2}-\d{2})(~\d+)?$/.exec(sk);
+  if (!m) return null;
+  const date = m[2], p = planOn(date), snap = p && snapshotOf(p, m[1], date);
+  if (!snap) return null;
+  return {
+    key: planVersion() + "|" + sk, id: uuid(), planVersion: planVersion(), sessionKey: sk, date, completed: false, completedAt: null, notes: "",
+    title: snap.name, type: snap.type, snapshot: snap, minutes: "", effort: null, conditioningFormat: null, legacy: false, inDb: false,
+  };
+}
+/** Keep a session in memory from its first change onwards. */
+function keep(w: Workout): Workout {
+  const have = s.workouts.get(w.key);
+  if (have) return have;
+  s.workouts.set(w.key, w);
+  return w;
 }
 
 /** Write the workout row as it is in memory now. If the same session was created on
     another device in the meantime, adopt that row's id instead of failing forever. */
-async function pushWorkout(sessionKey: string): Promise<void> {
-  const w = workouts.get(sessionKey);
-  if (!w) return;
+async function pushWorkout(w: Workout): Promise<void> {
+  const minutes = parseWhole(w.minutes, "minutes", w.title);
   const row = () => ({
-    id: w.id, user_id: userId, plan_version: PLAN_VERSION, plan_session_key: w.sessionKey, performed_on: w.performedOn,
+    id: w.id, user_id: userId, plan_version: w.planVersion, plan_session_key: w.sessionKey, performed_on: w.date,
     completed: w.completed, completed_at: w.completedAt, notes: w.notes, conditioning_format: w.conditioningFormat,
+    title: w.title, session_type: w.type, plan_snapshot: w.snapshot, minutes, effort: w.effort,
   });
   try {
     await upsertOne("workouts", row(), "id");
   } catch (e) {
-    if ((e as { code?: string }).code !== "23505") throw e;
-    const { data, error } = await supabase.from("workouts").select("id")
-      .eq("plan_version", PLAN_VERSION).eq("plan_session_key", sessionKey).limit(1);
+    if ((e as DbError).code !== "23505" || !w.sessionKey) throw e;
+    const { data, error } = await supabase.from("workouts").select("id").eq("plan_version", w.planVersion).eq("plan_session_key", w.sessionKey).limit(1);
     if (error || !data || !data[0]) throw e;
     w.id = String(data[0].id);
     await upsertOne("workouts", row(), "id");
   }
   w.inDb = true;
 }
+export const workoutSaveKey = (w: Workout) => "workout:" + w.key;
+function label(w: Workout) { return w.title + ", " + dayDate(w.date); }
+function saveWorkout(w: Workout, delayMs = 0) { queue.save(workoutSaveKey(w), label(w), () => pushWorkout(w), delayMs); emit(); }
 
-async function ensureWorkoutInDb(sessionKey: string) {
-  const w = workouts.get(sessionKey);
-  if (w && !w.inDb) await pushWorkout(sessionKey);
+export function editWorkout(w0: Workout, patch: Partial<Pick<Workout, "notes" | "minutes" | "effort">>, delayMs = 0) {
+  const w = keep(w0);
+  Object.assign(w, patch);
+  saveWorkout(w, delayMs);
 }
-
-function saveWorkout(sessionKey: string, delayMs = 0) {
-  queue.save("workout:" + sessionKey, sessionLabel(sessionKey), () => pushWorkout(sessionKey), delayMs);
-  emit();
-}
-
-export function setNotes(sessionKey: string, notes: string) {
-  ensureWorkout(sessionKey).notes = notes;
-  saveWorkout(sessionKey, 800);
-}
-export function setConditioningFormat(sessionKey: string, fmt: number) {
-  ensureWorkout(sessionKey).conditioningFormat = fmt;
-  saveWorkout(sessionKey);
-}
-
-/** Tick a session done / not done. Completing pre-fills any blank main-lift weights with
-    the target (as the old app did) so history and charts have numbers. */
-export function setDone(sessionKey: string, done: boolean) {
-  const w = ensureWorkout(sessionKey);
-  if (done) {
-    const p = parseSid(sessionKey);
-    if (p) {
-      const tpl = template(weekData(p.week).phase, p.slot);
-      if (tpl.mainLift) {
-        const t = targetFor(p.week, tpl.mainLift, currentOneRepMaxes(), settings.roundingKg);
-        if (t && !t.isTest) {
-          for (const r of perSetTargets(t).rows) {
-            if (r.kg == null) continue;
-            for (let i = r.start; i < r.start + r.count; i++) {
-              const e = mainSet(sessionKey, tpl.mainLift, i);
-              if (!e || e.weight === "") setMainSetWeight(sessionKey, tpl.mainLift, r.segIndex, i, String(r.kg));
-            }
-          }
-        }
-      }
-    }
-    w.completedAt = new Date().toISOString();
-    w.performedOn = todayDate();
-  } else {
-    w.completedAt = null;
-  }
+export function setFinished(w0: Workout, done: boolean) {
+  const w = keep(w0);
   w.completed = done;
-  saveWorkout(sessionKey);
+  w.completedAt = done ? new Date().toISOString() : null;
+  saveWorkout(w);
 }
 
 // ---------------- sets ----------------
-function ensureSet(sessionKey: string, kind: SetKind, exercise: string, setIndex: number, segmentIndex: number | null): SetEntry {
-  const k = setKey(sessionKey, kind, exercise, setIndex);
-  let e = sets.get(k);
+export function workoutSets(workoutKey: string): SetEntry[] {
+  return Array.from(s.sets.values()).filter((e) => e.workoutKey === workoutKey).sort((a, b) => a.index - b.index);
+}
+export function setsOf(workoutKey: string, exercise: string): SetEntry[] { return workoutSets(workoutKey).filter((e) => e.exercise === exercise); }
+export function setAt(w: Workout, exercise: string, index: number): SetEntry | undefined { return s.sets.get(setKey(w.key, "main", exercise, index)); }
+export const setSaveKey = (w: Workout, exercise: string, index: number) => "set:" + setKey(w.key, "main", exercise, index);
+
+export function editSet(w0: Workout, item: PlanItem, index: number, patch: Partial<Pick<SetEntry, "weight" | "amount" | "done" | "effort">>, delayMs = 0) {
+  const w = keep(w0), k = setKey(w.key, "main", item.name, index);
+  let e = s.sets.get(k);
   if (!e) {
-    ensureWorkout(sessionKey);
-    e = { id: uuid(), sessionKey, kind, exercise, segmentIndex, setIndex, weight: "", reps: "", done: false, inDb: false };
-    sets.set(k, e);
+    e = { id: uuid(), workoutKey: w.key, kind: "main", exercise: item.name, segmentIndex: null, index, weight: "", amount: "", done: false, effort: null, inDb: false };
+    s.sets.set(k, e);
   }
-  return e;
+  Object.assign(e, patch);
+  const entry = e;
+  queue.save("set:" + k, label(w) + " — " + item.name + " set " + (index + 1), () => pushSet(w, entry, item.unit), delayMs);
+  emit();
 }
 
-async function pushSet(k: string): Promise<void> {
-  const e = sets.get(k);
-  if (!e) return;
-  const what = e.exercise + (e.kind === "accessory" ? "" : " set " + (e.setIndex + 1));
+async function pushSet(w: Workout, e: SetEntry, unit: PlanItem["unit"]): Promise<void> {
+  const what = e.exercise + " set " + (e.index + 1);
   const weight_kg = parseWeight(e.weight, what);   // validation first: bad input fails visibly
-  const reps = parseReps(e.reps, what);
-  await ensureWorkoutInDb(e.sessionKey);
-  const w = workouts.get(e.sessionKey);
-  if (!w) throw new Error("Workout missing for " + e.sessionKey);
+  const amount = parseWhole(e.amount, unit, what);
+  if (!w.inDb) await pushWorkout(w);
   const row = () => ({
-    id: e.id, user_id: userId, workout_id: w.id, kind: e.kind, exercise: e.exercise,
-    segment_index: e.segmentIndex, set_index: e.setIndex, weight_kg, reps, done: e.done,
+    id: e.id, user_id: userId, workout_id: w.id, kind: e.kind, exercise: e.exercise, segment_index: e.segmentIndex, set_index: e.index, weight_kg,
+    reps: unit === "seconds" || unit === "metres" ? null : amount, seconds: unit === "seconds" ? amount : null, distance_m: unit === "metres" ? amount : null,
+    done: e.done, effort: e.effort,
   });
   try {
     await upsertOne("sets", row(), "id");
   } catch (err) {
-    if ((err as { code?: string }).code !== "23505") throw err;
-    const { data, error } = await supabase.from("sets").select("id").eq("workout_id", w.id)
-      .eq("kind", e.kind).eq("exercise", e.exercise).eq("set_index", e.setIndex).limit(1);
+    if ((err as DbError).code !== "23505") throw err;
+    const { data, error } = await supabase.from("sets").select("id").eq("workout_id", w.id).eq("kind", e.kind).eq("exercise", e.exercise).eq("set_index", e.index).limit(1);
     if (error || !data || !data[0]) throw err;
     e.id = String(data[0].id);
     await upsertOne("sets", row(), "id");
@@ -314,111 +387,112 @@ async function pushSet(k: string): Promise<void> {
   e.inDb = true;
 }
 
-function saveSet(e: SetEntry, delayMs = 0) {
-  const k = setKey(e.sessionKey, e.kind, e.exercise, e.setIndex);
-  const label = sessionLabel(e.sessionKey) + " — " + e.exercise + (e.kind === "accessory" ? "" : " set " + (e.setIndex + 1));
-  queue.save("set:" + k, label, () => pushSet(k), delayMs);
-  emit();
+function logged(e: SetEntry): LoggedSet {
+  const n = (t: string) => { const v = Number(t.replace(",", ".")); return t.trim() === "" || !isFinite(v) ? null : v; };
+  return { weight: n(e.weight), amount: n(e.amount), effort: e.effort };
 }
-export function setSaveKey(sessionKey: string, kind: SetKind, exercise: string, setIndex: number) {
-  return "set:" + setKey(sessionKey, kind, exercise, setIndex);
-}
+const sameExercise = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-const TYPE_DELAY = 700;
-
-export function mainSet(sessionKey: string, lift: LiftKey, setIndex: number): SetEntry | undefined {
-  return sets.get(setKey(sessionKey, "main", LIFT_NAME[lift], setIndex));
-}
-/** One weight box covers every set of a prescription line, so it updates each of them. */
-export function setSegmentWeight(sessionKey: string, lift: LiftKey, segIndex: number, start: number, count: number, text: string) {
-  for (let i = start; i < start + count; i++) setMainSetWeight(sessionKey, lift, segIndex, i, text, TYPE_DELAY);
-}
-function setMainSetWeight(sessionKey: string, lift: LiftKey, segIndex: number, setIndex: number, text: string, delayMs = 0) {
-  const e = ensureSet(sessionKey, "main", LIFT_NAME[lift], setIndex, segIndex);
-  e.weight = text;
-  saveSet(e, delayMs);
-}
-export function setMainSetReps(sessionKey: string, lift: LiftKey, segIndex: number, setIndex: number, text: string) {
-  const e = ensureSet(sessionKey, "main", LIFT_NAME[lift], setIndex, segIndex);
-  e.reps = text;
-  saveSet(e, TYPE_DELAY);
-}
-export function segmentWeightText(sessionKey: string, lift: LiftKey, start: number, count: number): string {
-  for (let i = start; i < start + count; i++) { const e = mainSet(sessionKey, lift, i); if (e && e.weight !== "") return e.weight; }
-  return "";
-}
-
-export function accessory(sessionKey: string, name: string): SetEntry | undefined {
-  return sets.get(setKey(sessionKey, "accessory", name, 0));
-}
-export function setAccessoryWeight(sessionKey: string, name: string, text: string) {
-  const e = ensureSet(sessionKey, "accessory", name, 0, null);
-  e.weight = text;
-  saveSet(e, TYPE_DELAY);
-}
-export function toggleAccessory(sessionKey: string, name: string) {
-  const e = ensureSet(sessionKey, "accessory", name, 0, null);
-  e.done = !e.done;
-  saveSet(e);
-}
-
-export function testSet(sessionKey: string, lift: LiftKey): SetEntry | undefined {
-  return sets.get(setKey(sessionKey, "test", LIFT_NAME[lift], 0));
-}
-export function setTestValue(sessionKey: string, lift: LiftKey, field: "weight" | "reps", text: string) {
-  const e = ensureSet(sessionKey, "test", LIFT_NAME[lift], 0, null);
-  e[field] = text;
-  saveSet(e, TYPE_DELAY);
-}
-
-// ---------------- settings ----------------
-export function getSettings(): Settings { return settings; }
-function saveSettings(delayMs = 0) {
-  queue.save("settings", "Settings (week / rounding)", async () => {
-    await upsertOne("user_settings", { user_id: userId, current_week: settings.currentWeek, rounding_kg: settings.roundingKg }, "user_id");
-  }, delayMs);
-  emit();
-}
-export function setCurrentWeek(w: number) {
-  settings.currentWeek = Math.max(1, Math.min(TOTAL_WEEKS, Math.round(w) || 1));
-  saveSettings(400);
-}
-export function setRounding(step: number) { settings.roundingKg = step; saveSettings(); }
-
-// ---------------- 1RMs ----------------
-export function oneRepMaxHistory(): OneRepMaxEntry[] { return oneRepMaxes; }
-export function hasRealOneRepMaxes(): boolean { return oneRepMaxes.length > 0; }
-export function currentOneRepMaxes(): OneRepMaxes {
-  const out: OneRepMaxes = { ...DEFAULT_1RM };
-  const latest: Partial<Record<LiftKey, string>> = {};
-  for (const r of oneRepMaxes) {
-    if (!(r.lift in out)) continue;
-    if (!latest[r.lift] || r.recordedAt >= (latest[r.lift] as string)) { latest[r.lift] = r.recordedAt; out[r.lift] = r.kg; }
+/** The sets from the last time you did this exercise, before `w`. New plan only: the old
+    plan's weights are from a different training level, so they aren't used as targets. */
+export function lastTime(exercise: string, w: Workout | null, date: string): { date: string; sets: LoggedSet[] } | null {
+  let best: Workout | null = null, bestSets: SetEntry[] = [];
+  for (const x of s.workouts.values()) {
+    if (x.legacy || x.key === w?.key || x.date > date || (best && x.date <= best.date)) continue;
+    const done = workoutSets(x.key).filter((e) => e.done && sameExercise(e.exercise, exercise));
+    if (done.length) { best = x; bestSets = done; }
   }
+  return best && { date: best.date, sets: bestSets.map(logged) };
+}
+export function targetFor(item: PlanItem, w: Workout | null, date: string): NextTarget & { last: ReturnType<typeof lastTime> } {
+  const last = lastTime(item.name, w, date);
+  return { ...nextTarget(item, last?.sets || null), last };
+}
+export function loggedSets(w: Workout, exercise: string): LoggedSet[] { return setsOf(w.key, exercise).filter((e) => w.legacy || e.done).map(logged); }
+
+/** Best set of each exercise by date, old plan included, for the charts. */
+export function exerciseSeries(): { name: string; points: { date: string; kg: number; reps: string | null }[] }[] {
+  const all = new Map<string, { name: string; days: Map<string, { kg: number; reps: string | null }> }>();
+  for (const e of s.sets.values()) {
+    const w = s.workouts.get(e.workoutKey), v = logged(e);
+    if (!w || v.weight == null || (w.legacy ? !w.completed : !e.done)) continue;
+    const k = e.exercise.toLowerCase();
+    const x = all.get(k) || { name: e.exercise, days: new Map() };
+    if (!w.legacy) x.name = e.exercise;
+    const d = x.days.get(w.date);
+    if (!d || v.weight > d.kg) x.days.set(w.date, { kg: v.weight, reps: e.amount || null });
+    all.set(k, x);
+  }
+  return Array.from(all.values()).map((x) => ({ name: x.name, points: Array.from(x.days, ([date, d]) => ({ date, ...d })).sort((a, b) => (a.date < b.date ? -1 : 1)) }))
+    .sort((a, b) => (a.points[a.points.length - 1].date < b.points[b.points.length - 1].date ? 1 : -1));
+}
+
+/** Put a workout described in the chat into the right session. Fills the first sets that
+    aren't done yet, so nothing already logged is overwritten. */
+export function logFromChat(a: Extract<ChatAction, { type: "log_workout" }>) {
+  const w0 = sessionByKey(a.session + "@" + a.date);
+  if (!w0) throw new Error("That session isn't in your plan.");
+  const w = keep(w0);
+  for (const x of a.exercises) {
+    let item = w.snapshot!.items.find((i) => sameExercise(i.name, x.name));
+    if (!item) {
+      const metric = x.sets.some((q) => q.seconds != null) ? "seconds" : "reps";
+      item = { id: "extra-" + (w.snapshot!.items.length + 1), name: x.name.trim().slice(0, 80), sets: x.sets.length, min: null, max: null, unit: metric, load: "kg", inc: 0 };
+      w.snapshot = { ...w.snapshot!, items: [...w.snapshot!.items, item] };
+    }
+    let i = 0;
+    for (const q of x.sets) {
+      while (setAt(w, item.name, i)?.done) i++;
+      const amount = item.unit === "seconds" ? q.seconds ?? q.reps : q.reps ?? q.seconds;
+      editSet(w, item, i, { weight: q.weight_kg == null ? "" : String(q.weight_kg), amount: amount == null ? "" : String(amount), done: true, effort: q.effort });
+    }
+  }
+  if (a.minutes != null) w.minutes = String(a.minutes);
+  if (a.effort) w.effort = a.effort;
+  if (a.notes.trim()) w.notes = w.notes.trim() ? w.notes.trim() + "\n" + a.notes.trim() : a.notes.trim();
+  if (a.finished && !w.completed) { w.completed = true; w.completedAt = new Date().toISOString(); }
+  saveWorkout(w);
+}
+
+// ---------------- notes for the coach ----------------
+export function coachNotes(): string { return s.coachNotes; }
+export function setCoachNotes(text: string, delayMs = 0) {
+  s.coachNotes = text;
+  queue.save("coach-notes", "About you", async () => { await upsertOne("user_settings", { user_id: userId, coach_notes: s.coachNotes }, "user_id"); }, delayMs);
+  emit();
+}
+
+// ---------------- best lifts ----------------
+export function oneRepMaxHistory(): OneRepMaxEntry[] { return s.oneRepMaxes; }
+export function bestLifts(): Partial<Record<Lift, OneRepMaxEntry>> {
+  const out: Partial<Record<Lift, OneRepMaxEntry>> = {};
+  for (const r of s.oneRepMaxes) { const c = out[r.lift]; if (!c || r.recordedAt >= c.recordedAt) out[r.lift] = r; }
   return out;
 }
-export function saveOneRepMax(lift: LiftKey, kg: number, source: "manual" | "retest") {
-  if (!isFinite(kg) || kg < 0) return;
-  if (currentOneRepMaxes()[lift] === kg && hasRealOneRepMaxes()) return;
-  const entry: OneRepMaxEntry = { id: uuid(), lift, kg, source, recordedAt: new Date().toISOString() };
-  oneRepMaxes = oneRepMaxes.concat(entry);
-  queue.save("1rm:" + entry.id, LIFT_NAME[lift] + " 1RM " + kg + " kg", async () => {
-    await upsertOne("one_rep_maxes", { id: entry.id, user_id: userId, lift, kg, source, recorded_at: entry.recordedAt }, "id");
+export function saveOneRepMax(lift: Lift, kg: number) {
+  if (!isFinite(kg) || kg < 0 || bestLifts()[lift]?.kg === kg) return;
+  const e: OneRepMaxEntry = { id: uuid(), lift, kg, source: "manual", recordedAt: new Date().toISOString() };
+  s.oneRepMaxes = s.oneRepMaxes.concat(e);
+  queue.save("1rm:" + e.id, LIFTS.find((l) => l.key === lift)!.name + " best " + kg + " kg", async () => {
+    await upsertOne("one_rep_maxes", { id: e.id, user_id: userId, lift, kg, source: e.source, recorded_at: e.recordedAt }, "id");
   });
   emit();
 }
 
 // ---------------- bodyweight ----------------
 export function bodyweightEntries(): BodyweightEntry[] {
-  return Array.from(bodyweight.values()).sort((a, b) => (a.measuredOn < b.measuredOn ? 1 : -1));
+  return Array.from(s.bodyweight.values()).sort((a, b) => (a.measuredOn < b.measuredOn ? 1 : -1));
+}
+export function weighIns(): WeighIn[] {
+  return bodyweightEntries().map((b) => ({ date: b.measuredOn, kg: Number(b.weight.replace(",", ".")) })).filter((b) => isFinite(b.kg) && b.kg > 0);
 }
 export function bodyweightSaveKey(date: string) { return "bw:" + date; }
 export function logBodyweight(date: string, text: string) {
-  let e = bodyweight.get(date);
-  if (!e) { e = { id: null, measuredOn: date, weight: text }; bodyweight.set(date, e); }
+  let e = s.bodyweight.get(date);
+  if (!e) { e = { id: null, measuredOn: date, weight: text }; s.bodyweight.set(date, e); }
   e.weight = text;
   const entry = e;
-  queue.save(bodyweightSaveKey(date), "Bodyweight " + date, async () => {
+  queue.save(bodyweightSaveKey(date), "Weight for " + dayDate(date), async () => {
     const kg = parseWeight(entry.weight, "bodyweight");
     if (kg == null || kg <= 0 || kg >= 500) throw new Error("Enter your bodyweight in kg.");
     const saved = await upsertOne("bodyweight", { user_id: userId, measured_on: entry.measuredOn, weight_kg: kg }, "user_id,measured_on");
@@ -427,98 +501,15 @@ export function logBodyweight(date: string, text: string) {
   emit();
 }
 
-// ---------------- derived views (ported from the old store.js) ----------------
-export function mainWeight(sessionKey: string): number | null {
-  let best: number | null = null;
-  for (const e of sets.values()) {
-    if (e.sessionKey !== sessionKey || e.kind !== "main" || e.weight === "") continue;
-    const n = Number(e.weight);
-    if (isFinite(n) && (best == null || n > best)) best = n;
-  }
-  return best;
-}
-export function repsSummary(sessionKey: string): string | null {
-  const arr = Array.from(sets.values()).filter((e) => e.sessionKey === sessionKey && e.kind === "main" && e.reps !== "")
-    .sort((a, b) => a.setIndex - b.setIndex).map((e) => e.reps);
-  return arr.length ? arr.join(",") : null;
-}
-
-export function progress() {
-  let total = 0, done = 0;
-  const byPhase: Record<number, { done: number; total: number }> = {};
-  P.phases.forEach((ph) => { byPhase[ph.id] = { done: 0, total: ph.sessions }; });
-  for (let w = 1; w <= TOTAL_WEEKS; w++) {
-    const ph = phaseOfWeek(w).id;
-    for (const slot of SLOTS) {
-      total++;
-      const l = workouts.get(sid(w, slot));
-      if (l && l.completed) { done++; byPhase[ph].done++; }
-    }
-  }
-  return { done, total, byPhase };
-}
-export function weekDoneCount(week: number): number {
-  return SLOTS.filter((slot) => workouts.get(sid(week, slot))?.completed).length;
-}
-export function completedByWeek(): { week: number; items: { id: string; slot: Slot; w: Workout }[] }[] {
-  const groups: Record<number, { id: string; slot: Slot; w: Workout }[]> = {};
-  for (const w of workouts.values()) {
-    if (!w.completed) continue;
-    const p = parseSid(w.sessionKey);
-    if (!p) continue;
-    (groups[p.week] = groups[p.week] || []).push({ id: w.sessionKey, slot: p.slot, w });
-  }
-  return Object.keys(groups).map(Number).sort((a, b) => b - a).map((week) => ({
-    week, items: groups[week].sort((a, b) => (a.slot < b.slot ? -1 : 1)),
-  }));
-}
-export function liftSeries(liftKey: LiftKey) {
-  const pts: { week: number; kg: number; reps: string | null; date: string | null }[] = [];
-  const slot = slotForLift(liftKey);
-  for (let w = 1; w <= TOTAL_WEEKS; w++) {
-    const k = sid(w, slot);
-    const l = workouts.get(k);
-    if (!l || !l.completed) continue;
-    const kg = mainWeight(k);
-    if (kg != null) pts.push({ week: w, kg, reps: repsSummary(k), date: l.completedAt });
-  }
-  return pts;
-}
-
-/** Compact markdown for pasting into a Claude chat (unchanged idea from the old app). */
-export function exportSummary(): string {
-  const p = progress();
-  const orm = currentOneRepMaxes();
-  const L: string[] = [];
-  L.push("# Training Ledger — progress summary");
-  L.push("_" + todayDate() + "_", "");
-  L.push("**Overall:** " + p.done + "/" + p.total + " sessions (" + (p.total ? Math.round(p.done / p.total * 100) : 0) + "%)");
-  P.phases.forEach((ph) => { const d = p.byPhase[ph.id]; L.push("- " + ph.name + " — " + ph.subtitle + ": " + d.done + "/" + d.total); });
-  L.push("", "## Current 1RMs");
-  P.meta.lifts.forEach((l) => L.push("- " + l.name + ": " + orm[l.key] + " kg"));
-  L.push("", "## Main-lift progression (top logged weight per week)");
-  (["squat", "bench", "deadlift", "pullup"] as LiftKey[]).forEach((key) => {
-    const s = liftSeries(key);
-    const pre = LIFT_TYPE[key] === "addedload" ? "+" : "";
-    if (!s.length) { L.push("- " + LIFT_NAME[key] + ": no data yet"); return; }
-    L.push("- " + LIFT_NAME[key] + ": " + s.map((pt) => "wk" + pt.week + " " + pre + pt.kg + "kg" + (pt.reps ? "×" + pt.reps : "")).join(", "));
+// ---------------- chat ----------------
+export function chatMessages(): ChatMessage[] { return s.chat; }
+export function saveChatMessage(m: ChatMessage) {
+  if (!s.chat.includes(m)) s.chat = s.chat.concat(m);
+  queue.save("chat:" + m.id, m.role === "user" ? "Your message" : "Coach's reply", async () => {
+    await upsertOne("chat_messages", { id: m.id, user_id: userId, role: m.role, content: m.text, actions: m.actions, created_at: m.createdAt }, "id");
   });
-  const bw = bodyweightEntries().slice(0, 10);
-  if (bw.length) { L.push("", "## Recent bodyweight"); bw.forEach((b) => L.push("- " + b.measuredOn + ": " + b.weight + " kg")); }
-  L.push("", "## Most recent sessions");
-  completedByWeek().slice(0, 5).forEach((g) => {
-    L.push("### Week " + g.week);
-    g.items.forEach((it) => {
-      const tpl = template(phaseOfWeek(g.week).id, it.slot);
-      const name = tpl.mainLift ? LIFT_NAME[tpl.mainLift] : tpl.name;
-      let detail = "conditioning";
-      if (tpl.mainLift) {
-        const w = mainWeight(it.id), pre = LIFT_TYPE[tpl.mainLift] === "addedload" ? "+" : "";
-        const reps = repsSummary(it.id);
-        detail = (w != null ? pre + w + "kg" : "") + (reps ? " (" + reps + ")" : "");
-      }
-      L.push("- " + it.slot + " " + name + (detail ? " " + detail : "") + (it.w.notes ? ' — "' + it.w.notes + '"' : ""));
-    });
-  });
-  return L.join("\n");
+  emit();
+}
+export function newChatMessage(role: ChatMessage["role"], text: string, actions: ChatAction[] = []): ChatMessage {
+  return { id: uuid(), role, text, actions, createdAt: new Date().toISOString() };
 }

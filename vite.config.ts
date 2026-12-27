@@ -31,6 +31,7 @@ export default defineConfig({
         // Only the app's own files are cached. Database traffic is never cached.
         globPatterns: ["**/*.{js,css,html,woff2,png,svg,webmanifest}"],
         navigateFallback: "index.html",
+        navigateFallbackDenylist: [/^\/api\//], // the coach always goes to the server
         cleanupOutdatedCaches: true,
         runtimeCaching: [],
       },

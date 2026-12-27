@@ -1,12 +1,11 @@
-# Training Ledger
+# FAT2FIT
 
-A personal, mobile-first strength-training log that installs to the iPhone home screen
-(a PWA). **Phase 1 (this version): every piece of data lives in a Supabase database.**
-Nothing is stored on the phone except the login session.
+A personal training hub that installs to the iPhone home screen (a PWA): today's session,
+quick logging, an editable training plan, and an optional built-in coach (Claude).
+All data lives in a Supabase database. Nothing is stored on the phone except the login.
 
-> Status: Phase 1 of 6, "prove that data saves reliably". The screens still show the
-> **old 40-week plan** (`data/programme.json`), only to have something to log against.
-> The current plan is loaded in Phase 2. The database tables don't depend on the old plan.
+**The training plan is private and is not in this repo.** It's a file you load once in the
+app, which keeps it in your own database.
 
 ## How it works
 
@@ -14,7 +13,17 @@ Nothing is stored on the phone except the login session.
 |---|---|
 | **Supabase** (free tier) | Postgres database + login. The only place data lives. |
 | **Vercel** (free Hobby tier) | Builds and hosts the app at a fixed `https://….vercel.app` address. |
-| **App** | Vite + React + TypeScript. Design, weight maths and charts are carried over unchanged from the original app. |
+| **App** | Vite + React + TypeScript. |
+| **Coach** (optional, **costs money**) | `api/chat.js`, a small server function on Vercel that talks to the Claude API. Off until you add a key. |
+
+- **The plan** is one document plus a list of dated changes. A swap "from Monday on" adds a
+  change that starts on Monday. The original is never edited, and any change can be undone.
+- **Past sessions can't change.** Each session keeps its own copy of what was planned that day.
+- **Today's suggestion** comes from what's left in the two-week block, and never puts legs the
+  day after a hard class. It's plain rules (`src/lib/training.ts`), not AI.
+- **Weights** start blank. After that the app shows last time's numbers, and adds weight once
+  every set reached the top of the rep range.
+- **The old 40-week programme's** sessions are kept, read-only, under History.
 
 - **Login:** email + password only. There is no sign-up form. The single account is created
   in the Supabase dashboard and public sign-ups are switched off.
@@ -29,10 +38,10 @@ Nothing is stored on the phone except the login session.
   swipe the app away before Retry succeeds, that unsaved entry is lost. The red banner warns you.
 - **Updates:** after a redeploy the installed app switches to the new version by itself the
   next time it opens or comes back to the screen. If a save is still pending, it waits until
-  that save is confirmed. **Settings → About** shows the version (the commit id). Compare it
+  that save is confirmed. **Settings → This app** shows the version (the commit id). Compare it
   with the newest deployment in Vercel.
-- **Export / Import:** Settings → *Export all my data* reads every table from the database
-  and saves one JSON file. *Import from file* restores such a file (adds or overwrites rows,
+- **Export / Import:** Settings → *Export my data* reads every table from the database
+  and saves one JSON file. *Import a file* restores such a file (adds or overwrites rows,
   never deletes). Backups from the old pre-database app are refused with a message.
 - **Free-tier notes:** Supabase pauses a free project after ~7 days with no use. Data is
   kept, and you click "Restore" in the dashboard. The free plan has no restorable backups, so
@@ -43,7 +52,8 @@ Nothing is stored on the phone except the login session.
 1. **Supabase:** create a free project (region: West EU / London). Keep the database password
    in a password manager. The app never needs it.
 2. **Tables:** Supabase → SQL Editor → paste all of
-   `supabase/migrations/20261220000000_phase1_schema.sql` → Run (once).
+   `supabase/migrations/20261220000000_phase1_schema.sql` → Run. Then do the same with
+   `supabase/migrations/20261227000000_fat2fit.sql` (the app also offers this one to copy).
 3. **Your account:** Authentication → Users → Add user → Create new user (tick *Auto Confirm User*).
 4. **Switch off sign-ups:** Authentication → Sign In / Providers → turn **off** "Allow new
    users to sign up" → Save. (Menu names change sometimes. It's the "allow new users to sign
@@ -59,6 +69,28 @@ Nothing is stored on the phone except the login session.
    Then redeploy (Deployments → ⋯ → Redeploy).
 6. **iPhone:** open the production URL in Safari → Share → *Add to Home Screen* → open it from
    the icon → sign in. (The home-screen app keeps its own login, separate from Safari.)
+7. **Plan:** load your plan file on the Today screen.
+
+## Turning on the coach (optional, costs money)
+
+The Claude API is billed separately from a Claude subscription. In the Claude Console, buy a
+small amount of credit and leave auto-reload off, so it can never spend more than you put in.
+
+In Vercel → Settings → Environment Variables, then redeploy:
+
+| Name | What |
+|---|---|
+| `ANTHROPIC_API_KEY` | The key. **Server only. Never add `VITE_` in front:** anything starting with `VITE_` is built into the public app. |
+| `CHAT_MODEL` | Optional. Which Claude model answers. The default is the cheapest current one. Prices are in `server/config.js`. |
+| `CHAT_DAILY_LIMIT_USD` | Optional. The most one day can cost. Default `0.25`. |
+
+- Only the account that owns the training data can use it. The server checks the login with
+  Supabase on every message.
+- Before each message the server sets aside the most it could cost, in the database. If that
+  would go over the day's limit, Claude isn't called.
+- The coach can only *propose*. It shows a card, and nothing is saved until you confirm it.
+- Your message, plan, recent sessions, weigh-ins and "About you" notes go to Anthropic with
+  each message. Your email doesn't.
 
 ## Developing
 
@@ -66,8 +98,8 @@ Nothing is stored on the phone except the login session.
 npm install
 cp .env.example .env.local   # then fill in the two values; .env.local is never committed
 npm run dev                  # local dev server
-npm test                     # unit tests: weight maths = old app; save-system rules
-npm run e2e                  # end-to-end in Chromium against a fake Supabase (needs Playwright installed)
+npm test                     # unit tests: plan, suggestions, weights, coach rules, saving
+npm run e2e                  # end-to-end in Chromium against a fake Supabase and Claude (needs Playwright installed)
 npm run build                # production build into dist/
 ```
 
@@ -75,7 +107,8 @@ Database checks on a plain local Postgres (no Supabase needed):
 
 ```bash
 psql -d <scratch-db> -f supabase/tests/local_auth_stub.sql \
-  -f supabase/migrations/20261220000000_phase1_schema.sql -f supabase/tests/rls_test.sql
+  -f supabase/migrations/20261220000000_phase1_schema.sql -f supabase/tests/rls_test.sql \
+  -f supabase/migrations/20261227000000_fat2fit.sql -f supabase/tests/fat2fit_test.sql
 ```
 
 ## Layout
@@ -83,24 +116,27 @@ psql -d <scratch-db> -f supabase/tests/local_auth_stub.sql \
 ```
 index.html                 app shell (Vite entry)
 src/main.tsx, App.tsx      start-up, login gate, screens + tab bar
-src/views/                 Week (incl. bodyweight), Session, History, Progress, Settings, Login
+src/views/                 Today, Session, Plan, Coach, History, Progress, Settings, Login
+src/components/            shared pieces: swap sheet, plan loader, save status, icons
 src/data/store.ts          in-memory data + every database read/write
 src/data/saveQueue.ts      saving / saved / failed + retry
 src/data/exportImport.ts   export all data / import an export
-src/lib/calc.ts            weight engine (1RM × % → rounded kg), ported 1:1
-src/lib/charts.ts          SVG line charts, ported 1:1
+src/data/coachApi.ts       talks to /api/chat
+src/lib/plan.ts            the plan as data: dated changes, undo, two-week blocks
+src/lib/training.ts        today's suggestion, next weights, weekly average
+src/lib/coach.ts           what the coach is told, and what its cards do
 src/lib/supabase.ts        the database connection (env vars, 15 s timeout)
 src/pwa.ts                 service worker registration + safe auto-update
-src/styles.css             original design (unchanged); src/phase1.css = additions
+api/chat.js, server/       the coach's server side (plain JavaScript, never in the browser)
 public/                    icons, font, manifest
 supabase/migrations/       SQL that creates the tables + security rules
-supabase/tests/            RLS test (+ stub for running it on plain Postgres)
-tests/                     unit + end-to-end tests
-vercel.json                build settings + no-cache headers for sw.js / index.html
+supabase/tests/            database tests (+ stub for running them on plain Postgres)
+tests/                     unit + end-to-end tests, with a made-up example plan
+vercel.json                build settings, server time limit, no-cache headers
 data/, js/programme.js, scripts/   OLD 40-week plan + its generator (left untouched)
 ```
 
 ## Never commit
 
-`.env*` files (except `.env.example`), export/backup JSON files, or any Supabase secret key.
+`.env*` files (except `.env.example`), plan files, export/backup JSON files, the Claude API key, or any Supabase secret key.
 `.gitignore` blocks the common names. The repo is public.

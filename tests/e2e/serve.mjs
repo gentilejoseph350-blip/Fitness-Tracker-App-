@@ -1,4 +1,5 @@
-/* Minimal static server for the built app, reading files fresh on every request (so a
+/* `api` is the real /api/chat handler, so the coach is tested through its own server code.
+   Minimal static server for the built app, reading files fresh on every request (so a
    rebuild = a "redeploy") and sending the same caching headers as vercel.json. */
 import http from "node:http";
 import fs from "node:fs";
@@ -7,8 +8,17 @@ import path from "node:path";
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
   ".webmanifest": "application/manifest+json", ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
 
-export function serve(dir, port) {
+async function runApi(api, req, res) {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const r = await api(new Request("http://127.0.0.1" + req.url, { method: req.method, headers: req.headers, body: chunks.length ? Buffer.concat(chunks) : undefined }));
+  res.writeHead(r.status, Object.fromEntries(r.headers));
+  res.end(await r.text());
+}
+
+export function serve(dir, port, api) {
   const server = http.createServer((req, res) => {
+    if (api && req.url === "/api/chat") return void runApi(api, req, res);
     let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
     if (p === "/") p = "/index.html";
     const file = path.join(dir, p);

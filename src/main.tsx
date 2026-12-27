@@ -4,9 +4,8 @@ import { App } from "./App";
 import * as Store from "./data/store";
 import { startPwa } from "./pwa";
 import "./styles.css";
-import "./phase1.css";
 
-if (!location.hash) location.hash = "#/week";
+if (!location.hash) location.hash = "#/today";
 
 createRoot(document.getElementById("root") as HTMLElement).render(<StrictMode><App /></StrictMode>);
 

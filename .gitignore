@@ -18,7 +18,8 @@ npm-debug.log*
 !.env.example
 .vercel/
 
-# Personal data — exports/backups downloaded from the app must never be committed.
+# Personal data — exports, backups and your plan file must never be committed.
+fat2fit-*.json
 training-ledger-*.json
 *-backup*.json
 backups/
@@ -26,4 +27,4 @@ backups/
 # Local test artefacts
 test-results/
 playwright-report/
-dist-e2e/
+dist-e2e*/

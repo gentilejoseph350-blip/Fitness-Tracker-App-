@@ -4,18 +4,21 @@ import { supabase, configProblem } from "./lib/supabase";
 import * as Store from "./data/store";
 import { FailedBanner, ICONS, SaveStatus, useHash, useStore } from "./components/common";
 import { LoginView } from "./views/Login";
-import { WeekView } from "./views/Week";
+import { TodayView } from "./views/Today";
 import { SessionView } from "./views/Session";
-import { HistoryView } from "./views/History";
+import { PlanView } from "./views/Plan";
+import { CoachView } from "./views/Coach";
+import { HistoryView, LogView } from "./views/History";
 import { ProgressView } from "./views/Progress";
 import { SettingsView } from "./views/Settings";
 import { APP_VERSION } from "./pwa";
 
 const TABS = [
-  { id: "week", label: "Week", hash: "#/week", icon: ICONS.week },
-  { id: "history", label: "History", hash: "#/history", icon: ICONS.history },
-  { id: "charts", label: "Progress", hash: "#/charts", icon: ICONS.charts },
-  { id: "settings", label: "Settings", hash: "#/settings", icon: ICONS.settings },
+  { id: "today", label: "Today", icon: ICONS.today },
+  { id: "plan", label: "Plan", icon: ICONS.plan },
+  { id: "coach", label: "Coach", icon: ICONS.coach },
+  { id: "history", label: "History", icon: ICONS.history },
+  { id: "progress", label: "Progress", icon: ICONS.progress },
 ];
 
 export function App() {
@@ -23,20 +26,18 @@ export function App() {
   return <SignedInGate />;
 }
 
-function Shell({ children, tabs }: { children: React.ReactNode; tabs?: string }) {
+function Shell({ children, tab }: { children: React.ReactNode; tab?: string }) {
   return (
-    <main id="app" className={tabs ? "has-tabs" : ""}>
-      {children}
-      {tabs && (
-        <nav className="tabbar">
+    <>
+      <main id="app" className={tab ? "has-tabs" : ""}>{children}</main>
+      {tab && (
+        <nav className="tabbar" aria-label="Main">
           {TABS.map((t) => (
-            <a key={t.id} className={"tab" + (tabs === t.id ? " active" : "")} href={t.hash}>
-              <span className="tab-ic">{t.icon()}</span><span className="tab-lab">{t.label}</span>
-            </a>
+            <a key={t.id} className="tab" aria-current={tab === t.id ? "page" : undefined} href={"#/" + t.id}>{t.icon()}<span>{t.label}</span></a>
           ))}
         </nav>
       )}
-    </main>
+    </>
   );
 }
 
@@ -58,25 +59,23 @@ function SignedInGate() {
     if (Store.getUserId() !== session.user.id) void Store.load(session.user);
   }, [uid, session === undefined]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (session === undefined) return <Shell><Centered text="Starting…" /></Shell>;
+  if (session === undefined) return <Shell><Splash text="Starting…" /></Shell>;
   if (!session) return <Shell><LoginView /></Shell>;
 
   const phase = Store.getPhase();
-  if (phase === "loading" || phase === "signed-out") return <Shell><Centered text="Loading your data from the database…" /></Shell>;
+  if (phase === "loading" || phase === "signed-out") return <Shell><Splash text="Loading your data…" /></Shell>;
   if (phase === "error") {
     return (
       <Shell>
         <div className="view">
-          <header className="page-head"><h1>Can't load your data</h1></header>
-          <div className="setting-block card">
-            <div className="hint danger-hint" role="alert">{Store.getLoadError()}</div>
-            <p className="hint">Nothing has been lost — your data is in the database. This screen just couldn't reach it.</p>
-            <div className="btn-row" style={{ marginTop: 12 }}>
-              <button className="btn accent-btn" onClick={() => void Store.load(session.user)}>Try again</button>
-              <button className="btn" onClick={() => void supabase.auth.signOut()}>Sign out</button>
-            </div>
+          <header className="top"><h1>Can't load your data</h1></header>
+          <p className="outcome bad" role="alert">{Store.getLoadError()}</p>
+          <p>Nothing has been lost. Your data is in the database, and this screen just couldn't reach it.</p>
+          <div className="row">
+            <button className="btn primary" onClick={() => void Store.load(session.user)}>Try again</button>
+            <button className="btn" onClick={() => void supabase.auth.signOut()}>Sign out</button>
           </div>
-          <p className="version">Version {APP_VERSION}</p>
+          <p className="dim">Version {APP_VERSION}</p>
         </div>
       </Shell>
     );
@@ -89,34 +88,29 @@ function Main() {
   useEffect(() => { window.scrollTo(0, 0); }, [r.name, r.arg]);
   let content: React.ReactNode, tab: string | undefined = r.name;
   switch (r.name) {
-    case "session": content = <SessionView id={r.arg} />; tab = undefined; break;
+    case "session": content = <SessionView key={r.arg} id={r.arg} />; tab = undefined; break;
+    case "log": content = <LogView id={r.arg} />; tab = "history"; break;
+    case "plan": content = <PlanView id={r.arg} />; break;
+    case "coach": content = <CoachView />; break;
     case "history": content = <HistoryView />; break;
-    case "charts": content = <ProgressView />; break;
+    case "progress": case "charts": content = <ProgressView />; tab = "progress"; break;
     case "settings": content = <SettingsView />; break;
-    default: content = <WeekView />; tab = "week";
+    default: content = <TodayView />; tab = "today";
   }
-  return (
-    <Shell tabs={tab}>
-      <SaveStatus />
-      <FailedBanner />
-      {content}
-    </Shell>
-  );
+  return <Shell tab={tab}><SaveStatus /><FailedBanner />{content}</Shell>;
 }
 
-function Centered({ text }: { text: string }) {
-  return <div className="view centered"><div className="empty-big">{text}</div></div>;
+function Splash({ text }: { text: string }) {
+  return <div className="view splash"><p className="wordmark">FAT2FIT</p><p className="dim">{text}</p></div>;
 }
 
 function ConfigProblem({ message }: { message: string }) {
   return (
     <div className="view">
-      <header className="page-head"><h1>Setup needed</h1></header>
-      <div className="setting-block card">
-        <div className="hint danger-hint" role="alert">{message}</div>
-        <p className="hint">Add the two environment variables in Vercel (Project → Settings → Environment Variables), then redeploy. See the README.</p>
-      </div>
-      <p className="version">Version {APP_VERSION}</p>
+      <header className="top"><h1>Setup needed</h1></header>
+      <p className="outcome bad" role="alert">{message}</p>
+      <p>Add the two environment variables in Vercel (Project, Settings, Environment Variables), then redeploy. See the README.</p>
+      <p className="dim">Version {APP_VERSION}</p>
     </div>
   );
 }

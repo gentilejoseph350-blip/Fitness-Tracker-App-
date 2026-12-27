@@ -24,19 +24,19 @@ export function LoginView() {
   };
 
   return (
-    <div className="view view-login">
-      <header className="page-head"><h1>Training Ledger</h1><p className="page-sub">Sign in to load your training log.</p></header>
-      <form className="setting-block card login-form" onSubmit={submit}>
-        <label className="fld-label" htmlFor="email">Email</label>
-        <input id="email" className="text-input" type="email" autoComplete="username" inputMode="email" autoCapitalize="none"
+    <div className="view login">
+      <h1 className="wordmark">FAT2FIT</h1>
+      <form onSubmit={submit}>
+        <label className="label" htmlFor="email">Email</label>
+        <input id="email" className="field" type="email" autoComplete="username" inputMode="email" autoCapitalize="none"
           value={email} onChange={(e) => setEmail(e.target.value)} required />
-        <label className="fld-label" htmlFor="password">Password</label>
-        <input id="password" className="text-input" type="password" autoComplete="current-password"
+        <label className="label" htmlFor="password">Password</label>
+        <input id="password" className="field" type="password" autoComplete="current-password"
           value={password} onChange={(e) => setPassword(e.target.value)} required />
-        {error && <div className="hint danger-hint" role="alert">{error}</div>}
-        <button className="cta cta-done" type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+        {error && <p className="outcome bad" role="alert">{error}</p>}
+        <button className="btn primary big wide" type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>
-      <p className="version">Version {APP_VERSION}</p>
+      <p className="dim">Version {APP_VERSION}</p>
     </div>
   );
 }
