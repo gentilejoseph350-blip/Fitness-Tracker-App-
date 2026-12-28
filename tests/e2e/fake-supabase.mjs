@@ -31,7 +31,9 @@ function jwt(now) {
 
 export function createFakeSupabase() {
   const db = { user_settings: [], workouts: [], sets: [], bodyweight: [], one_rep_maxes: [], plans: [], plan_changes: [], chat_messages: [], check_ins: [], food_entries: [], foods: [], saved_meals: [], progress_photos: [], garmin_days: [], garmin_activities: [] };
-  const state = { db, offline: false, failWrites: false, hangWrites: false, oldDatabase: false, noStage1: false, noStage2: false, refuseRefresh: false, writes: 0, refreshes: 0 };
+  /* Private storage: path → { bytes, type, at }. noBucket = the folder was never made. */
+  const files = new Map();
+  const state = { db, files, noBucket: false, failFiles: false, keepFiles: false, uploads: 0, downloads: 0, offline: false, failWrites: false, hangWrites: false, oldDatabase: false, noStage1: false, noStage2: false, refuseRefresh: false, writes: 0, refreshes: 0 };
 
   function json(route, status, body) {
     return route.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-expose-headers": "*" }, body: JSON.stringify(body) });
@@ -50,6 +52,43 @@ export function createFakeSupabase() {
     const offset = Number(params.get("offset") || 0);
     const limit = params.has("limit") ? Number(params.get("limit")) : out.length;
     return out.slice(offset, offset + limit);
+  }
+
+  /** The few calls the app makes to Supabase Storage, with the rules the real folder has. */
+  async function storage(route, req, url) {
+    const no = (status, message) => json(route, 400, { statusCode: String(status), error: message, message });
+    if (!/^Bearer eyJ/.test(req.headers().authorization || "")) return no(403, "new row violates row-level security policy");
+    if (state.noBucket) return no(404, "Bucket not found");
+    const base = "/storage/v1/object/", rest = decodeURIComponent(url.pathname.slice(base.length)), mine = (p) => p.startsWith(USER.id + "/");
+    if (rest === "list/progress-photos") {
+      const { prefix, limit, offset } = JSON.parse(req.postData()), all = [...files].filter(([p]) => p.startsWith(prefix + "/") && mine(p)).sort();
+      return json(route, 200, all.slice(offset, offset + limit).map(([p, f]) => ({ name: p.split("/")[1], id: p, created_at: f.at, updated_at: f.at, metadata: { size: f.bytes.length, mimetype: f.type } })));
+    }
+    if (req.method() === "DELETE" && rest === "progress-photos") {
+      if (state.failFiles) return no(500, "Internal error (test)");
+      const gone = JSON.parse(req.postData()).prefixes.filter((p) => mine(p) && files.has(p) && !state.keepFiles);
+      for (const p of gone) files.delete(p);
+      return json(route, 200, gone.map((name) => ({ name })));
+    }
+    const path = rest.replace(/^progress-photos\//, "");
+    if (req.method() === "GET") {
+      const f = mine(path) && files.get(path);
+      if (!f) return no(404, "Object not found");
+      state.downloads++;
+      return route.fulfill({ status: 200, contentType: f.type, headers: { "access-control-allow-origin": "*", "cache-control": "max-age=0" }, body: f.bytes });
+    }
+    if (req.method() === "POST") {
+      if (state.failFiles) return no(500, "Internal error (test)");
+      const form = await new Response(req.postDataBuffer(), { headers: { "content-type": req.headers()["content-type"] } }).formData(), file = form.get("");
+      if (!mine(path)) return no(403, "new row violates row-level security policy");
+      if (file.type !== "image/jpeg") return no(415, "mime type " + file.type + " is not supported");
+      if (file.size > 3145728) return no(413, "The object exceeded the maximum allowed size");
+      if (files.has(path) && req.headers()["x-upsert"] !== "true") return no(409, "The resource already exists");
+      files.set(path, { bytes: Buffer.from(await file.arrayBuffer()), type: file.type, at: new Date().toISOString() });
+      state.uploads++;
+      return json(route, 200, { Id: randomUUID(), Key: "progress-photos/" + path });
+    }
+    return no(405, "method");
   }
 
   async function handler(route) {
@@ -75,6 +114,7 @@ export function createFakeSupabase() {
     if (url.pathname === "/auth/v1/logout") return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*" } });
     if (url.pathname === "/auth/v1/user") return json(route, 200, { id: USER.id, email: USER.email, aud: "authenticated" });
 
+    if (url.pathname.startsWith("/storage/v1/object/")) return storage(route, req, url);
     const m = /^\/rest\/v1\/(\w+)$/.exec(url.pathname);
     if (!m || !(m[1] in db)) return json(route, 404, { message: "unknown " + url.pathname });
     const noStage1 = state.oldDatabase || state.noStage1, noStage2 = noStage1 || state.noStage2;

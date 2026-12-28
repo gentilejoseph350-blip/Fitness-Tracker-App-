@@ -20,6 +20,10 @@ npm-debug.log*
 
 # Personal data — exports, backups and your plan file must never be committed.
 fat2fit-*.json
+*.zip
+*.heic
+IMG_*
+*[Ii]n[Bb]ody*.csv
 training-ledger-*.json
 *-backup*.json
 backups/

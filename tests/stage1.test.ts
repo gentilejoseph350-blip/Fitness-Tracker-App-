@@ -105,7 +105,7 @@ describe("check-in results", () => {
   });
   test("knows what each line of a check-in is asking for", () => {
     expect(["InBody at 7am", "2 km row", "Swim test", "Blood pressure", "Lift benchmarks", "Photos"].map(whatFor))
-      .toEqual(["body_scan", "row", "swim_test", "blood_pressure", "lifts", null]);
+      .toEqual(["body_scan", "row", "swim_test", "blood_pressure", "lifts", "photos"]);
   });
 });
 

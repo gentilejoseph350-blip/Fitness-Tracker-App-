@@ -81,10 +81,28 @@ Could not be checked from here:
 
 ### Part 2: body and photos
 
-- [ ] InBody upload (photo, PDF or CSV), checked before saving.
-- [ ] Progress photos: private, side by side, deletable. AI comments only when asked.
-- [ ] Weight, blood pressure and check-in results charted over time.
-- [ ] Photos in export and import.
+Done:
+
+- [x] **Body screen** (Progress → Body): weight, body scans, blood pressure, rows, swim tests and sleep, each charted over the last month, this plan or everything. Touch a chart to read any day.
+- [x] **InBody upload:** a photo or PDF is read into the form, or a CSV file is read on the phone. You check every number, and nothing saves until you tap Save. If the figures don't agree with each other, it says so.
+- [x] **Progress photos** (Progress → Photos): front, side and back, in a private folder only your login can open. Compare any two days side by side. Deleting removes the picture itself.
+- [x] A comment on two photos, only when you ask for it.
+- [x] Export and import include the photos. With photos the export is a .zip, without any it's a .json as before.
+- [x] Clearing practice data can take photos too. It's off unless you tick it.
+
+How some of it works, so it isn't a surprise:
+
+- Weight is shown as a 7-day average, because a single day moves with food and water. The dots are the actual weigh-ins.
+- Reading an InBody photo or PDF costs a little Claude credit and counts towards the daily limit. A CSV costs nothing and goes nowhere.
+- Photos are shrunk to 1,280 pixels on the long side, about 0.2 MB each. The free 1 GB would hold thousands.
+- Photos need signal, both to add and to look at. They're never kept on the phone.
+- A photo comment is checked again before you see it: any sentence with a body-fat figure, a weight or a score is taken out. The comment isn't kept.
+
+Could not be checked from here:
+
+- **A real InBody CSV.** InBody doesn't publish the layout, so the reader looks for column names loosely. It was tested with two made-up files in the layouts described online. If yours isn't read, send the first line of the file (just the headings).
+- **Real photo storage.** The rules on the private folder were tested on a normal database, and the uploads against a stand-in. The first real upload is the test.
+- **On a real iPhone:** taking a photo from inside the app, and saving a large .zip through the share sheet.
 
 ### Part 3: Garmin and dashboards
 

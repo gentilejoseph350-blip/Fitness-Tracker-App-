@@ -11,6 +11,8 @@ const key = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || "").trim();
 /** Any request that hasn't answered in this long counts as failed, so the save
     indicator can never sit on "saving…" forever on a bad gym connection. */
 export const REQUEST_TIMEOUT_MS = 15000;
+/** Photos are bigger, so they get longer. */
+const PHOTO_TIMEOUT_MS = 60000;
 
 function looksSecret(k: string): boolean {
   if (k.startsWith("sb_secret_")) return true;
@@ -33,7 +35,7 @@ export const configProblem: string | null =
 
 function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), String(input instanceof Request ? input.url : input).includes("/storage/v1/") ? PHOTO_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
   const outer = init?.signal;
   if (outer) {
     if (outer.aborted) controller.abort();

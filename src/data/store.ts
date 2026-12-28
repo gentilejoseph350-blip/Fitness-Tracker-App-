@@ -15,6 +15,7 @@
 import { forgetLogin, friendlyError, isNoConnection, needLogin } from "../lib/supabase";
 import { SaveQueue } from "./saveQueue";
 import * as phone from "./phone";
+import { forgetPictures, removeFiles } from "./files";
 import { deleteUpTo, deleteWhere, fetchAll, fetchIfThere, findId, isClash, isOrphan, upsertMany, upsertOne } from "./db";
 import { noRows, ROW_KINDS, ROWS, toItem, toRow, type RowKind, type Rows, type RowTypes } from "./tables";
 import { addDays, dayDate, todayDate } from "../lib/dates";
@@ -355,6 +356,7 @@ export function signedOut() {
   const who = userId;
   clearTimeout(copyTimer);
   queue.clear();
+  forgetPictures();
   phase = "signed-out"; userId = ""; email = ""; loadedAt = null; s = empty(); leftBehind = 0;
   emit();
   if (who) void phone.held(who).then((h) => { if (!userId) { leftBehind = h?.length || 0; emit(); } });
@@ -939,6 +941,11 @@ export function clearable(): Clear[] {
     { id: "weight", name: "Weigh-ins", one: "weigh-in", many: "weigh-ins", on: true, days: () => bodyweightEntries().map((b) => b.measuredOn), go: (d: string) => deleteUpTo("bodyweight", "measured_on", d) },
     ...inLevel(3, { id: "food", name: "Food diary", one: "food entry", many: "food entries", on: true, days: () => rowDays("food"), go: (d) => deleteUpTo("food_entries", "eaten_on", d) }),
     ...inLevel(2, { id: "results", name: "Check-in results", one: "check-in result", many: "check-in results", on: true, days: () => s.checks.map((c) => c.date), go: (d) => deleteUpTo("check_ins", "measured_on", d) }),
+    ...inLevel(3, { id: "photos", name: "Progress photos", one: "photo", many: "photos", on: false, days: () => rowDays("photos"), go: async (d) => {
+      await removeFiles(userId, rows("photos").filter((p) => p.date <= d).map((p) => p.path));   // the pictures first, so none is left behind without its row
+      await deleteUpTo("progress_photos", "taken_on", d);
+      forgetPictures();
+    } }),
     { id: "best", name: "Best lifts you typed in", one: "best lift", many: "best lifts", on: false, days: () => s.oneRepMaxes.map((b) => localDay(b.recordedAt)), go: (d: string) => deleteUpTo("one_rep_maxes", "recorded_at", endOf(d)) },
     ...inLevel(1, { id: "chat", name: "Coach conversation", one: "coach message", many: "coach messages", on: true, days: () => s.chat.map((m) => localDay(m.createdAt)), go: (d) => deleteUpTo("chat_messages", "created_at", endOf(d)) }),
     ...inLevel(3, { id: "foods", name: "Your saved foods", one: "saved food", many: "saved foods", on: false, days: () => rowDays("foods"), go: (d) => deleteUpTo("foods", "created_at", endOf(d)) }),

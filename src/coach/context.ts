@@ -91,8 +91,10 @@ function theBody(L: string[], today: string) {
       "7-day average now, 1, 2 and 4 weeks ago: " + avg.map((x) => (x ? x.avg.toFixed(1) : "none")).join(", ") + " kg");
   }
   const all = Store.checkResults(), bp = pressureAverage(all, today);
-  if (all.length) L.push("", "## Results (newest first)", ...KINDS.flatMap((k) => { const mine = all.filter((c) => c.kind === k).slice(0, k === "sleep" ? 7 : 4); return mine.length ? ["- " + CHECKS[k].name + ": " + mine.map((c) => c.date + " " + resultText(c) + pressureNote(c) + (c.note ? " (" + c.note + ")" : "")).join("; ")] : []; }));
+  if (all.length) L.push("", "## Results (newest first)", ...KINDS.flatMap((k) => { const mine = all.filter((c) => c.kind === k).slice(0, k === "sleep" ? 7 : 4); return mine.length ? ["- " + CHECKS[k].name + ": " + mine.map((c, i) => c.date + " " + resultText(c, i === 0) + pressureNote(c) + (c.note ? " (" + c.note + ")" : "")).join("; ")] : []; }));
   if (bp) L.push("Blood pressure average this week: " + bp.systolic + "/" + bp.diastolic + " over " + bp.n + " readings");
+  const photos = Array.from(new Set(Store.rows("photos").map((p) => p.date))).sort();
+  if (photos.length) L.push("Progress photos: taken on " + photos.length + (photos.length === 1 ? " day" : " days") + ", last on " + photos[photos.length - 1] + ". You can't see them. The Photos screen has a button that asks for a comment on two of them.");
   const best = Store.bestLifts(), lifts = Store.LIFTS.filter((l) => best[l.key]).map((l) => l.name + " " + num(best[l.key]!.kg) + " kg (" + best[l.key]!.recordedAt.slice(0, 10) + ")");
   if (lifts.length) L.push("Tested one-rep maxes: " + lifts.join(", "));
 }

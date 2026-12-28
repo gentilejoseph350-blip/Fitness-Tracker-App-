@@ -1,12 +1,15 @@
 /* Export / import of ALL your data.
 
    Export reads straight from the database (not from what's in memory), so the file is
-   proof of what the database actually holds.
+   proof of what the database actually holds. With progress photos it's a .zip: data.json,
+   and a photos folder with the pictures. Without any, it's just the .json.
    Import restores a file made by this export. It adds or overwrites rows; it never
    deletes anything. Backups from the OLD (pre-database) app are a different format and
    are refused with a clear message rather than half-imported. */
 import { getUserId, needsStage1, needsStage2, needsUpdate } from "./store";
 import { fetchAll, fetchIfThere, upsertMany } from "./db";
+import { download, listFiles, photoPath, upload } from "./files";
+import { readZip, writeZip } from "../lib/zip";
 
 /* Format 3 added the plan, its changes and the chat; format 4 added check-in results, set
    notes and settings; format 5 added food, saved meals, photos and Garmin. Older files still
@@ -55,7 +58,7 @@ export async function buildExport(): Promise<ExportFile> {
 
 const WORDS: [TableName, string, string][] = [
   ["workouts", "session", "sessions"], ["sets", "set", "sets"], ["bodyweight", "weigh-in", "weigh-ins"], ["food_entries", "food entry", "food entries"], ["check_ins", "check-in result", "check-in results"],
-  ["foods", "saved food", "saved foods"], ["saved_meals", "saved meal", "saved meals"], ["plan_changes", "plan change", "plan changes"], ["chat_messages", "coach message", "coach messages"], ["garmin_days", "Garmin day", "Garmin days"],
+  ["progress_photos", "photo", "photos"], ["foods", "saved food", "saved foods"], ["saved_meals", "saved meal", "saved meals"], ["plan_changes", "plan change", "plan changes"], ["chat_messages", "coach message", "coach messages"], ["garmin_days", "Garmin day", "Garmin days"],
 ];
 /** What's in a file, in words: "14 sessions, 120 sets and 3 weigh-ins". */
 export function tally(n: Record<string, number>): string {
@@ -63,25 +66,34 @@ export function tally(n: Record<string, number>): string {
   return parts.length < 2 ? parts[0] || "nothing logged yet" : parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
 }
 
-export function exportFileName(): string {
-  return "fat2fit-export-" + new Date().toISOString().slice(0, 10) + ".json";
+/** Fetch the pictures and put everything in one file. `lost` = pictures that wouldn't open. */
+export async function packExport(data: ExportFile, progress: (words: string) => void): Promise<{ file: File; lost: number }> {
+  const name = "fat2fit-export-" + new Date().toISOString().slice(0, 10), json = JSON.stringify(data, null, 2), photos = data.tables.progress_photos;
+  if (!photos.length) return { file: new File([json], name + ".json", { type: "application/json" }), lost: 0 };
+  const files = [{ name: "data.json", data: new Blob([json], { type: "application/json" }) }];
+  let lost = 0;
+  for (const [i, p] of photos.entries()) {
+    progress("Fetching photo " + (i + 1) + " of " + photos.length + "…");
+    try { files.push({ name: "photos/" + p.taken_on + "_" + p.pose + "_" + p.id + ".jpg", data: await download(String(p.path)) }); }
+    catch (e) { if (navigator.onLine === false) throw e; lost++; }
+  }
+  return { file: new File([await writeZip(files)], name + ".zip", { type: "application/zip" }), lost };
 }
 
 /** Hand the file to the user. On iPhone the share sheet ("Save to Files") is the reliable
     route from a home-screen app; elsewhere a normal download. Must be called from a tap. */
-export async function deliverFile(json: string, name: string): Promise<"shared" | "downloaded" | "cancelled"> {
-  const file = new File([json], name, { type: "application/json" });
+export async function deliverFile(file: File): Promise<"shared" | "downloaded" | "cancelled"> {
   const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
   if (isApple && nav.canShare && nav.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: name }); return "shared"; }
+    try { await navigator.share({ files: [file], title: file.name }); return "shared"; }
     catch (e) { if ((e as Error).name === "AbortError") return "cancelled"; /* fall through to download */ }
   }
   const url = URL.createObjectURL(file);
   const a = document.createElement("a");
-  a.href = url; a.download = name;
+  a.href = url; a.download = file.name;
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  setTimeout(() => URL.revokeObjectURL(url), 20000);
   return "downloaded";
 }
 
@@ -127,13 +139,25 @@ export function parseImport(text: string): ExportFile {
   return o as ExportFile;
 }
 
+/** The pictures in an export, by photo id. Read from the file only when each is needed. */
+export type Pictures = Map<string, () => Promise<Blob>>;
+/** Open an export, zipped or not. */
+export async function openImport(file: Blob): Promise<{ data: ExportFile; pictures: Pictures }> {
+  const pictures: Pictures = new Map();
+  if ((await file.slice(0, 2).text()) !== "PK") return { data: parseImport(await file.text()), pictures };
+  const entries = await readZip(file), data = entries.find((e) => /(^|\/)data\.json$/.test(e.name));
+  if (!data) throw new Error("That zip isn't an export from this app. A MyFitnessPal file goes in under Food instead.");
+  for (const e of entries) { const id = /(?:^|\/)photos\/.*_([0-9a-f-]{36})\.jpg$/.exec(e.name)?.[1]; if (id) pictures.set(id, e.blob); }
+  return { data: parseImport(await data.text()), pictures };
+}
+
 async function upsertChunks(table: TableName, rows: Row[], onConflict: string) {
   try { await upsertMany(table, rows, onConflict); } catch (e) { throw new Error(table + ": " + (e as Error).message); }
 }
 
 /** Write an export file's rows into the database. Rows that already exist (same
     session / same set / same day) are matched and overwritten, not duplicated. */
-export async function runImport(file: ExportFile): Promise<Record<TableName, number>> {
+export async function runImport(file: ExportFile, pictures: Pictures = new Map(), progress: (words: string) => void = () => {}): Promise<{ counts: Record<TableName, number>; noPicture: number }> {
   const userId = getUserId();
   if (!userId) throw new Error("Not signed in.");
   const t = file.tables;
@@ -178,11 +202,22 @@ export async function runImport(file: ExportFile): Promise<Record<TableName, num
   await upsertChunks("garmin_days", t.garmin_days.map((r) => pick(r, COLUMNS.garmin_days, userId)), "user_id,day");
   await upsertChunks("garmin_activities", t.garmin_activities.map((r) => ({ ...pick(r, COLUMNS.garmin_activities, userId), workout_id: workoutIdMap.get(String(r.workout_id)) || null })), "user_id,garmin_id");
 
-  return {
+  // A photo is only listed once its picture is really in the private folder.
+  let noPicture = 0;
+  const photos: Row[] = [], there = t.progress_photos.length ? new Set((await listFiles(userId)).map((f) => f.path)) : new Set<string>();
+  for (const [i, r] of t.progress_photos.entries()) {
+    const path = photoPath(userId, String(r.id)), picture = pictures.get(String(r.id)), at = [String(r.path), path].find((p) => there.has(p));
+    if (picture && !at) { progress("Sending photo " + (i + 1) + " of " + t.progress_photos.length + "…"); await upload(path, await picture()); }
+    if (picture || at) photos.push({ ...pick(r, COLUMNS.progress_photos, userId), path: at || path }); else noPicture++;
+  }
+  await upsertChunks("progress_photos", photos, "id");
+
+  const counts = {
     user_settings: t.user_settings.length ? 1 : 0, workouts: workouts.length, sets: sets.length,
     bodyweight: t.bodyweight.length, one_rep_maxes: t.one_rep_maxes.length,
     plans: t.plans.length, plan_changes: t.plan_changes.length, chat_messages: t.chat_messages.length, check_ins: t.check_ins.length,
-    foods: t.foods.length, food_entries: t.food_entries.length, saved_meals: t.saved_meals.length, progress_photos: 0,
+    foods: t.foods.length, food_entries: t.food_entries.length, saved_meals: t.saved_meals.length, progress_photos: photos.length,
     garmin_days: t.garmin_days.length, garmin_activities: t.garmin_activities.length,
   };
+  return { counts, noPicture };
 }

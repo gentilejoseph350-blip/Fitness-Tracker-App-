@@ -59,6 +59,7 @@ export const ICONS = {
   mute: () => svg('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5"/>'),
   up: () => svg('<path d="M5 15l7-7 7 7"/>', { sw: "2.2" }),
   down: () => svg('<path d="M5 9l7 7 7-7"/>', { sw: "2.2" }),
+  bin: () => svg('<path d="M5 7h14M10 4h4M7 7l.8 12.5h8.4L17 7M10.3 11v5M13.7 11v5"/>'),
   close: () => svg('<path d="M6 6l12 12M18 6L6 18"/>', { sw: "2.2" }),
 };
 
@@ -70,14 +71,15 @@ if (seen) {
   seen.addEventListener("resize", note); seen.addEventListener("scroll", note);
 }
 
-/** A panel that slides up from the bottom. The browser handles focus and the Esc key. */
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
+/** A panel that slides up from the bottom. The browser handles focus and the Esc key.
+    `mayClose` can say no, when closing would lose something. */
+export function Sheet({ title, onClose, mayClose = () => true, children }: { title: string; onClose: () => void; mayClose?: () => boolean; children: React.ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null), close = () => { if (mayClose()) ref.current?.close(); };
   useEffect(() => { const d = ref.current; if (d && !d.open) d.showModal(); }, []);
   return (
-    <dialog ref={ref} className="sheet" aria-label={title} onClose={onClose} onClick={(e) => { if (e.target === ref.current) ref.current?.close(); }}>
+    <dialog ref={ref} className="sheet" aria-label={title} onClose={onClose} onCancel={(e) => { if (e.target === ref.current && !mayClose()) e.preventDefault(); }} onClick={(e) => { if (e.target === ref.current) close(); }}>
       <div className="sheet-in">
-        <div className="sheet-head"><h2>{title}</h2><button className="iconbtn" aria-label="Close" onClick={() => ref.current?.close()}>{ICONS.close()}</button></div>
+        <div className="sheet-head"><h2>{title}</h2><button className="iconbtn" aria-label="Close" onClick={close}>{ICONS.close()}</button></div>
         {children}
       </div>
     </dialog>

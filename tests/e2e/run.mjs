@@ -279,7 +279,6 @@ async function training() {
     await page.getByText("Back Squat: 97.5 kg × 5, 4").waitFor();
     await shot(page, "09-history");
     await page.goto(BASE + "/#/progress");
-    await page.getByTestId("weight-chart").locator("svg").waitFor();
     await page.getByLabel("Exercise").selectOption("Bench press");
     await page.getByText(/Best 62.5 kg × 6 on .*\. 2.5 kg up on your first entry\./).waitFor();
     await page.getByRole("button", { name: "Reps" }).click();
@@ -537,7 +536,7 @@ async function fixing() {
     await page.goto(BASE + "/#/today");
     await page.getByTestId("bodyweight-input").fill("95.4"); await page.getByTestId("bodyweight-log").click();
     await page.getByText(/last: 95.4 kg/).waitFor(); await expectSaved(page);
-    await page.goto(BASE + "/#/progress");
+    await page.goto(BASE + "/#/body");
     await page.getByTestId("show-weighins").click();
     await page.getByRole("button", { name: /Delete the weigh-in/ }).click();
     assert.match(answers.at(-1), /95.4 kg\)\? This can't be undone/);
@@ -600,7 +599,7 @@ async function planning() {
     assert.equal(db.plans[0].doc.goal, "Get stronger.", "the original plan is never edited");
     db.bodyweight.push(...[0, 3, 7, 10].map((n) => ({ id: "66666666-0000-4000-8000-00000000000" + (n % 10), user_id: USER.id, measured_on: add(TODAY, -n), weight_kg: 97 + n / 10 })));
     await page.reload();
-    await page.goto(BASE + "/#/progress");
+    await page.goto(BASE + "/#/body");
     await page.getByTestId("weight-chart").getByText("Goal 93 kg").waitFor();
     await page.getByTestId("weight-chart").getByText(/above your goal/).waitFor();
   });
@@ -657,12 +656,12 @@ async function planning() {
     assert.deepEqual(db.check_ins[1].result, { metres: 2000, seconds: 462 });
     await shot(page, "30-today");
     await noSidewaysScroll(page);
-    await page.goto(BASE + "/#/progress");
+    await page.goto(BASE + "/#/body");
     await page.getByRole("button", { name: /Delete the row result/ }).click();
     await until("result gone", () => db.check_ins.length === 4);
     assert.match(answers.at(-1), /Delete row, .*2,000 m in 7:42/);
     await expectSaved(page);
-    await shot(page, "31-progress");
+    await shot(page, "31-body");
   });
 
   await step("short messages never cover a button", async () => {
@@ -672,7 +671,7 @@ async function planning() {
     await page.waitForTimeout(250);
     const inside = await page.evaluate(() => { const t = document.getElementById("toast").getBoundingClientRect(), b = document.querySelector(".savebar").getBoundingClientRect(); return t.top >= b.top && t.bottom <= b.bottom && t.left >= 0 && t.right <= innerWidth; });
     assert.ok(inside, "messages stay inside their own strip");
-    for (const name of ["today", "plan", "history", "progress", "settings", "session/" + encodeURIComponent("push@" + TODAY)]) {
+    for (const name of ["today", "plan", "history", "progress", "body", "settings", "session/" + encodeURIComponent("push@" + TODAY)]) {
       await page.setViewportSize({ width: 320, height: 640 });
       await page.goto(BASE + "/#/" + name); await page.waitForTimeout(80);
       await noSidewaysScroll(page);
@@ -1276,6 +1275,222 @@ async function food() {
   });
 }
 
+/** A made-up picture: a plain figure on a plain wall, with the camera's size of file. */
+const picture = async (page, wall, wide = 1, w = 1800, h = 2400) => Buffer.from(await page.evaluate(([wall, wide, w, h]) => {
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const g = c.getContext("2d"), u = h / 24, x = w / 2, oval = (cx, cy, rx, ry) => { g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, 7); g.fill(); };
+  g.fillStyle = wall; g.fillRect(0, 0, w, h); g.fillStyle = "#6b5a48"; g.fillRect(0, h * 0.88, w, h * 0.12); g.fillStyle = "#c9a287";
+  oval(x, u * 4, u * 1.3, u * 1.7); g.fillRect(x - u * 0.6, u * 5, u * 1.2, u * 2); oval(x, u * 10, u * 2.6 * wide, u * 4);
+  for (const s of [-1, 1]) { oval(x + s * u * 3 * wide, u * 10, u * 0.7, u * 3.8); oval(x + s * u * 1.1 * wide, u * 17.5, u * 1.05 * wide, u * 5); }
+  g.fillStyle = "#26324f"; g.fillRect(x - u * 2.3 * wide, u * 12.6, u * 4.6 * wide, u * 3);
+  return c.toDataURL("image/jpeg", 0.9).split(",")[1];
+}, [wall, wide, w, h]), "base64");
+const pickPhoto = (page, testId, buffer, name = "IMG_0001.jpeg", mimeType = "image/jpeg") => page.getByTestId(testId).setInputFiles({ name, mimeType, buffer });
+
+async function body() {
+  const { fake, db, page } = await world();
+  const answers = []; page.on("dialog", (d) => { answers.push(d.message()); return d.accept(); });
+  const figure = (id) => page.getByTestId(id).locator("figcaption b").first().textContent();
+
+  await step("weight: a 7-day average with your goal, and touching the line reads out that day", async () => {
+    for (let i = 0; i < 40; i++) if (i % 3 !== 1) db.bodyweight.push({ id: "66666666-0000-4000-8000-0000000000" + String(i).padStart(2, "0"), user_id: USER.id, measured_on: add(TODAY, -i), weight_kg: Math.round((94 + i * 0.06 + (i % 4) * 0.3) * 10) / 10, created_at: add(TODAY, -i) + "T07:00:00Z" });
+    db.plans[0].doc.goalKg = 90;
+    await page.reload(); await page.goto(BASE + "/#/progress");
+    await page.getByTestId("to-body").getByText(/kg this week/).waitFor(); await page.getByTestId("to-body").click();
+    const chart = page.getByTestId("weight-chart"), plot = chart.locator(".plot");
+    await chart.getByText("Goal 90 kg").waitFor(); await chart.getByText(/^Down .* kg since .* above your goal\.$/).waitFor();
+    const latest = await figure("weight-chart"), box = await plot.boundingBox();
+    assert.match(latest, /^9\d\.\d kg$/);
+    await page.touchscreen.tap(box.x + 60, box.y + 60);
+    assert.notEqual(await figure("weight-chart"), latest);
+    await chart.locator(".cross").waitFor({ state: "attached" }); await chart.getByText(/7-day average, .*kg that day/).waitFor();
+    await plot.press("End"); assert.equal(await figure("weight-chart"), latest);
+    await plot.press("ArrowLeft"); assert.match(await plot.getAttribute("aria-valuetext"), /kg, 7-day average, /);
+    await page.getByRole("button", { name: "Month" }).click();
+    await page.getByTestId("show-weighins").getByText("(21)").waitFor();
+    await page.getByRole("button", { name: "All", exact: true }).click();
+    await page.getByTestId("show-weighins").getByText("(27)").waitFor();
+  });
+
+  await step("InBody photo: read into the form, nothing saved until you've checked it", async () => {
+    coach.state.scanReply = { found: true, date: add(TODAY, -2), converted: false, weight_kg: 94.6, muscle_kg: 39.8, fat_kg: 22.4, body_fat_pct: 28.7, bmi: 28.1, water_l: 52.9, protein_kg: 14.3, mineral_kg: 4.9, bmr_kcal: 1930, visceral_level: 9, waist_hip: 0.93, score: 78 };
+    db.bodyweight.splice(db.bodyweight.findIndex((b) => b.measured_on === add(TODAY, -2)), 1); await page.reload();
+    await page.getByTestId("add-scan").click();
+    await shot(page, "50-scan-empty", false);
+    await pickPhoto(page, "scan-file", await picture(page, "#eeeeee"));
+    await page.getByTestId("scan-from").getByText(/Read from your photo/).waitFor();
+    const sent = coach.state.scans[0].messages[0].content;
+    assert.equal(sent.length, 2); assert.equal(sent[0].type, "image"); assert.ok(!JSON.stringify(coach.state.scans[0]).includes("joe@"));
+    assert.equal(db.check_ins.length, 0, "nothing saved yet");
+    assert.equal(await page.getByTestId("check-muscle_kg").inputValue(), "39.8"); assert.equal(await page.locator("#check-date").inputValue(), add(TODAY, -2));
+    await page.getByTestId("scan-doubt").getByText(/22.4 kg of fat at 94.6 kg would be 23.7%, not 28.7%/).waitFor();
+    await page.getByText("More from the sheet (8)").click();
+    await shot(page, "51-scan-read", false);
+    await page.getByTestId("check-body_fat_pct").fill("23.7"); assert.equal(await page.getByTestId("scan-doubt").count(), 0);
+    await page.getByText("Log 94.6 kg as your weight that day too").waitFor();
+    await page.getByTestId("check-save").click(); await page.getByTestId("check-close").click(); await expectSaved(page);
+    assert.deepEqual(db.check_ins[0].result, { weight_kg: 94.6, body_fat_pct: 23.7, muscle_kg: 39.8, fat_kg: 22.4, score: 78, visceral_level: 9, bmr_kcal: 1930, bmi: 28.1, waist_hip: 0.93, water_l: 52.9, protein_kg: 14.3, mineral_kg: 4.9 });
+    assert.equal(db.check_ins[0].measured_on, add(TODAY, -2)); assert.equal(Number(db.bodyweight.find((b) => b.measured_on === add(TODAY, -2)).weight_kg), 94.6);
+  });
+
+  await step("InBody file: pick which scans to keep; ones you've already got start unticked", async () => {
+    const day = (n) => add(TODAY, -n).replaceAll("-", "") + "093012";
+    const csv = "date,Measurement device.,Weight(kg),Skeletal Muscle Mass(kg),Soft Lean Mass(kg),Body Fat Mass(kg),BMI(kg/m²),Percent Body Fat(%),Basal Metabolic Rate(kJ),InBody Score,Visceral Fat Level(Level)\n" +
+      [[2, 94.6, 39.8, 70.1, 22.4, 28.1, 23.7, 8075, 78, 9], [35, 96.2, 39.4, 69.5, 24.4, 28.6, 25.4, 8050, 76, 10], [68, 98.1, 39.0, 69, 26.7, 29.1, 27.2, 8000, 74, 11]].map((r) => [day(r[0]), "InBody570", ...r.slice(1)].join(",")).join("\n") + "\n" + day(90) + ",InBody570,-,-,-,-,-,-,-,-,-\n";
+    await page.getByTestId("add-scan").click();
+    await pickPhoto(page, "scan-file", Buffer.from("\uFEFF" + csv), "InBody-export.csv", "text/csv");
+    await page.getByText("3 scans in that file").waitFor(); await page.getByText(/1 row couldn't be read/).waitFor();
+    await shot(page, "52-scan-file", false);
+    await page.getByTestId("scans-save").getByText("Save 2 scans").waitFor(); await page.getByTestId("scans-save").click(); await expectSaved(page);
+    assert.deepEqual(db.check_ins.map((c) => c.measured_on).sort(), [add(TODAY, -68), add(TODAY, -35), add(TODAY, -2)]);
+    assert.equal(db.check_ins[1].result.bmr_kcal, 1924.0);
+    const scans = page.getByTestId("scans");
+    await scans.getByTestId("scan-muscle_kg").getByText("up 0.8").waitFor(); await scans.getByTestId("scan-fat_kg").getByText("down 4.3").waitFor();
+    await scans.getByTestId("scan-body_fat_pct").click(); assert.equal(await figure("scans"), "23.7%");
+    assert.equal(coach.state.scans.length, 1, "a file never goes to Claude");
+  });
+
+  await step("a PDF goes as it is; a wrong file, a bad read and no coach all say so and keep the form", async () => {
+    await page.getByTestId("add-scan").click(); await page.getByTestId("check-weight_kg").fill("93");
+    await pickPhoto(page, "scan-file", Buffer.from("name,colour\na,b\n"), "x.csv", "text/csv"); await page.getByText(/doesn't have body scan figures/).waitFor();
+    coach.state.scanReply = { found: false, date: "", converted: false };
+    await pickPhoto(page, "scan-file", Buffer.from("%PDF-1.4 test"), "scan.pdf", "application/pdf"); await page.getByText(/No body scan figures could be read/).waitFor();
+    assert.equal(coach.state.scans[1].messages[0].content[0].type, "document"); assert.equal(coach.state.scans[1].messages[0].content[0].source.media_type, "application/pdf");
+    await page.route("**/api/read", (r) => r.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "not_configured", message: "x" }) }));
+    await pickPhoto(page, "scan-file", Buffer.from("%PDF-1.4 test"), "scan.pdf", "application/pdf"); await page.getByText(/isn't set up yet. You can still type it in/).waitFor();
+    await page.unroute("**/api/read");
+    assert.equal(await page.getByTestId("check-weight_kg").inputValue(), "93"); assert.equal(db.check_ins.length, 3);
+    await page.getByRole("button", { name: "Close" }).click();
+  });
+
+  await step("blood pressure: both numbers over time against the limits, a day's readings averaged", async () => {
+    const bp = (n, s, d, i) => db.check_ins.push({ id: "55555555-0000-4000-8000-0000000000" + i, user_id: USER.id, kind: "blood_pressure", measured_on: add(TODAY, -n), result: { systolic: s, diastolic: d }, note: "", created_at: add(TODAY, -n) + "T0" + (i % 9) + ":00:00Z" });
+    bp(20, 128, 78, 11); bp(12, 131, 80, 12); bp(3, 137, 86, 13); bp(3, 141, 88, 14); bp(1, 138, 87, 15); bp(0, 136, 86, 16);
+    db.check_ins.push({ id: "55555555-0000-4000-8000-000000000021", user_id: USER.id, kind: "row", measured_on: add(TODAY, -30), result: { metres: 2000, seconds: 480 }, note: "", created_at: add(TODAY, -30) + "T08:00:00Z" }, { id: "55555555-0000-4000-8000-000000000022", user_id: USER.id, kind: "row", measured_on: TODAY, result: { metres: 2000, seconds: 462 }, note: "", created_at: TODAY + "T08:00:00Z" });
+    await page.reload();
+    const part = page.getByTestId("pressure");
+    await part.getByText("High from 135").waitFor(); await part.getByText("High from 85").waitFor(); await part.getByText(/last 4 readings average 138\/87\. That's high/).waitFor();
+    assert.equal(await figure("pressure"), "136/86");
+    await part.locator(".plot").press("ArrowLeft"); await part.locator(".plot").press("ArrowLeft");
+    await part.getByText(/average of 2/).waitFor(); assert.equal(await figure("pressure"), "139/87");
+    assert.equal(await figure("test-row"), "1:56");
+    await shot(page, "53-body");
+    await page.setViewportSize({ width: 320, height: 640 }); await page.waitForTimeout(150); await noSidewaysScroll(page); await shot(page, "54-body-320");
+  });
+}
+
+async function photos() {
+  const { fake, db, phone, page } = await world(), files = fake.state.files;
+  const answers = []; page.on("dialog", (d) => { answers.push(d.message()); return d.accept(); });
+  const loaded = (n, where = page) => page.waitForFunction(([n, sel]) => [...document.querySelectorAll(sel + " .pic img")].filter((i) => i.complete && i.naturalWidth > 0).length >= n, [n, where === page ? "body" : where]);
+
+  await step("photos: shrunk, sent to your own private folder, and shown from there", async () => {
+    await page.goto(BASE + "/#/photos"); await page.getByText(/Only you can see these/).waitFor();
+    await shot(page, "60-photos-empty");
+    await page.getByTestId("add-photos").click(); await page.getByTestId("photo-date").fill(add(TODAY, -42));
+    for (const pose of ["front", "side", "back"]) { await page.getByTestId("shoot-" + pose).click(); await pickPhoto(page, "photo-file", await picture(page, "#b9c4cf", 1.12)); await page.getByTestId("shoot-" + pose).locator("img").waitFor(); }
+    await shot(page, "61-photos-add", false);
+    await page.getByTestId("photos-save").getByText("Save 3 photos").waitFor(); await page.getByTestId("photos-save").click();
+    await page.getByTestId("photo").nth(2).waitFor();
+    assert.equal(files.size, 3); assert.deepEqual(db.progress_photos.map((p) => p.pose), ["front", "side", "back"]);
+    for (const p of db.progress_photos) {
+      assert.equal(p.path, USER.id + "/" + p.id + ".jpg"); assert.equal(p.taken_on, add(TODAY, -42)); assert.deepEqual([p.width, p.height], [960, 1280]);
+      const f = files.get(p.path); assert.equal(f.bytes.subarray(0, 2).toString("hex"), "ffd8"); assert.equal(p.bytes, f.bytes.length); assert.ok(f.bytes.length < 300000);
+    }
+    await loaded(3);
+  });
+
+  await step("photos: no signal part-way keeps them on screen, and trying again doesn't double up", async () => {
+    await page.getByTestId("add-photos").click();
+    for (const pose of ["front", "side"]) { await page.getByTestId("shoot-" + pose).click(); await pickPhoto(page, "photo-file", await picture(page, "#cfc6b9", 1)); await page.getByTestId("shoot-" + pose).locator("img").waitFor(); }
+    fake.state.failWrites = true;   // the picture gets there, its row doesn't
+    await page.getByTestId("photos-save").click(); await page.getByText(/Nothing has been saved yet. Your photos are still here/).waitFor();
+    fake.state.failWrites = false; fake.state.offline = true;
+    await page.getByTestId("photos-save").click(); await page.getByText(/Photos need signal/).waitFor();
+    fake.state.offline = false;
+    await page.getByTestId("photos-save").click(); await page.getByText("6 weeks apart.").waitFor(); await until("both saved", () => db.progress_photos.length === 5);
+    assert.equal(files.size, 5); assert.equal(db.progress_photos.length, 5);
+  });
+
+  await step("photos: closing with unsaved ones asks first", async () => {
+    await page.getByTestId("add-photos").click(); await page.getByTestId("shoot-front").click(); await pickPhoto(page, "photo-file", await picture(page, "#cfc6b9", 1)); await page.getByTestId("shoot-front").locator("img").waitFor();
+    await page.getByRole("button", { name: "Close" }).click();
+    assert.match(answers.at(-1), /Close without saving this photo\? A photo you've just taken isn't kept anywhere else/);
+    assert.equal(files.size, 5);
+  });
+
+  await step("photos: two days side by side, and a comment only when you ask, with no body-fat figure", async () => {
+    await loaded(2, ".sidebyside"); assert.equal(coach.state.looks.length, 0);
+    coach.state.photosReply = "Your shoulders look a little wider in the second photo. I'd guess you're around 18% body fat now. The light is different, so take the next one in the same spot.";
+    await page.getByTestId("photo-comment-ask").click();
+    const said = page.getByTestId("photo-comment"); await said.getByText(/shoulders look a little wider/).waitFor();
+    assert.equal(await said.textContent(), "Your shoulders look a little wider in the second photo. The light is different, so take the next one in the same spot.");
+    const sent = coach.state.looks[0].messages[0].content; assert.equal(sent.filter((c) => c.type === "image").length, 2); assert.match(sent[2].text, /front view, .* 6 weeks later/);
+    await shot(page, "62-photos");
+    await page.getByRole("button", { name: "Side", exact: true }).click(); assert.equal(await said.count(), 0);
+    assert.equal(await page.getByTestId("compare-0").locator("option").count(), 2);
+    assert.ok(!JSON.stringify(db).includes("shoulders"), "the comment isn't kept");
+  });
+
+  await step("photos: none of them are kept on the phone", async () => {
+    const kept = await page.evaluate(async () => {
+      const dump = await new Promise((done) => { const r = indexedDB.open("fat2fit", 1); r.onsuccess = () => { const out = [], t = r.result.transaction(["held", "copy"]); for (const s of ["held", "copy"]) t.objectStore(s).getAll().onsuccess = (e) => out.push(...e.target.result); t.oncomplete = () => done(out); }; });
+      const blobs = (x) => x instanceof Blob || x instanceof ArrayBuffer || (x && typeof x === "object" && Object.values(x).some(blobs));
+      return { blobs: dump.some(blobs), caches: (await caches.keys()).length, local: Object.keys(localStorage) };
+    });
+    assert.deepEqual(kept, { blobs: false, caches: 0, local: ["sb-fake-project-auth-token"] });
+  });
+
+  await step("photos: change the view or date; deleting removes the picture itself, and only then the entry", async () => {
+    await page.getByRole("button", { name: /^Open back/ }).click(); await loaded(1, "dialog"); await shot(page, "63-photo-one", false);
+    await page.getByRole("dialog").getByRole("button", { name: "Side", exact: true }).click(); await expectSaved(page);
+    assert.equal(db.progress_photos.filter((p) => p.pose === "side").length, 3);
+    fake.state.keepFiles = true; await page.getByTestId("photo-delete").click(); await page.getByText(/didn't delete the picture/).waitFor(); assert.equal(db.progress_photos.length, 5);
+    assert.match(answers.at(-1), /The picture goes for good/);
+    fake.state.keepFiles = false; await page.getByTestId("photo-delete").click(); await until("row gone", () => db.progress_photos.length === 4);
+    assert.equal(files.size, 4); await expectSaved(page);
+  });
+
+  await step("photos: a picture that never made it into the list is found again", async () => {
+    const id = "44444444-0000-4000-8000-000000000001"; files.set(USER.id + "/" + id + ".jpg", { bytes: await picture(page, "#999999"), type: "image/jpeg", at: add(TODAY, -5) + "T10:00:00Z" });
+    await page.goto(BASE + "/#/today"); await page.goto(BASE + "/#/photos");
+    await until("adopted", () => db.progress_photos.some((p) => p.id === id && p.pose === "other" && p.taken_on === add(TODAY, -5)));
+  });
+
+  let zip;
+  await step("export with photos is a zip with every picture; importing it brings them all back", async () => {
+    await page.goto(BASE + "/#/settings"); await page.getByTestId("export").click(); await page.getByTestId("export-ready").getByText(/5 photos/).waitFor();
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("export-save").click()]);
+    assert.match(dl.suggestedFilename(), /^fat2fit-export-.*\.zip$/);
+    zip = fs.readFileSync(await dl.path());
+    const was = structuredClone(db.progress_photos), pics = new Map([...files].map(([k, v]) => [k, v.bytes.toString("base64")]));
+    files.clear(); for (const t of Object.keys(db)) db[t].length = 0;
+    await pickPhoto(page, "import-file", zip, "fat2fit-export.zip", "application/zip"); await page.getByTestId("import-msg").getByText(/^Imported .*5 photos/).waitFor({ timeout: 15000 });
+    assert.equal(files.size, 5); for (const [k, v] of files) assert.equal(v.bytes.toString("base64"), pics.get(k));
+    const strip = (r) => r.map(({ updated_at, ...x }) => x).sort((a, b) => (a.id < b.id ? -1 : 1)); assert.deepEqual(strip(db.progress_photos), strip(was));
+    const n = fake.state.uploads; await pickPhoto(page, "import-file", zip, "fat2fit-export.zip", "application/zip");
+    await page.waitForTimeout(300); await page.getByTestId("import-msg").getByText(/^Imported .*5 photos/).waitFor(); assert.equal(fake.state.uploads, n, "pictures already there aren't sent again"); assert.equal(db.progress_photos.length, 5);
+    await expectSaved(page);
+  });
+
+  await step("clearing practice data can take photos too: pictures first, then their entries", async () => {
+    await page.goto(BASE + "/#/fresh"); const box = page.getByTestId("fresh-photos"); await box.waitFor(); assert.equal(await box.isChecked(), false);
+    for (const b of await page.locator('[data-testid^="fresh-"][type=checkbox]:checked').all()) await b.uncheck();
+    await box.check(); await page.getByTestId("fresh-date").fill(add(TODAY, -5)); await page.getByTestId("fresh-go").click(); await page.getByTestId("fresh-says").getByText(/3 photos deleted/).waitFor();
+    assert.match(answers.at(-1), /Delete 3 photos, up to/); assert.equal(files.size, 2); assert.equal(db.progress_photos.length, 2); assert.ok(db.workouts.length > 0);
+  });
+
+  await step("photos: before the folder exists the screen says what to do; signing out forgets every picture", async () => {
+    await page.goto(BASE + "/#/photos"); await loaded(2);
+    const src = await page.locator(".pic img").first().getAttribute("src");
+    assert.equal(await page.evaluate((u) => fetch(u).then((r) => r.ok, () => false), src), true);
+    fake.state.noBucket = true; await page.goto(BASE + "/#/today"); await page.goto(BASE + "/#/photos"); await page.getByText(/private photo folder isn't there yet/).waitFor();
+    await page.setViewportSize({ width: 320, height: 640 }); await page.waitForTimeout(100); await noSidewaysScroll(page);
+    await page.goto(BASE + "/#/settings"); await page.getByTestId("sign-out").click(); await page.locator("#email").waitFor();
+    assert.equal(await page.evaluate((u) => fetch(u).then((r) => r.ok, () => false), src), false);
+  });
+}
+
 async function backup() {
   const { fake, db, old, page } = await world();
   await open(page, "swim", TODAY);
@@ -1416,7 +1631,7 @@ async function redeploy() {
 }
 
 try {
-  const parts = { training, noSignal, fixing, planning, byHand, fresh, failures, theCoach, food, backup, redeploy };
+  const parts = { training, noSignal, fixing, planning, byHand, fresh, failures, theCoach, food, body, photos, backup, redeploy };
   const only = process.env.PART?.split(",") || Object.keys(parts), odd = only.find((n) => !parts[n]);
   if (odd) throw new Error("No part called " + odd);
   const results = await Promise.allSettled(only.map((n) => parts[n]()));

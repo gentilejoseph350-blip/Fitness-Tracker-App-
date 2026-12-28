@@ -10,6 +10,8 @@ import { PlanView } from "./views/Plan";
 import { CoachView } from "./views/Coach";
 import { HistoryView, LogView } from "./views/History";
 import { ProgressView } from "./views/Progress";
+import { BodyView } from "./views/Body";
+import { PhotosView } from "./views/Photos";
 import { SettingsView, signOutAfterAsking } from "./views/Settings";
 import { FreshView } from "./views/Fresh";
 import { APP_VERSION } from "./pwa";
@@ -90,6 +92,8 @@ function Main() {
     case "plan": content = <PlanView id={r.arg} />; break;
     case "coach": content = <CoachView key={r.arg} start={r.arg} />; break;
     case "history": content = <HistoryView />; tab = "progress"; break;
+    case "body": content = <BodyView />; tab = "progress"; break;
+    case "photos": content = <PhotosView />; tab = "progress"; break;
     case "progress": case "charts": content = <ProgressView />; tab = "progress"; break;
     case "settings": content = <SettingsView />; break;
     case "fresh": content = <FreshView />; tab = "settings"; break;

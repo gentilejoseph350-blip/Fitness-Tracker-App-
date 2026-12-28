@@ -1,10 +1,11 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useState } from "react";
 import * as Store from "../data/store";
-import { ICONS, NumInput, Sheet, toast, useStore } from "../components/common";
+import { ICONS, Sheet, toast, useStore } from "../components/common";
 import { CheckInSheet, PressureAdvice } from "../components/CheckInSheet";
 import { HomeSheet } from "../components/HomeSheet";
 import { ExtraSheet, MoveSheet, ShortSheet } from "../components/PlanSheets";
 import { UpdateNeeded } from "../components/UpdateNeeded";
+import { WeighForm } from "../components/WeighForm";
 import { homeParts, type HomeId } from "../data/home";
 import { TodayNumbers } from "./Food";
 import { NoPlan } from "./Plan";
@@ -144,31 +145,14 @@ function BlockStrip({ block, done, today }: { block: Block; done: Done[]; today:
   );
 }
 
-/** Explicit Log button; the box keeps your number until the database confirms it. */
 function Weight({ phase }: { phase: Phase | null | undefined }) {
-  const today = todayDate();
-  const [date, setDate] = useState(today);
-  const [text, setText] = useState("");
-  const [submitted, setSubmitted] = useState<string | null>(null);
-  const key = Store.bodyweightSaveKey(date);
-  const st = Store.queue.keyState(key);
-  const latest = Store.bodyweightEntries().find((b) => b.id || Store.queue.keyState(Store.bodyweightSaveKey(b.measuredOn))?.state === "waiting");
-  const latestWaits = latest && Store.queue.keyState(Store.bodyweightSaveKey(latest.measuredOn))?.state === "waiting";
-  const w = Store.weighIns(), now = weekAverage(w, today), before = weekAverage(w, addDays(today, -7));
-  const move = now && before ? now.avg - before.avg : null;
-
-  // Clear the box only once the database has confirmed this exact entry, or it's held for sending.
-  useEffect(() => { if (submitted === key && (st?.state === "saved" || st?.state === "waiting")) { setText(""); setSubmitted(null); } }, [submitted, key, st?.state]);
-  const busy = submitted === key && (st?.state === "saving" || st?.state === "pending");
-
+  const today = todayDate(), waits = (day: string) => Store.queue.keyState(Store.bodyweightSaveKey(day))?.state === "waiting";
+  const latest = Store.bodyweightEntries().find((b) => b.id || waits(b.measuredOn));
+  const w = Store.weighIns(), now = weekAverage(w, today), before = weekAverage(w, addDays(today, -7)), move = now && before ? now.avg - before.avg : null;
   return (
     <section className="panel" data-testid="bodyweight-card">
-      <div className="split"><h2>Weight</h2><p className="dim">{latest ? "last: " + latest.weight + " kg, " + relativeDate(latest.measuredOn, today) + (latestWaits ? ", waiting to send" : "") : "no weigh-ins yet"}</p></div>
-      <form className="weigh" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { Store.logBodyweight(date, text); setSubmitted(key); } }}>
-        <input className="field" type="date" value={date} max={today} aria-label="Date" onChange={(e) => setDate(e.target.value || today)} />
-        <NumInput className="field num" value={text} onChange={setText} placeholder="kg" ariaLabel="Weight in kg" testId="bodyweight-input" saveKeys={submitted ? [submitted] : []} />
-        <button className="btn primary" data-testid="bodyweight-log" disabled={busy}>{busy ? "Saving…" : "Log"}</button>
-      </form>
+      <div className="split"><h2>Weight</h2><p className="dim">{latest ? "last: " + latest.weight + " kg, " + relativeDate(latest.measuredOn, today) + (waits(latest.measuredOn) ? ", waiting to send" : "") : "no weigh-ins yet"}</p></div>
+      <WeighForm />
       {now && <p>This week's average is <b>{now.avg.toFixed(1)} kg</b>{move == null ? "." : Math.abs(move) < 0.05 ? ", the same as last week." : ", " + (move < 0 ? "down " : "up ") + Math.abs(move).toFixed(1) + " on last week."}</p>}
       {phase && <p className="dim">{phase.aim}.</p>}
     </section>
@@ -191,7 +175,7 @@ function CheckIn({ plan, today }: { plan: Plan; today: string }) {
           <div className="listrow" key={item}>
             <span><b>{item}</b>{done && <span className="dim">{resultText(done)}, {relativeDate(done.date, today)}{pressureNote(done)}</span>}</span>
             {isCheckKind(kind) ? <button className="btn small" aria-label={"Fill in " + CHECKS[kind].name.toLowerCase()} data-testid={"fill-" + kind} onClick={() => setFill(kind)}>{done ? "Add another" : "Fill in"}</button>
-              : kind === "lifts" ? <a className="btn small" href="#/progress">Best lifts</a> : <span />}
+              : kind === "lifts" ? <a className="btn small" href="#/progress">Best lifts</a> : kind === "photos" ? <a className="btn small" href="#/photos">Photos</a> : <span />}
           </div>
         );
       })}</div>

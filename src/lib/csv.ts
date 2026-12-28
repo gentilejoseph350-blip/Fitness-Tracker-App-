@@ -22,10 +22,10 @@ export function cellNumber(x: string | undefined): number | null {
   const t = (x || "").replace(/,(?=\d{3}\b)/g, "").replace(",", ".").replace(/[^\d.-]/g, "");
   return t && isFinite(Number(t)) ? Number(t) : null;
 }
-/** Dates as 2027-01-31 whatever they came as. With 03/04/2027 the day comes first, unless a
-    date in the same column shows it can't. null = not a date. */
+/** Dates as 2027-01-31 whatever they came as (20270131093012 too). With 03/04/2027 the day comes
+    first, unless a date in the same column shows it can't. null = not a date. */
 export function readDates(cells: string[]): (string | null)[] {
-  const parts = cells.map((c) => /^(\d{1,4})[-/.](\d{1,2})[-/.](\d{1,4})/.exec(c.trim()));
+  const parts = cells.map((c) => /^(\d{4})(\d{2})(\d{2})(?:\d{4}|\d{6})?$/.exec(c.trim()) || /^(\d{1,4})[-/.] ?(\d{1,2})[-/.] ?(\d{1,4})/.exec(c.trim()));
   const monthFirst = parts.some((p) => p && p[1].length < 3 && Number(p[2]) > 12) && !parts.some((p) => p && p[1].length < 3 && Number(p[1]) > 12);
   return parts.map((p) => {
     if (!p) return null;

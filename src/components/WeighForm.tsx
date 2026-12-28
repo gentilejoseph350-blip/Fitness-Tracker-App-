@@ -1,0 +1,21 @@
+/* Log your weight. The box keeps your number until the database confirms it (or it's held for
+   sending when there's signal). */
+import { useEffect, useState } from "react";
+import * as Store from "../data/store";
+import { NumInput, useStore } from "./common";
+import { todayDate } from "../lib/dates";
+
+export function WeighForm() {
+  useStore();
+  const today = todayDate(), [date, setDate] = useState(today), [text, setText] = useState(""), [submitted, setSubmitted] = useState<string | null>(null);
+  const key = Store.bodyweightSaveKey(date), state = Store.queue.keyState(key)?.state;
+  useEffect(() => { if (submitted === key && (state === "saved" || state === "waiting")) { setText(""); setSubmitted(null); } }, [submitted, key, state]);
+  const busy = submitted === key && (state === "saving" || state === "pending");
+  return (
+    <form className="weigh" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { Store.logBodyweight(date, text); setSubmitted(key); } }}>
+      <input className="field" type="date" value={date} max={today} aria-label="Date" onChange={(e) => setDate(e.target.value || today)} />
+      <NumInput className="field num" value={text} onChange={setText} placeholder="kg" ariaLabel="Weight in kg" testId="bodyweight-input" saveKeys={submitted ? [submitted] : []} />
+      <button className="btn primary" data-testid="bodyweight-log" disabled={busy}>{busy ? "Saving…" : "Log"}</button>
+    </form>
+  );
+}

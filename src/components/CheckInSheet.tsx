@@ -1,10 +1,14 @@
-/* Fill in a check-in result: body scan, row, swim test or blood pressure. */
-import { useState } from "react";
+/* Fill in a check-in result: body scan, row, swim test, blood pressure or sleep. A body scan
+   can be filled in from a photo, a PDF or an InBody file, and you check it before it saves. */
+import { useRef, useState } from "react";
 import * as Store from "../data/store";
-import { Choice, Sheet } from "./common";
+import { read } from "../data/coachApi";
+import { Choice, ICONS, Sheet } from "./common";
 import { UpdateNeeded } from "./UpdateNeeded";
+import { readScanCsv, scanDoubt, typedFrom, type ScanRow } from "../lib/bodyscan";
 import { CHECKS, KINDS, PRESSURE_ADVICE, pressureLevel, readResult, resultText, type CheckKind } from "../lib/checkins";
-import { todayDate } from "../lib/dates";
+import { dayDate, isDate, todayDate } from "../lib/dates";
+import { shrink } from "../lib/image";
 
 export function PressureAdvice({ systolic, diastolic }: { systolic: number; diastolic: number }) {
   const level = pressureLevel(systolic, diastolic), lines = PRESSURE_ADVICE[level];
@@ -12,46 +16,98 @@ export function PressureAdvice({ systolic, diastolic }: { systolic: number; dias
   return <div className={"outcome" + (level === "low" ? "" : " bad")} role="alert" data-testid="bp-advice">{lines.map((l) => <p key={l}>{l}</p>)}</div>;
 }
 
+const blank = (k: CheckKind): Record<string, string> => (k === "row" ? { metres: "2000" } : {});
+const PDF_LIMIT = 3.1e6;
+
 export function CheckInSheet({ kind: start, onClose }: { kind?: CheckKind; onClose: () => void }) {
   const today = todayDate();
-  const [kind, setKind] = useState<CheckKind>(start || "body_scan");
-  const [date, setDate] = useState(today);
-  const [typed, setTyped] = useState<Record<string, string>>(kind === "row" ? { metres: "2000" } : {});
-  const [note, setNote] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
-  const [saved, setSaved] = useState<Record<string, number> | null>(null);
-  const c = CHECKS[kind];
-  const choose = (k: CheckKind) => { setKind(k); setTyped(k === "row" ? { metres: "2000" } : {}); setProblem(null); };
+  const [kind, setKind] = useState<CheckKind>(start || "body_scan"), [date, setDate] = useState(today), [typed, setTyped] = useState(blank(kind)), [note, setNote] = useState("");
+  const [problem, setProblem] = useState<string | null>(null), [saved, setSaved] = useState<Record<string, number> | null>(null);
+  const [busy, setBusy] = useState(false), [from, setFrom] = useState(""), [many, setMany] = useState<ScanRow[] | null>(null), [weigh, setWeigh] = useState(true);
+  const file = useRef<HTMLInputElement>(null);
+  const c = CHECKS[kind], scan = kind === "body_scan";
+  const choose = (k: CheckKind) => { setKind(k); setTyped(blank(k)); setProblem(null); setFrom(""); };
+  const now = readResult(kind, typed), doubt = scan && "result" in now ? scanDoubt(now.result) : null;
+  const already = scan && Store.checkResults(kind).some((x) => x.date === date);
+  const canWeigh = scan && !!typed.weight_kg?.trim() && !Store.weighIns().some((w) => w.date === date);
   const save = () => {
-    const r = readResult(kind, typed);
-    if ("problem" in r) { setProblem(r.problem); return; }
-    Store.addCheckResult(kind, date, r.result, note);
-    setSaved(r.result);
+    if ("problem" in now) { setProblem(now.problem); return; }
+    Store.addCheckResult(kind, date, now.result, note);
+    if (canWeigh && weigh && now.result.weight_kg) Store.logBodyweight(date, String(now.result.weight_kg));
+    setSaved(now.result);
+  };
+  const fill = (s: ScanRow, words: string) => { setTyped(typedFrom(s.result)); setDate(s.date); setFrom(words); setMany(null); };
+  const open = async (f: File | undefined) => {
+    if (!f) return;
+    setProblem(null); setBusy(true);
+    try {
+      const pdf = /pdf/i.test(f.type) || /\.pdf$/i.test(f.name);
+      if (!pdf && (/csv|comma|excel|text\/plain/i.test(f.type) || /\.(csv|txt)$/i.test(f.name))) {
+        const { scans, skipped, converted } = readScanCsv(await f.text()), words = (converted ? "The weights were in pounds, so they've been converted. " : "") + (skipped ? skipped + (skipped === 1 ? " row" : " rows") + " couldn't be read. " : "");
+        if (scans.length === 1) fill(scans[0], "Read from the file. " + words + "Check it, then save."); else { setMany(scans); setFrom(words); }
+        return;
+      }
+      if (pdf && f.size > PDF_LIMIT) throw new Error("That PDF is over 3 MB, which is too big to send. Take a photo of the sheet instead.");
+      const r = await read("scan", [pdf ? f.slice(0, f.size, "application/pdf") : (await shrink(f, 1600, 0.85)).blob]), got = typedFrom(r);
+      if (!r.found || !Object.keys(got).length) throw new Error("No body scan figures could be read from that. Try a sharper photo with the whole sheet in it, or type them in.");
+      setTyped(got);
+      const day = isDate(r.date) && r.date <= today ? r.date : null;
+      if (day) setDate(day);
+      setFrom("Read from your " + (pdf ? "PDF" : "photo") + ". Check every number against the sheet before you save." + (r.converted ? " It was in pounds, so the weights have been converted." : "") + (day ? "" : " The date couldn't be read, so check that too."));
+    } catch (e) { setProblem((e as Error).message); } finally { setBusy(false); }
   };
 
   if (Store.needsStage1()) return <Sheet title="Check-in result" onClose={onClose}><UpdateNeeded /></Sheet>;
+  if (many) return <ManyScans scans={many} words={from} onClose={onClose} />;
   if (saved) return (
     <Sheet title={c.name} onClose={onClose}>
-      <p className="bignum">{resultText({ kind, result: saved })}</p>
+      <p className={scan ? "" : "bignum"}>{resultText({ kind, result: saved })}</p>
       {kind === "blood_pressure" && <PressureAdvice systolic={saved.systolic} diastolic={saved.diastolic} />}
       <button className="btn primary wide" data-testid="check-close" onClick={onClose}>Done</button>
-      <button className="btn quiet wide" onClick={() => { setSaved(null); setTyped(kind === "row" ? { metres: "2000" } : {}); setNote(""); }}>Add another</button>
+      <button className="btn quiet wide" onClick={() => { setSaved(null); setTyped(blank(kind)); setNote(""); setFrom(""); }}>Add another</button>
     </Sheet>
   );
+  const field = (f: (typeof c.fields)[number]) => (
+    <label className="inline" key={kind + f.key}><span>{f.label}<span className="dim">{[f.unit, f.optional && !scan && "optional"].filter(Boolean).join(", ")}</span></span>
+      <input className="field num" inputMode={f.time ? "text" : f.whole ? "numeric" : "decimal"} autoComplete="off" placeholder={f.time ? "7:42" : ""} value={typed[f.key] || ""} data-testid={"check-" + f.key} onChange={(e) => { setTyped({ ...typed, [f.key]: e.target.value }); setProblem(null); }} /></label>
+  );
+  const more = c.fields.filter((f) => f.more), filled = more.filter((f) => typed[f.key]?.trim()).length;
   return (
     <Sheet title={start ? c.name : "Check-in result"} onClose={onClose}>
       {!start && <div className="two-by-two"><Choice label="What did you measure?" value={kind} options={KINDS.map((k) => ({ v: k, text: CHECKS[k].name }))} onChange={choose} /></div>}
-      <p className="dim">{c.hint}</p>
-      {c.fields.map((f) => (
-        <label className="inline" key={kind + f.key}><span>{f.label}<span className="dim">{f.unit}{f.optional && ", optional"}</span></span>
-          <input className="field num" inputMode={f.time ? "text" : f.whole ? "numeric" : "decimal"} autoComplete="off" placeholder={f.time ? "7:42" : ""} value={typed[f.key] || ""} data-testid={"check-" + f.key} onChange={(e) => { setTyped({ ...typed, [f.key]: e.target.value }); setProblem(null); }} /></label>
-      ))}
+      {scan && <>
+        <input ref={file} type="file" accept="image/*,application/pdf,.pdf,.csv,text/csv" hidden data-testid="scan-file" onChange={(e) => { void open(e.target.files?.[0]); e.target.value = ""; }} />
+        <button className={"btn wide withicon center" + (from ? "" : " primary")} disabled={busy} data-testid="scan-read" onClick={() => file.current?.click()}>{ICONS.camera()}{busy ? "Reading…" : from ? "Read a different one" : "Read it from a photo, PDF or CSV"}</button>
+      </>}
+      {from ? <p className="outcome" role="status" data-testid="scan-from">{from}</p> : <p className="dim">{scan ? "Or type the figures in. Leave out any the sheet doesn't show. A photo or PDF goes to Claude to be read and isn't kept." : c.hint}</p>}
+      {c.fields.filter((f) => !f.more).map(field)}
+      {more.length > 0 && <details className="old"><summary>More from the sheet{filled > 0 && " (" + filled + ")"}</summary>{more.map(field)}</details>}
+      {doubt && <p className="outcome" role="status" data-testid="scan-doubt">{doubt}</p>}
       <label className="label" htmlFor="check-date">Date</label>
       <input id="check-date" type="date" className="field" value={date} max={today} onChange={(e) => setDate(e.target.value || today)} />
+      {already && <p className="dim">You already have a scan for that day. Saving adds a second one.</p>}
+      {canWeigh && <label className="inline"><span>Log {typed.weight_kg} kg as your weight that day too</span><input type="checkbox" className="tickbox" checked={weigh} onChange={() => setWeigh(!weigh)} /></label>}
       <label className="label" htmlFor="check-note">Note</label>
       <input id="check-note" className="field" maxLength={300} autoComplete="off" value={note} placeholder={kind === "blood_pressure" ? "Morning or evening, seated" : "Optional"} onChange={(e) => setNote(e.target.value)} />
       {problem && <p className="outcome bad" role="alert">{problem}</p>}
-      <button className="btn primary wide" data-testid="check-save" onClick={save}>Save</button>
+      <button className="btn primary wide" data-testid="check-save" disabled={busy} onClick={save}>Save</button>
+    </Sheet>
+  );
+}
+
+/** A file with several scans in it: tick the ones to keep. */
+function ManyScans({ scans, words, onClose }: { scans: ScanRow[]; words: string; onClose: () => void }) {
+  const have = new Set(Store.checkResults("body_scan").map((c) => c.date)), [off, setOff] = useState<Set<string>>(() => new Set(have));
+  const keep = scans.filter((s) => !off.has(s.date)), toggle = (d: string) => { const n = new Set(off); if (!n.delete(d)) n.add(d); setOff(n); };
+  return (
+    <Sheet title={scans.length + " scans in that file"} onClose={onClose}>
+      <p>{words}Untick any you don't want. {scans.some((s) => have.has(s.date)) && "Days you've already got start unticked."}</p>
+      <div className="list tight">{scans.map((s) => {
+        const doubt = scanDoubt(s.result);
+        return <label className="listrow" key={s.date}><span><b>{dayDate(s.date)} {s.date.slice(0, 4)}</b><span className="dim">{resultText({ kind: "body_scan", result: s.result })}{doubt && ". " + doubt}</span></span>
+          <input type="checkbox" className="tickbox" checked={!off.has(s.date)} onChange={() => toggle(s.date)} /></label>;
+      })}</div>
+      <button className="btn primary wide" data-testid="scans-save" disabled={!keep.length} onClick={() => { for (const s of keep) Store.addCheckResult("body_scan", s.date, s.result, ""); onClose(); }}>{keep.length ? "Save " + keep.length + (keep.length === 1 ? " scan" : " scans") : "Nothing ticked"}</button>
     </Sheet>
   );
 }

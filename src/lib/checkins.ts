@@ -5,13 +5,22 @@ import { addDays } from "./dates";
 export type CheckKind = "body_scan" | "row" | "swim_test" | "blood_pressure" | "sleep";
 export interface CheckResult { id: string; kind: CheckKind; date: string; result: Record<string, number>; note: string; createdAt: string }
 
-interface Field { key: string; label: string; unit: string; min: number; max: number; whole?: boolean; time?: boolean; optional?: boolean }
+/** `more` = on the full scan sheet, but not one of the figures to watch. */
+interface Field { key: string; label: string; unit: string; min: number; max: number; whole?: boolean; time?: boolean; optional?: boolean; more?: boolean }
 export const CHECKS: Record<CheckKind, { name: string; hint: string; fields: Field[] }> = {
   body_scan: { name: "Body scan", hint: "Copy the figures from the scan sheet. Leave out any it doesn't show.", fields: [
     { key: "weight_kg", label: "Weight", unit: "kg", min: 30, max: 300, optional: true },
     { key: "body_fat_pct", label: "Body fat", unit: "%", min: 2, max: 70, optional: true },
     { key: "muscle_kg", label: "Skeletal muscle", unit: "kg", min: 10, max: 100, optional: true },
     { key: "fat_kg", label: "Body fat mass", unit: "kg", min: 1, max: 200, optional: true },
+    { key: "score", label: "InBody score", unit: "points", min: 1, max: 130, optional: true, more: true },
+    { key: "visceral_level", label: "Visceral fat level", unit: "level", min: 1, max: 40, optional: true, more: true },
+    { key: "bmr_kcal", label: "Calories burned at rest", unit: "kcal", min: 500, max: 5000, optional: true, more: true },
+    { key: "bmi", label: "BMI", unit: "kg/m²", min: 8, max: 90, optional: true, more: true },
+    { key: "waist_hip", label: "Waist to hip ratio", unit: "", min: 0.4, max: 2, optional: true, more: true },
+    { key: "water_l", label: "Body water", unit: "litres", min: 10, max: 120, optional: true, more: true },
+    { key: "protein_kg", label: "Protein", unit: "kg", min: 2, max: 50, optional: true, more: true },
+    { key: "mineral_kg", label: "Minerals", unit: "kg", min: 0.5, max: 15, optional: true, more: true },
   ] },
   row: { name: "Row", hint: "Time as minutes and seconds, like 7:42.", fields: [
     { key: "metres", label: "Distance", unit: "m", min: 100, max: 50000, whole: true },
@@ -71,7 +80,10 @@ export function resultProblem(kind: CheckKind, r: Record<string, number>): strin
 /** 7.5 → "7 h 30 min" */
 export function hoursText(h: number): string { const m = Math.round(h * 60); return (m >= 60 ? Math.floor(m / 60) + " h" + (m % 60 ? " " : "") : "") + (m % 60 || m < 60 ? (m % 60) + " min" : ""); }
 
-export function resultText(c: Pick<CheckResult, "kind" | "result">): string {
+/** One figure with its unit: "33.4 kg", "18%". */
+export function figureText(key: string, v: number): string { const u = CHECKS.body_scan.fields.find((f) => f.key === key)?.unit || ""; return v.toLocaleString("en-GB") + (u === "%" ? "%" : ["", "level", "points", "kg/m²"].includes(u) ? "" : " " + u); }
+/** `all` also gives a scan's smaller figures. */
+export function resultText(c: Pick<CheckResult, "kind" | "result">, all = false): string {
   const r = c.result;
   if (c.kind === "blood_pressure") return r.systolic + "/" + r.diastolic + (r.pulse ? ", pulse " + r.pulse : "");
   if (c.kind === "sleep") return hoursText(r.hours);
@@ -79,7 +91,8 @@ export function resultText(c: Pick<CheckResult, "kind" | "result">): string {
     const pace = c.kind === "row" && r.seconds ? ", " + timeText(r.seconds / r.metres * 500) + " per 500 m" : "";
     return r.metres.toLocaleString("en-GB") + " m" + (r.seconds ? " in " + timeText(r.seconds) : "") + pace;
   }
-  return CHECKS.body_scan.fields.filter((f) => r[f.key] != null).map((f) => f.label.toLowerCase() + " " + r[f.key] + (f.unit === "%" ? "%" : " " + f.unit)).join(", ").replace(/^./, (x) => x.toUpperCase());
+  const has = CHECKS.body_scan.fields.filter((f) => r[f.key] != null), main = has.filter((f) => !f.more);
+  return (all || !main.length ? has : main).map((f) => (/^(BMI|InBody)/.test(f.label) ? f.label : f.label.toLowerCase()) + " " + figureText(f.key, r[f.key])).join(", ").replace(/^./, (x) => x.toUpperCase());
 }
 
 // ---------------- blood pressure ----------------
@@ -114,7 +127,8 @@ export function pressureAverage(all: CheckResult[], today: string): { systolic: 
 
 // ---------------- the plan's check-in list ----------------
 /** What a line like "InBody at the gym" or "2 km row" is asking for. */
-export function whatFor(item: string): CheckKind | "weigh_in" | "lifts" | null {
+export function whatFor(item: string): CheckKind | "weigh_in" | "lifts" | "photos" | null {
+  if (/photo|picture/i.test(item)) return "photos";
   if (/in-?body|body (scan|comp)|dexa/i.test(item)) return "body_scan";
   if (/blood pressure|\bbp\b/i.test(item)) return "blood_pressure";
   if (/\b(row|rowing|erg)\b/i.test(item)) return "row";

@@ -5,7 +5,7 @@ import http from "node:http";
 import { randomUUID } from "node:crypto";
 
 export function startFakeCoach(port, user) {
-  const state = { spent: 0, holds: new Map(), requests: [], reply: null, httpError: null, reads: [], readReply: null };
+  const state = { spent: 0, holds: new Map(), requests: [], reply: null, httpError: null, reads: [], readReply: null, scans: [], scanReply: null, looks: [], photosReply: "" };
   const server = http.createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
@@ -23,10 +23,11 @@ export function startFakeCoach(port, user) {
       const id = randomUUID(); state.holds.set(id, body.p_micros); return send(200, id);
     }
     if (path === "/rest/v1/rpc/chat_settle") { state.holds.delete(body.p_id); state.spent += body.p_micros; return send(200, null); }
-    // A picture to read, rather than a chat. Kept apart, so both can be tested at once.
+    // A picture to read, rather than a chat. Each kind is kept apart, so all can be tested at once.
     if (path === "/v1/messages" && JSON.stringify(body.messages).includes('"base64"')) {
-      state.reads.push(body);
-      const text = typeof state.readReply === "string" ? state.readReply : JSON.stringify(state.readReply);
+      const scan = /body composition/.test(body.system), photos = /progress photos/.test(body.system);
+      (scan ? state.scans : photos ? state.looks : state.reads).push(body);
+      const answer = scan ? state.scanReply : photos ? state.photosReply : state.readReply, text = typeof answer === "string" ? answer : JSON.stringify(answer);
       return send(200, { id: "msg_2", type: "message", role: "assistant", model: body.model, content: [{ type: "text", text }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 2000, output_tokens: 300 } });
     }
     if (path === "/v1/messages") {

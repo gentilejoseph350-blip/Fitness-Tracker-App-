@@ -17,7 +17,7 @@ app, which keeps it in your own database.
 | **Supabase** (free tier) | Postgres database + login. The home of all your data. |
 | **Vercel** (free Hobby tier) | Builds and hosts the app at a fixed `https://….vercel.app` address. |
 | **App** | Vite + React + TypeScript. |
-| **Coach** (optional, **costs money**) | `api/chat.js`, a small server function on Vercel that talks to the Claude API. Off until you add a key. `api/read.js` reads photos of food the same way. |
+| **Coach** (optional, **costs money**) | `api/chat.js`, a small server function on Vercel that talks to the Claude API. Off until you add a key. `api/read.js` reads photos of food, labels and body scans the same way. |
 | **Food search** (free) | A UK food list built into the app, then [Open Food Facts](https://world.openfoodfacts.org) for shop-bought food, only when you ask it to. |
 
 - **The plan** is one document plus a list of dated changes. A swap "from Monday on" adds a
@@ -51,9 +51,13 @@ app, which keeps it in your own database.
   next time it opens or comes back to the screen. It waits while a save is on its way, a form
   is open or the rest timer is running. **Settings → This app** shows the version (the commit id). Compare it
   with the newest deployment in Vercel.
+- **Progress photos** are files in a private Supabase Storage folder, plus a row each in
+  `progress_photos`. Only the owner's login can open them, there are no public links, and they
+  are never kept on the phone. Deleting removes the file first, then the row.
 - **Export / Import:** Settings → *Export my data* reads every table from the database
-  and saves one JSON file. *Import a file* restores such a file (adds or overwrites rows,
-  never deletes). Backups from the old pre-database app are refused with a message.
+  and saves one JSON file, or a .zip with the photos beside it if there are any. *Import a
+  file* restores either (adds or overwrites rows, never deletes). Backups from the old
+  pre-database app are refused with a message.
 - **Free-tier notes:** Supabase pauses a free project after ~7 days with no use. Data is
   kept, and you click "Restore" in the dashboard. The free plan has no restorable backups, so
   export now and then.
@@ -120,8 +124,9 @@ In Vercel → Settings → Environment Variables, then redeploy:
   would go over the day's limit, Claude isn't called.
 - The coach can only *propose*. It shows a card, and nothing is saved until you confirm it.
 - Your message, plan, recent sessions, food, weigh-ins, check-in results and "About you" notes
-  go to Anthropic with each message. A photo of food goes only when you take one, and isn't
-  kept. Your email doesn't go.
+  go to Anthropic with each message. A photo of food or a body scan goes only when you take
+  one, and isn't kept. Progress photos go only when you ask for a comment on two of them. Your
+  email doesn't go.
 
 ## Developing
 
@@ -149,13 +154,15 @@ psql -d <scratch-db> -f supabase/tests/local_auth_stub.sql \
 ```
 index.html                 app shell (Vite entry)
 src/main.tsx, App.tsx      start-up, login gate, screens + tab bar
-src/views/                 Today, Session, Food, Coach, Plan, Progress, History, Settings, Fresh (start again), Login
-src/components/            shared pieces: swap, set, food, check-in and plan forms, scanner, rest timer, save status
+src/views/                 Today, Session, Food, Coach, Plan, Progress, Body, Photos, History, Settings, Fresh (start again), Login
+src/components/            shared pieces: chart, swap, set, food, check-in and plan forms, scanner, rest timer, save status
 src/data/store.ts          the app's data while it's open, and what each change does
 src/data/tables.ts         what each food, photo and Garmin row looks like, both ways
 src/data/db.ts             the few database calls it uses
 src/data/phone.ts          what's kept on the phone: unsent entries + a copy for no signal
 src/data/saveQueue.ts      saving / waiting / saved / failed + retry
+src/data/files.ts          the private photo folder: send, fetch, list, delete
+src/data/photos.ts         progress photos: the file and its row kept in step
 src/data/exportImport.ts   export all data / import an export
 src/data/home.ts           the parts of the Today screen, their order and which are shown
 src/data/coachApi.ts       talks to /api/chat
@@ -167,6 +174,8 @@ src/lib/plan.ts            the plan as data: dated changes, undo, two-week block
 src/lib/planBuild.ts       turns "4 weeks, 3 sessions" into a full plan with dates
 src/lib/training.ts        today's suggestion, next weights, shorter sessions, weekly average
 src/lib/checkins.ts        check-in results, and what a blood pressure reading means
+src/lib/bodyscan.ts        reads InBody files, and spots figures that don't agree
+src/lib/charts.ts          the sums behind the charts: round numbers, dates, nearest day
 src/lib/food.ts            amounts, units and totals
 src/lib/rest.ts            the rest timer
 src/lib/supabase.ts        the database connection (env vars, 15 s timeout)
@@ -184,5 +193,5 @@ data/, js/programme.js, scripts/   OLD 40-week plan + its generator (left untouc
 
 ## Never commit
 
-`.env*` files (except `.env.example`), plan files, export/backup JSON files, the Claude API key, or any Supabase secret key.
+`.env*` files (except `.env.example`), plan files, export/backup files (.json or .zip), photos, the Claude API key, or any Supabase secret key.
 `.gitignore` blocks the common names. The repo is public.

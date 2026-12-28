@@ -89,6 +89,13 @@ export function readAnswer(msg) {
   try { return JSON.parse(said.slice(said.indexOf("{"), said.lastIndexOf("}") + 1)); } catch { return null; }
 }
 
+/** A last check on what's said about your photos: any sentence with a percentage, a weight, a
+    score or a word about body fat is taken out, whatever Claude was told. */
+export function kindWords(said) {
+  const no = [/\d\s*(%|per ?cent)/i, /body[- ]?fat|\bbf\b/i, /\d\s*(kgs?|kilos?|lbs?|pounds?|stones?|st)\b/i, /\d\s*(\/|out of)\s*(5|10|100)\b/i];
+  return said.split(/\n+/).map((p) => p.split(/(?<=[.!?])\s+/).filter((x) => !no.some((re) => re.test(x))).join(" ").trim()).filter(Boolean).join("\n\n");
+}
+
 export async function handle(request, env) {
   const req = readRequest(await request.json().catch(() => null));
   if (!req) return fail(400, "bad_request", "That file couldn't be read. Try a clearer photo, or a smaller file.");
@@ -103,7 +110,7 @@ export async function handle(request, env) {
     }, { mediaTokens: files.reduce((n, f) => n + (f.type === "document" ? MOST_TOKENS.pdf : MOST_TOKENS.image), 0), timeout: 90000 });
     if (got.no) return got.no;
     if (got.msg.stop_reason === "refusal") return fail(502, "refused", "Claude couldn't help with that photo. Try a different one, or type it in.");
-    const result = job.shape ? readAnswer(got.msg) : { text: got.msg.content.filter((b) => b.type === "text").map((b) => b.text).join("\n\n").trim() };
+    const result = job.shape ? readAnswer(got.msg) : { text: kindWords(got.msg.content.filter((b) => b.type === "text").map((b) => b.text).join("\n\n")) };
     if (got.msg.stop_reason !== "end_turn" || !result || result.text === "") return fail(502, "empty", "The answer didn't come through properly. Try again.");
     return json(200, { result, ...who.money(got.spent) });
   });
