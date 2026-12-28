@@ -49,12 +49,12 @@ export function MoveSheet({ session, onClose }: { session: PlanSession; onClose:
 const SHORT = [20, 30, 45, 60];
 /** Less time, or not up to much: what to keep and how heavy, for one session on one day. */
 export function ShortSheet({ session, date, onClose }: { session: string; date: string; onClose: () => void }) {
-  const was = Store.adjusted(session, date), before = was?.kind === "adjust_session" ? was.payload : null;
+  const was = Store.adjusted(session, date), before = was?.kind === "adjust_session" ? was.payload : null, wholeWeek = !!was && was.from !== was.to;   // from a lighter week
   const plan = Store.uncut(date)!, full = plan.sessions.find((x) => x.key === session)!, usual = full.minutes;
   const [mins, setMins] = useState(before && before.minutes < usual ? before.minutes : SHORT.filter((n) => n < usual)[1] || 0), [light, setLight] = useState(!!before && before.ease < 1);
   const { error, act } = useChange(onClose);
   const body = Store.adjustment(session, date, mins, light), keep = body?.kind === "adjust_session" ? new Map(body.payload.keep.map((k) => [k.item, k.sets])) : new Map<string, number>();
-  const all = snapshotOf(plan, session, date)?.items || [], out = all.filter((i) => !keep.has(i.id)), same = !light && (!mins || mins >= usual);
+  const all = snapshotOf(plan, session, date)?.items || [], out = all.filter((i) => !keep.has(i.id)), same = !light && (!mins || mins >= usual) && !wholeWeek;
   return (
     <PlanSheet title={"Change " + full.name + " " + (date === todayDate() ? "for today" : "on " + dayDate(date))} onClose={onClose}>
       <p className="label">How long have you got?</p>
@@ -65,7 +65,7 @@ export function ShortSheet({ session, date, onClose }: { session: string; date: 
       {all.length > 0 && !same && <div className="outcome" data-testid="short-preview"><p>{all.filter((i) => keep.has(i.id)).map((i) => i.name + ", " + schemeText({ ...i, sets: keep.get(i.id)! })).join("; ")}.</p>{out.length > 0 && <p className="dim">Leaves out {out.map((i) => i.name).join(", ")}.</p>}</div>}
       {error}
       <button className="btn primary wide" disabled={same} data-testid="short-confirm" onClick={() => act(() => Store.adjustSession(session, date, mins, light), "Changed for that day only")}>Use this version</button>
-      {was && <button className="btn quiet wide" onClick={() => act(() => Store.undoChange(was.id), "Back to the full session")}>Put it back to normal</button>}
+      {was && <button className="btn quiet wide" onClick={() => act(() => Store.undoChange(was.id), "Back to the full session")}>{wholeWeek ? "End the lighter week for this session" : "Put it back to normal"}</button>}
     </PlanSheet>
   );
 }

@@ -2,8 +2,9 @@
    include proposals, see tools.js) and hands it back. Logins, the daily limit and costs are
    looked after in claude.js. It never changes your data. The app does that, after you confirm. */
 import { randomUUID } from "node:crypto";
-import { askClaude, begin, fail, json, keepAlive } from "./claude.js";
+import { askClaude, begin, keepAlive } from "./claude.js";
 import { MAX_CONTEXT_CHARS } from "./config.js";
+import { fail, json } from "./login.js";
 import { SYSTEM, buildTools, tidy } from "./tools.js";
 
 const ids = (v, re) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && re.test(x)).slice(0, 200) : []);

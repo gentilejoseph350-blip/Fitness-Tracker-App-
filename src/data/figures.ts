@@ -1,0 +1,169 @@
+/* figures.ts — what a week, a month or the whole plan adds up to: sessions, lifts, weight, food,
+   sleep. The dashboard, the weekly check-in, the coach and the pictures you share all use these,
+   so they always agree. Averages only ever use days there are figures for, and say how many. */
+import * as Garmin from "./garmin";
+import * as Store from "./store";
+import { addDays, dayDate, daysBetween, mondayOf, shortDate, todayDate } from "../lib/dates";
+import { hoursText } from "../lib/checkins";
+import { totals, type Totals } from "../lib/food";
+import { phaseOn, type Load, type Phase, type PlanItem } from "../lib/plan";
+import { bestBy, isMainLift, stalledSince, weekAverage, type LoggedSet } from "../lib/training";
+import { WHOLE_DAY } from "../lib/watch";
+
+// ---------------- a week, a month, the plan ----------------
+export type SpanKind = "week" | "month" | "plan";
+/** `to` can be in the future, and `upTo` never is. */
+export interface Period { kind: SpanKind; from: string; to: string; upTo: string; name: string; now: boolean }
+const monthName = (d: string) => new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(d + "T00:00:00Z"));
+const nextMonth = (first: string) => addDays(first, 32).slice(0, 8) + "01";
+/** The first day there's anything at all for, the old 40-week programme left out. */
+export function firstDay(): string | null {
+  return [...Store.workoutsNewestFirst().filter((w) => !w.legacy).map((w) => w.date), ...Store.weighIns().map((w) => w.date), ...Store.rows("food").map((e) => e.date), ...Store.rows("days").map((d) => d.date), ...Store.checkResults().map((c) => c.date)].reduce<string | null>((m, d) => (!m || d < m ? d : m), null);
+}
+export function periodOf(kind: SpanKind, day: string): Period {
+  const today = todayDate(), made = (from: string, to: string, name: string): Period => ({ kind, from, to, upTo: to < today ? to : today, name, now: from <= today && today <= to });
+  if (kind === "week") { const from = mondayOf(day), ago = daysBetween(from, mondayOf(today)) / 7; return made(from, addDays(from, 6), ago === 0 ? "This week" : ago === 1 ? "Last week" : shortDate(from) + " to " + shortDate(addDays(from, 6))); }
+  if (kind === "month") { const from = day.slice(0, 8) + "01"; return made(from, addDays(nextMonth(from), -1), monthName(from)); }
+  const plan = Store.planOn(today) || Store.basePlan();
+  if (plan && plan.startsOn <= today) return made(plan.startsOn, plan.endsOn, plan.name);
+  const first = firstDay();
+  return made(first && first < today ? first : addDays(today, -6), today, plan ? "Before your plan" : "Everything so far");
+}
+/** The one before (-1) or after (1). The whole plan has neither. */
+export function stepped(p: Period, by: 1 | -1): Period { return p.kind === "plan" ? p : periodOf(p.kind, by > 0 ? addDays(p.to, 1) : addDays(p.from, -1)); }
+export const daysIn = (from: string, to: string) => Array.from({ length: Math.max(0, daysBetween(from, to) + 1) }, (_, i) => addDays(from, i));
+
+const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+const known = <T>(xs: (T | null | undefined)[]) => xs.filter((x): x is T => x != null);
+
+// ---------------- sessions ----------------
+/** Finished sessions, oldest first. Ones that aren't in the plan count too; the old programme doesn't. */
+export function sessionsIn(from: string, to: string): Store.Workout[] { return Store.workoutsNewestFirst().filter((w) => w.completed && !w.legacy && w.date >= from && w.date <= to).reverse(); }
+export const minutesIn = (ws: Store.Workout[]) => ws.reduce((n, w) => n + (Garmin.minutesFor(w)?.n || 0), 0);
+const phaseFor = (d: string): Phase | null => { const p = Store.planOn(d); return p && phaseOn(p, d); };
+/** How many sessions the plan asks for between those days (or its minimum), a fourteenth of a
+    fortnight at a time. The plan is looked up week by week, as it was then. */
+export function aimIn(from: string, to: string, which: "target" | "floor" = "target"): number {
+  let n = 0;
+  for (let d = from; d <= to;) {
+    const end = addDays(mondayOf(d), 6) < to ? addDays(mondayOf(d), 6) : to, plan = Store.planOn(d) || Store.planOn(end);
+    if (plan) for (const x of daysIn(d, end)) n += (phaseOn(plan, x)?.[which] || 0) / 14;
+    d = addDays(end, 1);
+  }
+  return Math.round(n * 10) / 10;
+}
+export const hoursAndMinutes = (min: number) => (min < 60 ? min + " min" : hoursText(min / 60));
+
+// ---------------- lifts ----------------
+export interface LiftWas { name: string; load: Load; date: string; best: LoggedSet; max: number; before: number | null; record: boolean; main: boolean }
+/** The most you could lift once, going by each day's best set. Pull-ups and dips count your own weight. */
+function maxes(x: Store.Series) {
+  return x.days.flatMap((d) => {
+    const own = x.load === "added" ? Store.bodyweightOn(d.date) : 0;
+    const best = own == null ? null : bestBy("e1rm", x.load === "added" ? d.sets.map((s) => ({ ...s, weight: s.weight ?? 0 })) : d.sets, own);
+    return best ? [{ date: d.date, value: best.value + (own || 0), shown: best.value, set: best.set, easy: d.easy, old: d.old }] : [];
+  });
+}
+/** Every weighted lift you did between those days: your best set, how it compares with the time
+    before, and whether it beats everything you've ever logged. Main lifts in your plan first. */
+export function liftsIn(from: string, to: string): LiftWas[] {
+  const main = new Set(planLifts(to < todayDate() ? to : todayDate()).map((x) => x.item.name.toLowerCase()));
+  return Store.exerciseSeries().flatMap((x): LiftWas[] => {
+    if (x.unit !== "reps" || x.load === "none") return [];
+    const all = maxes(x), mine = all.filter((d) => d.date >= from && d.date <= to && !d.old), hard = mine.filter((d) => !d.easy), use = hard.length ? hard : mine;
+    if (!use.length) return [];
+    const best = use.reduce((a, b) => (b.value > a.value ? b : a)), earlier = all.filter((d) => d.date < from), last = earlier.filter((d) => !d.easy && !d.old).pop() || (use.length > 1 && use[0] !== best ? use[0] : undefined);
+    return [{ name: x.name, load: x.load, date: best.date, best: best.set, max: best.shown, before: last ? last.shown : null, record: !best.easy && earlier.length > 0 && earlier.every((d) => d.value < best.value * 0.999), main: main.has(x.name.toLowerCase()) }];
+  }).sort((a, b) => Number(b.main) - Number(a.main));
+}
+/** The main lifts in the plan, and which session each is in. */
+export function planLifts(date: string): { session: string; sessionName: string; item: PlanItem }[] {
+  return (Store.planOn(date)?.sessions || []).flatMap((s) => s.items.filter((i) => isMainLift(i)).map((item) => ({ session: s.key, sessionName: s.name, item })));
+}
+/** Main lifts that have stopped going up. */
+export function stuckLifts(today: string) {
+  const series = new Map(Store.exerciseSeries().map((x) => [x.name.toLowerCase(), x]));
+  return planLifts(today).flatMap((l) => {
+    const x = series.get(l.item.name.toLowerCase()), days = x ? maxes(x).filter((d) => !d.easy && !d.old && d.date <= today) : [], since = stalledSince(days, today);
+    // A lift you've since given a new rep range is already being dealt with.
+    const last = days[days.length - 1], then = last && Store.lastTime(l.item.name, null, last.date)?.planned;
+    if (!since || (then && (then.min !== l.item.min || then.max !== l.item.max))) return [];
+    const best = days.find((d) => d.date === since.since)!;
+    return [{ ...l, load: x!.load, best: best.set, since: since.since, sessions: since.sessions, weeks: Math.max(3, Math.round(daysBetween(since.since, today) / 7)) }];
+  });
+}
+
+// ---------------- weight ----------------
+/** The 7-day average at the end of those days, and how far it moved from the one before them. */
+export function weightIn(from: string, upTo: string): { kg: number; change: number | null } | null {
+  const w = Store.weighIns(), now = weekAverage(w, upTo);
+  if (!now) return null;
+  const first = [...w].reverse().find((x) => x.date >= from && x.date <= upTo), start = weekAverage(w, addDays(from, -1)) || (first && daysBetween(first.date, upTo) >= 7 ? weekAverage(w, addDays(first.date, 6)) : null);
+  return { kg: now.avg, change: start ? now.avg - start.avg : null };
+}
+
+// ---------------- food and calories burned ----------------
+let eaten: { tick: number; days: Map<string, Totals> } | null = null;
+function foodDays(): Map<string, Totals> {
+  if (eaten?.tick === Store.getTick()) return eaten.days;
+  const by = new Map<string, ReturnType<typeof Store.rows<"food">>>();
+  for (const e of Store.rows("food")) { const xs = by.get(e.date); if (xs) xs.push(e); else by.set(e.date, [e]); }
+  eaten = { tick: Store.getTick(), days: new Map(Array.from(by, ([d, xs]) => [d, totals(xs)])) };
+  return eaten.days;
+}
+/** Under this, a day was probably only half written down, so it's left out of averages. */
+export const FULL_DAY_KCAL = 1000;
+export const eatenOn = (d: string) => { const t = foodDays().get(d); return t && t.kcal > 0 ? t : null; };
+/** Calories burned that day, if the watch has the whole day. Today's are still going up. */
+export const burnedOn = (d: string) => { const g = d < todayDate() ? Garmin.dayOn(d) : undefined; return g?.kcal_total && (g.hours || 0) >= WHOLE_DAY ? g.kcal_total : null; };
+export interface FoodWas { days: number; kcal: number; protein: number; both: { days: number; eaten: number; burned: number } | null; burned: { days: number; kcal: number } | null; target: { kcal: number; protein: number } | null }
+/** Averages for those days, today left out because it isn't over. */
+export function foodIn(from: string, to: string): FoodWas | null {
+  const days = daysIn(from, to).filter((d) => d < todayDate()), full = days.flatMap((d) => { const t = eatenOn(d); return t && t.kcal >= FULL_DAY_KCAL ? [{ d, t }] : []; });
+  const burned = known(days.map(burnedOn)), both = full.filter((x) => burnedOn(x.d) != null), aims = known(days.map((d) => targetsFor(d)));
+  if (!full.length && !burned.length) return null;
+  return {
+    days: full.length, kcal: mean(full.map((x) => x.t.kcal)) || 0, protein: mean(full.map((x) => x.t.protein)) || 0,
+    both: both.length ? { days: both.length, eaten: mean(both.map((x) => x.t.kcal))!, burned: mean(both.map((x) => burnedOn(x.d)!))! } : null,
+    burned: burned.length ? { days: burned.length, kcal: mean(burned)! } : null,
+    target: aims.length ? { kcal: mean(aims.map((a) => a.kcal))!, protein: mean(aims.map((a) => a.protein))! } : null,
+  };
+}
+let aims: { tick: number; by: Map<string, Phase | null> } | null = null;
+/** The plan's targets that day, as the plan was then. */
+export function targetsFor(d: string): Phase | null {
+  if (aims?.tick !== Store.getTick()) aims = { tick: Store.getTick(), by: new Map() };
+  if (!aims.by.has(d)) aims.by.set(d, phaseFor(d));
+  return aims.by.get(d)!;
+}
+
+// ---------------- sleep and recovery ----------------
+export interface Metric { id: string; name: string; /** What it means, in plain words. */ about: string; on: (d: string) => number | null; text: (v: number) => string; axis?: (v: number) => string; least: number; good: 1 | -1 | 0; /** Today's isn't finished until midnight. */ soFar?: boolean }
+const watch = (get: (g: NonNullable<ReturnType<typeof Garmin.dayOn>>) => number | undefined) => (d: string) => { const g = Garmin.dayOn(d); return (g && get(g)) ?? null; };
+const whole = (v: number) => Math.round(v).toLocaleString("en-GB");
+/** Hours asleep the night before: from the watch, or typed in at a check-in. */
+export function sleepOn(d: string): number | null { const s = Garmin.dayOn(d)?.sleep_s; return s ? s / 3600 : Store.checkResults("sleep").find((c) => c.date === d)?.result.hours ?? null; }
+export const METRICS: Metric[] = [
+  { id: "sleep", name: "Sleep", about: "", on: sleepOn, text: hoursText, axis: (v) => Math.round(v * 10) / 10 + " h", least: 3, good: 1 },
+  { id: "hr", name: "Resting heart rate", about: "Lower than your usual is a good sign. Well above it can mean you're tired, stressed or getting ill.", on: watch((g) => g.hr_rest), text: (v) => whole(v) + " bpm", least: 10, good: -1 },
+  { id: "hrv", name: "HRV", about: "Heart rate variability: how much the gap between heartbeats changes while you sleep. Compare it with your own usual, not anyone else's. A drop can mean you haven't recovered.", on: watch((g) => g.hrv), text: (v) => whole(v) + " ms", least: 20, good: 1 },
+  { id: "steps", name: "Steps", about: "", on: watch((g) => g.steps), text: whole, axis: (v) => (v >= 1000 ? Math.round(v / 100) / 10 + "k" : String(v)), least: 2000, good: 1, soFar: true },
+  { id: "stress", name: "Stress", about: "Garmin's score out of 100, worked out from your heart rate. Up to 25 is resting, over 75 is high.", on: watch((g) => g.stress), text: whole, least: 20, good: -1, soFar: true },
+  { id: "battery", name: "Body Battery", about: "Garmin's estimate of your energy, out of 100. This is each day's highest.", on: watch((g) => g.battery_high), text: whole, least: 30, good: 1, soFar: true },
+];
+/** The average between those days, and how many days it's from. */
+export function averageOf(m: Metric, from: string, to: string): { value: number; n: number } | null {
+  const xs = known(daysIn(from, to).filter((d) => !m.soFar || d < todayDate()).map(m.on));
+  return xs.length ? { value: mean(xs)!, n: xs.length } : null;
+}
+export const metric = (id: string) => METRICS.find((m) => m.id === id)!;
+/** Your usual: the four weeks before that day, once there are 7 days to go on. */
+export function usual(m: Metric, day: string): number | null { const a = averageOf(m, addDays(day, -28), addDays(day, -1)); return a && a.n >= 7 ? a.value : null; }
+
+/** One point a week, on each Monday, for long stretches where one a day would be a scribble. */
+export function weekly(from: string, to: string, on: (d: string) => number | null): { date: string; value: number }[] {
+  const out: { date: string; value: number }[] = [];
+  for (let m = mondayOf(from); m <= to; m = addDays(m, 7)) { const v = mean(known(daysIn(m < from ? from : m, addDays(m, 6) < to ? addDays(m, 6) : to).map(on))); if (v != null) out.push({ date: m, value: v }); }
+  return out;
+}
+export const spanText = (p: Period) => dayDate(p.from) + " to " + (p.now && p.kind !== "plan" ? "today" : dayDate(p.upTo));

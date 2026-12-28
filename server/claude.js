@@ -1,41 +1,18 @@
 /* What every request to Claude goes through, whoever it's from (the coach, or a photo to read):
-   1. check the login with Supabase, using your own login token and the public key only
-      (the Supabase secret key is not used anywhere),
+   1. check the login (login.js),
    2. set money aside against today's limit, in the database, before calling Claude,
    3. ask once. No automatic retries, so nothing can be paid for twice,
    4. record what it really cost. */
 import Anthropic from "@anthropic-ai/sdk";
-import { createClient } from "@supabase/supabase-js";
 import { costMicros, readConfig, worstCaseMicros } from "./config.js";
-
-export const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
-export const fail = (status, code, message) => json(status, { code, message });
+import { checkLogin, dbProblem, fail } from "./login.js";
 
 /** Who is asking, and what has today cost so far? `no` is the answer to send if they can't. */
 export async function begin(request, env) {
-  const cfg = readConfig(env);
-  if (!cfg.supabaseUrl || !cfg.supabaseKey) return { no: fail(503, "not_configured", "The coach isn't set up yet.") };
-  const token = /^Bearer (.+)$/.exec(request.headers.get("authorization") || "")?.[1];
-  if (!token) return { no: fail(401, "sign_in", "Sign in to use the coach.") };
-  const db = createClient(cfg.supabaseUrl, cfg.supabaseKey, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { headers: { authorization: "Bearer " + token } },
-  });
-  const who = await db.auth.getUser(token).catch(() => null);
-  if (!who?.data?.user) {
-    return { no: who?.error?.status && who.error.status < 500 ? fail(401, "sign_in", "Your login has expired. Sign in again.") : fail(502, "database", "Couldn't check your login. Try again in a moment.") };
-  }
+  const cfg = readConfig(env), who = await checkLogin(request, cfg);
+  if (who.no) return who;
   if (!cfg.apiKey) return { no: fail(503, "not_configured", "The coach isn't set up yet.") };
-  const spent = await db.rpc("chat_spent_today");
-  if (spent.error) return { no: dbProblem(spent.error) };
-  return { cfg, db, spent: Number(spent.data), money: (micros) => ({ spent: Number(micros) / 1e6, limit: cfg.limitUsd }) };
-}
-
-export function dbProblem(error) {
-  if (error.code === "42501") return fail(403, "not_owner", "This account can't use the coach.");
-  if (error.code === "PGRST202" || error.code === "42883") return fail(503, "needs_update", "The database update hasn't been run yet, so the coach can't check its daily limit.");
-  console.error("Database check failed:", error.code || error.message);
-  return fail(502, "database", "Couldn't check today's chat limit. Try again in a moment.");
+  return { cfg, ...who, money: (micros) => ({ spent: Number(micros) / 1e6, limit: cfg.limitUsd }) };
 }
 
 /** Take the strict shapes off a request: the plain version of the same question. */

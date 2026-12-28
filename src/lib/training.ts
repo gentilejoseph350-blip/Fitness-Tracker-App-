@@ -136,10 +136,21 @@ export function setsText(sets: LoggedSet[], load: Exercise["load"]): string {
   return out.map((g) => (g.w == null || (load === "added" && g.w === 0) ? "" : (load === "added" ? "+" : "") + num(g.w) + " kg × ") + g.r.join(", ")).join(", ");
 }
 
+type Range = Pick<Exercise, "min" | "max">;
+/** A weight to start a different rep range with: what your best set last time says you could
+    do for the most reps in the new one, rounded down. */
+function startAt(e: Exercise, last: LoggedSet[], own: number): number | null {
+  const best = bestBy("e1rm", e.load === "added" ? last.map((s) => ({ ...s, weight: s.weight ?? 0 })) : last, own);
+  if (!best || !e.max || e.max > 15) return null;
+  const kg = (best.value + own) / (1 + e.max / 30) - own, step = kg < 15 ? 1 : 2.5;
+  return Math.max(0, Math.floor(kg / step + 1e-9) * step);
+}
+
 /** What to aim for, from last time. The plan's rule: when every set reaches the top of
     the rep range, add weight. Otherwise keep the weight. On a lighter day (ease under 1),
-    take some off instead. */
-export function nextTarget(e: Exercise, last: LoggedSet[] | null, ease = 1): NextTarget {
+    take some off instead. `before` is the range the plan had last time: if it's different
+    now, last time's weight no longer fits. `own` is your bodyweight, for pull-ups and dips. */
+export function nextTarget(e: Exercise, last: LoggedSet[] | null, ease = 1, before: Range | null = null, own: number | null = null): NextTarget {
   const n = e.sets;
   if (ease < 1 && last?.length) {
     const less = (kg: number) => { const step = kg < 15 ? 1 : 2.5; return Math.floor((kg * ease) / step + 1e-9) * step; };
@@ -152,6 +163,11 @@ export function nextTarget(e: Exercise, last: LoggedSet[] | null, ease = 1): Nex
       message: e.load === "none" ? "First time. Aim for " + (schemeText0(e) || "a steady effort") + "." : e.load === "added" ? "First time. Leave the weight blank for bodyweight only." : "First time. Pick a weight you could do a couple more reps with." };
   }
   const hasWeight = last.some((s) => s.weight != null);
+  if (before && e.unit === "reps" && (hasWeight || e.load === "added") && (before.min !== e.min || before.max !== e.max) && (e.load !== "added" || own)) {
+    const kg = startAt(e, last, e.load === "added" ? own! : 0);
+    if (kg != null) return { up: false, message: "New rep range, so " + (kg ? "start at " + (e.load === "added" ? "+" : "") + num(kg) + " kg" : "start with no added weight") + ". Worked out from last time.",
+      sets: Array.from({ length: n }, () => ({ weight: kg || null, amount: e.min ?? e.max })) };
+  }
   const top = e.max;
   const up = e.load !== "none" && hasWeight && e.inc > 0 && top != null && last.length >= n && last.every((s) => s.amount != null && s.amount >= top);
   const sets = Array.from({ length: n }, (_, i) => {
@@ -180,6 +196,15 @@ export function bestBy(metric: Metric, sets: LoggedSet[], bodyweight = 0): { val
     if (!best || value > best.value || (value === best.value && (set.amount || 0) > (best.set.amount || 0))) best = { value, set };
   }
   return best;
+}
+/** How long a lift has been stuck: the day of your best, and the sessions since then that
+    haven't beaten it. Only once that's 3 or more sessions over about 3 weeks, on something you
+    still do. Days in date order, lighter days left out. */
+export function stalledSince(days: { date: string; value: number }[], today: string): { since: string; sessions: number } | null {
+  let best = -Infinity, since = "", sessions = 0;
+  for (const d of days) if (d.value > best * (best > 0 ? 1.005 : 1)) { best = d.value; since = d.date; sessions = 0; } else sessions++;
+  const last = days[days.length - 1]?.date;
+  return last && sessions >= 3 && daysBetween(since, last) >= 18 && daysBetween(last, today) <= 21 ? { since, sessions } : null;
 }
 /** Rest after a set: longer for heavy, low-rep lifts. */
 export function isMainLift(e: Exercise): boolean { return e.load !== "none" && e.unit === "reps" && (e.max ?? 8) <= 10; }

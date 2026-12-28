@@ -31,10 +31,9 @@ function Overview({ plan, when }: { plan: Plan; when: string }) {
   const kg = goalWeight(plan), moves = Store.moves(today);
   const now = phaseOn(plan, when);
   const changes = Store.planChanges();
-  const total = daysBetween(plan.startsOn, plan.endsOn) + 1;
   return (
     <div className="view">
-      <header className="top"><div><h1>{plan.name}</h1><p className="dim">Week {weekOn(plan, when)} of {Math.ceil(total / 7)}</p></div></header>
+      <header className="top"><div><h1>{plan.name}</h1><p className="dim">Week {weekOn(plan, when)} of {weekOn(plan, plan.endsOn)}</p></div></header>
       <section aria-label="Goal"><p className="goal">{plan.goal}</p>
         <div className="split"><p className="dim">{kg ? "Goal weight " + num(kg) + " kg" : "No goal weight set"}</p><button className="btn small" data-testid="edit-goal" onClick={() => setOpen({ k: "goal" })}>Edit goal</button></div>
       </section>

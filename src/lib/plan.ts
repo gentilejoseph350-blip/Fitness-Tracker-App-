@@ -33,7 +33,10 @@ export interface Phase {
 export interface Plan {
   id: string; name: string; startsOn: string; endsOn: string; goal: string; goalKg?: number | null;
   phases: Phase[]; sessions: PlanSession[]; checkins: PlannedCheckIn[]; rules: string[];
+  held?: Held[];          // weeks done again, so the week number doesn't run ahead
 }
+/** Everything from this day on happens this many days later than first planned. */
+export interface Held { from: string; days: number }
 export interface PlannedCheckIn { id?: string; date: string; items: string[] }
 
 export type ChangeBody =
@@ -45,7 +48,7 @@ export type ChangeBody =
   | { kind: "add_session"; payload: { session: PlanSession } }
   | { kind: "remove_session"; payload: { session: string } }
   | { kind: "set_phase"; payload: { phase: string; fields: Partial<Pick<Phase, "kcal" | "protein" | "fat" | "steps" | "target" | "floor">> } }
-  | { kind: "set_phases"; payload: { phases: Phase[] } }                                // the whole list, past ones included
+  | { kind: "set_phases"; payload: { phases: Phase[]; shift?: Held } }                   // the whole list, past ones included; `shift` moves the check-ins with it
   | { kind: "set_rules"; payload: { rules: string[] } }
   | { kind: "set_stage"; payload: { session: string; stage: number } }
   | { kind: "set_goal"; payload: { goal: string; kg: number | null } }
@@ -186,8 +189,13 @@ function applyChange(plan: Plan, c: ChangeBody): void {
     return;
   }
   if (c.kind === "set_phases") {
-    plan.phases = structuredClone(c.payload.phases);
+    const { phases, shift } = c.payload;
+    plan.phases = structuredClone(phases);
     plan.startsOn = plan.phases[0].from; plan.endsOn = plan.phases[plan.phases.length - 1].to;
+    if (shift) {
+      plan.held = [...(plan.held || []), shift];
+      plan.checkins = plan.checkins.map((x) => (x.date >= shift.from ? { ...x, date: addDays(x.date, shift.days) } : x));
+    }
     return;
   }
   if (c.kind === "set_rules") { plan.rules = [...c.payload.rules]; return; }
@@ -206,7 +214,7 @@ function applyChange(plan: Plan, c: ChangeBody): void {
     s.items = cut(s.items);
     s.stages?.forEach((x) => { if (x.items.some((i) => sets.has(i.id))) x.items = cut(x.items); });
     s.minutes = minutes; s.cut = true;
-    if (ease < 1) s.ease = ease;
+    if (ease < 1) s.ease = ease; else delete s.ease;   // one day can be put back to full inside a lighter week
     return;
   }
   if (c.kind === "set_stage") { if (s.stages?.[c.payload.stage]) s.stage = c.payload.stage; return; }
@@ -236,7 +244,24 @@ export function planAt(plan: Plan, changes: PlanChange[], date: string): Plan {
 export function phaseOn(plan: Plan, date: string): Phase | null {
   return plan.phases.find((f) => f.from <= date && date <= f.to) || null;
 }
-export function weekOn(plan: Plan, date: string): number { return Math.floor(daysBetween(plan.startsOn, date) / 7) + 1; }
+/** Which week of the plan it is. A week you did again doesn't count twice. */
+export function weekOn(plan: Plan, date: string): number {
+  const held = (plan.held || []).reduce((n, h) => n + (h.from <= date ? h.days : 0), 0);
+  return Math.floor((daysBetween(plan.startsOn, date) - held) / 7) + 1;
+}
+/** Everything from today on, moved back by some days, to do what you missed again. The phase
+    you're in carries on from today with a fresh fortnight. Null if there's nothing to move. */
+export function pushedBack(plan: Plan, today: string, days: number): ChangeBody | null {
+  let at = plan.phases.findIndex((f) => f.from <= today && today <= f.to);
+  if (at === -1 || plan.startsOn >= today) return null;
+  const starting = plan.phases[at].from === today;   // a phase due to start today waits, and the one before carries on
+  if (starting) at--;
+  const f = plan.phases[at], used = plan.phases.map((x) => x.id);
+  let id = f.id;
+  for (let n = 2; used.includes(id); n++) id = f.id.replace(/-again\d*$/, "") + "-again" + (n > 2 ? n : "");
+  const later = plan.phases.slice(at + 1).map((x) => ({ ...x, from: addDays(x.from, days), to: addDays(x.to, days) }));
+  return { kind: "set_phases", payload: { shift: { from: today, days }, phases: [...plan.phases.slice(0, at), { ...f, to: addDays(today, -1) }, { ...f, id, from: today, to: addDays(f.to, days) }, ...later] } };
+}
 
 export function stageIndex(plan: Plan, s: PlanSession, date: string): number {
   if (!s.stages?.length) return -1;
@@ -292,7 +317,9 @@ export function changeProblem(plan: Plan, c: ChangeBody): string | null {
   }
   if (c.kind === "set_phases") {
     const xs = c.payload.phases, last = xs[xs.length - 1];
-    return (last ? phasesProblem(xs, xs[0].from, last.to) : "The plan needs at least one phase.") || unsafePhases(xs.filter((f) => !plan.phases.some((was) => was.id === f.id && was.kcal === f.kcal)));
+    const { shift } = c.payload;
+    if (shift && (!isDate(shift.from) || !Number.isInteger(shift.days) || shift.days < 1 || shift.days > 28)) return "Move the plan back by 1 to 28 days.";
+    return (last ? phasesProblem(xs, xs[0].from, last.to) : "The plan needs at least one phase.") || unsafePhases(xs.filter((f) => !plan.phases.some((was) => was.kcal === f.kcal && was.protein === f.protein)));
   }
   if (c.kind === "set_rules") return c.payload.rules.length <= 20 && c.payload.rules.every((r) => r.trim() && r.length <= 300) ? null : "Keep it to 20 short rules.";
   if (c.kind === "add_session") {
@@ -365,6 +392,10 @@ export function describeChange(plan: Plan, c: ChangeBody): string {
   if (c.kind === "set_phase") {
     const f = plan.phases.find((x) => x.id === c.payload.phase);
     return (f?.name || "Phase") + ": " + Object.entries(c.payload.fields).map(([k, v]) => FIELD_TEXT[k] + " " + v.toLocaleString("en-GB")).join(", ");
+  }
+  if (c.kind === "set_phases" && c.payload.shift) {
+    const { days, from } = c.payload.shift, xs = c.payload.phases;
+    return "Plan moved back " + (days % 7 ? days + " days" : days === 7 ? "a week" : days / 7 + " weeks") + " from " + dayDate(from) + ". It now ends " + dayDate(xs[xs.length - 1].to);
   }
   if (c.kind === "set_phases") {
     const was = new Map(plan.phases.map((f) => [f.id, f])), now = c.payload.phases;

@@ -20,7 +20,7 @@ import { deleteUpTo, deleteWhere, fetchAll, fetchIfThere, findId, isClash, isOrp
 import { noRows, ROW_KINDS, ROWS, toItem, toRow, type RowKind, type Rows, type RowTypes } from "./tables";
 import { addDays, dayDate, todayDate } from "../lib/dates";
 import { LEGACY_VERSION, legacyName } from "../lib/programme";
-import { changeProblem, describeChange, isLive, numbered, planAt, snapshotOf, type ChangeBody, type Load, type Plan, type PlanChange, type PlanItem, type SessionType, type Snapshot, type Unit } from "../lib/plan";
+import { changeProblem, describeChange, isLive, numbered, planAt, pushedBack, snapshotOf, type ChangeBody, type Load, type Plan, type PlanChange, type PlanItem, type SessionType, type Snapshot, type Unit } from "../lib/plan";
 import { LIGHTER, nextTarget, shorten, suggest, type Done, type Effort, type LoggedSet, type Move, type NextTarget, type Suggestion, type WeighIn } from "../lib/training";
 import { CHECKS, isCheckKind, type CheckKind, type CheckResult } from "../lib/checkins";
 import type { ChatAction } from "../coach/actions";
@@ -52,6 +52,12 @@ export interface Prefs {
   home: { order: string[]; hidden: string[] };
   /** Coach reads its replies out loud. */
   speak: boolean;
+  /** When Garmin last sent anything, and the day its key runs out. */
+  garmin: { lastSyncAt: string | null; keyEnds: string | null };
+  /** The last weekly check-in you dealt with: that week's Monday, and what you chose. */
+  review: { week: string; did: string } | null;
+  /** The day you said you were fine to train as planned after a poor night. */
+  fineOn: string | null;
 }
 
 export interface StoredPlan { plan: Plan; activated: string }   // the one activated last is in use
@@ -77,11 +83,12 @@ interface Loaded {
 function readPrefs(p: unknown): Prefs {
   const o = (p || {}) as Partial<Prefs>, r = (o.rest || {}) as Partial<Prefs["rest"]>;
   const secs = (n: unknown, or: number) => (typeof n === "number" && n >= 10 && n <= 900 ? Math.round(n) : or);
-  const words = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []);
+  const words = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []), word = (x: unknown) => (typeof x === "string" && x ? x : null);
   // Settings this version doesn't know about are kept: a newer version may have written them.
   return {
     ...o, rest: { on: r.on !== false, main: secs(r.main, 120), other: secs(r.other, 90), sound: r.sound !== false }, lastExportAt: o.lastExportAt || null, exportLaterUntil: o.exportLaterUntil || null,
     home: { order: words(o.home?.order), hidden: words(o.home?.hidden) }, speak: o.speak === true,
+    garmin: { lastSyncAt: word(o.garmin?.lastSyncAt), keyEnds: word(o.garmin?.keyEnds) }, review: word(o.review?.week) ? { week: o.review!.week, did: word(o.review!.did) || "" } : null, fineOn: word(o.fineOn),
   };
 }
 const empty = (): Loaded => ({ level: 3, partial: false, coachNotes: "", prefs: readPrefs(null), plan: null, plans: [], changes: [], chat: [], workouts: new Map(), sets: new Map(), bodyweight: new Map(), oneRepMaxes: [], checks: [], rows: noRows() });
@@ -477,8 +484,23 @@ export function adjustSession(session: string, date: string, minutes: number, li
   const body = adjustment(session, date, minutes, lighter), no = body ? changeBlocked(body, date) : "That session isn't in your plan.";
   if (!body || no) throw new Error(no!);
   const was = adjusted(session, date);
-  if (was) undoChange(was.id);
+  if (was && was.from === was.to) undoChange(was.id);   // a whole lighter week stays, with this day on top of it
   return changePlan(body, date, date, source);
+}
+/** The next 7 days with lighter weights and a set fewer, for every weights session. */
+export function lighterWeek(source: "app" | "chat" = "app"): string[] {
+  const today = todayDate(), p = uncut(today), last = p && (addDays(today, 6) < p.endsOn ? addDays(today, 6) : p.endsOn);
+  const todo = (p?.sessions || []).flatMap((x) => { const body = x.type === "weights" ? adjustment(x.key, today, 0, true) : null; return body?.kind === "adjust_session" && body.payload.keep.length ? [body] : []; });
+  if (!todo.length) throw new Error("There are no weights sessions in your plan to make lighter.");
+  for (const b of todo) { const no = changeBlocked(b, today); if (no) throw new Error(no); }
+  for (const c of planChanges()) if (c.kind === "adjust_session" && c.from !== c.to && isLive(c, today)) undoChange(c.id);
+  return todo.map((b) => changePlan(b, today, last, source));
+}
+/** Move the rest of the plan back, to do what you missed again. */
+export function pushBack(days: number, source: "app" | "chat" = "app"): string {
+  const today = todayDate(), p = planOn(today), body = p && pushedBack(p, today, days);
+  if (!body) throw new Error("There's nothing to move: today isn't inside your plan.");
+  return changePlan(body, today, null, source);
 }
 /** Moves still to come (or due today) that you haven't done yet. */
 export function moves(today: string): Move[] {
@@ -620,6 +642,7 @@ export function deleteWorkout(w: Workout) {
   for (const key of queue.keys()) if (key === workoutSaveKey(w) || key.startsWith("set:" + w.key + "|")) forget(key);
   for (const [k, e] of s.sets) if (e.workoutKey === w.key) s.sets.delete(k);
   s.workouts.delete(w.key);
+  for (const a of rows("activities")) if (a.workoutId === w.id) putRow("activities", { ...a, workoutId: null, linkBy: "" });
   eraseWorkout({ id: w.id, key: w.key, label: label(w) });
 }
 function eraseWorkout(x: { id: string; key: string; label: string }) {
@@ -712,7 +735,7 @@ const sameExercise = (a: string, b: string) => a.toLowerCase() === b.toLowerCase
 
 /** The sets from the last time you did this exercise, before `w`. New plan only: the old
     plan's weights are from a different training level, so they aren't used as targets. */
-export function lastTime(exercise: string, w: Workout | null, date: string): { date: string; sets: LoggedSet[]; notes: string[] } | null {
+export function lastTime(exercise: string, w: Workout | null, date: string): { date: string; sets: LoggedSet[]; notes: string[]; planned: PlanItem | null } | null {
   let best: Workout | null = null, bestSets: SetEntry[] = [];
   const easy = (x: Workout | null) => !!x?.snapshot?.ease;   // a lighter day only counts if there's nothing else to go on
   for (const x of s.workouts.values()) {
@@ -720,11 +743,11 @@ export function lastTime(exercise: string, w: Workout | null, date: string): { d
     const done = workoutSets(x.key).filter((e) => e.done && sameExercise(e.exercise, exercise));
     if (done.length) { best = x; bestSets = done; }
   }
-  return best && { date: best.date, sets: bestSets.map(logged), notes: bestSets.filter((e) => e.note.trim()).map((e) => e.note.trim()) };
+  return best && { date: best.date, sets: bestSets.map(logged), notes: bestSets.filter((e) => e.note.trim()).map((e) => e.note.trim()), planned: best.snapshot?.items.find((i) => sameExercise(i.name, exercise)) || null };
 }
 export function targetFor(item: PlanItem, w: Workout | null, date: string): NextTarget & { last: ReturnType<typeof lastTime> } {
   const last = lastTime(item.name, w, date);
-  return { ...nextTarget(item, last?.sets || null, w?.snapshot?.ease), last };
+  return { ...nextTarget(item, last?.sets || null, w?.snapshot?.ease, last?.planned, item.load === "added" ? bodyweightOn(date) : null), last };
 }
 const counts = (w: Workout, e: SetEntry) => (w.legacy ? w.completed || !!e.weight || !!e.amount : e.done);
 export function loggedSets(w: Workout, exercise: string): LoggedSet[] { return setsOf(w.key, exercise).filter((e) => w.legacy || e.done).map(logged); }
@@ -732,20 +755,23 @@ export function loggedSets(w: Workout, exercise: string): LoggedSet[] { return s
 export function exercisesIn(w: Workout): string[] { return Array.from(new Set(workoutSets(w.key).filter((e) => w.legacy || e.done).map((e) => e.exercise))); }
 export function loadOf(w: Workout, exercise: string): Load { return w.snapshot?.items.find((i) => i.name === exercise)?.load || (/pull-?up/i.test(exercise) ? "added" : "kg"); }
 
-export interface Series { name: string; load: Load; unit: Unit; days: { date: string; sets: LoggedSet[] }[] }
+/** One day of an exercise. `easy` = a lighter day, `old` = from the old 40-week programme. */
+export interface SeriesDay { date: string; sets: LoggedSet[]; easy: boolean; old: boolean }
+export interface Series { name: string; load: Load; unit: Unit; days: SeriesDay[] }
 /** Every exercise's sets by day, old plan included, most recently trained first. */
 export function exerciseSeries(): Series[] {
-  const all = new Map<string, Series & { byDay: Map<string, LoggedSet[]> }>();
+  const all = new Map<string, Series & { byDay: Map<string, SeriesDay> }>();
   for (const w of workoutsNewestFirst()) {
     for (const e of workoutSets(w.key)) {
       if (!counts(w, e) || (!e.weight && !e.amount) || (w.legacy && !w.completed)) continue;
-      const k = e.exercise.toLowerCase();
+      const k = e.exercise.toLowerCase(), easy = !!w.snapshot?.ease;
       const x = all.get(k) || { name: e.exercise, load: loadOf(w, e.exercise), unit: e.unit, days: [], byDay: new Map() };
-      x.byDay.set(w.date, (x.byDay.get(w.date) || []).concat(logged(e)));
+      const day = x.byDay.get(w.date);
+      x.byDay.set(w.date, { date: w.date, sets: (day?.sets || []).concat(logged(e)), easy: easy && day?.easy !== false, old: w.legacy && day?.old !== false });
       all.set(k, x);
     }
   }
-  return Array.from(all.values(), ({ byDay, ...x }) => ({ ...x, days: Array.from(byDay, ([date, sets]) => ({ date, sets })).sort((a, b) => (a.date < b.date ? -1 : 1)) }));
+  return Array.from(all.values(), ({ byDay, ...x }) => ({ ...x, days: Array.from(byDay.values()).sort((a, b) => (a.date < b.date ? -1 : 1)) }));
 }
 
 /** What logging from the chat changed, so it can be taken back exactly. */
@@ -838,17 +864,28 @@ function saveRow<K extends RowKind>(kind: K, item: RowTypes[K], delayMs = 0) {
   const now = () => row(kind, item.id);
   save("row", rowSaveKey(kind, item.id), (now() ? "" : "Delete ") + ROWS[kind].label(item), now() ? { t: kind, item: now() } : { t: kind, item, gone: true }, async () => {
     const x = now();
+    if (x && kind === "activities") await readyToLink(x as RowTypes["activities"]);
     if (x) await upsertOne(ROWS[kind].table, toRow(kind, x, userId), "id");
     else await deleteWhere(ROWS[kind].table, { id: item.id });
   }, delayMs);
 }
+/** An activity can only point at a session the database already has. */
+async function readyToLink(a: RowTypes["activities"]) {
+  const w = a.workoutId ? Array.from(s.workouts.values()).find((x) => x.id === a.workoutId) : undefined;
+  if (w && !w.inDb) { await pushWorkout(w); a.workoutId = w.id; }
+}
 /** Write a lot at once (an import, a Garmin sync). Needs signal: nothing changes on screen
-    until the database has confirmed every one. */
-export async function putMany<K extends RowKind>(kind: K, items: RowTypes[K][], onConflict = "id"): Promise<void> {
+    until the database has confirmed every one. `leave` names columns to keep as the database
+    has them. */
+export async function putMany<K extends RowKind>(kind: K, items: RowTypes[K][], onConflict = "id", leave: string[] = []): Promise<void> {
   const who = userId;
-  const saved = await upsertMany(ROWS[kind].table, items.map((x) => { const r = toRow(kind, x, who); if (onConflict !== "id") { delete r.id; delete r.created_at; } return r; }), onConflict);
+  const saved = await upsertMany(ROWS[kind].table, items.map((x) => { const r = toRow(kind, x, who); for (const k of [...(onConflict === "id" ? [] : ["id", "created_at"]), ...leave]) delete r[k]; return r; }), onConflict);
   if (userId !== who) return;
-  for (const r of saved) (s.rows[kind] as Map<string, unknown>).set(String(r.id), toItem(kind, r));
+  const waiting = new Set(queue.unsaved());
+  for (const r of saved) {
+    const x = toItem(kind, r), mine = kind === "activities" && waiting.has(rowSaveKey(kind, x.id)) ? row("activities", x.id) : undefined;
+    (s.rows[kind] as Map<string, unknown>).set(x.id, mine ? { ...x, workoutId: mine.workoutId, linkBy: mine.linkBy } : x);   // a link you've just changed isn't lost
+  }
   version++; copySoon(); emit();
 }
 
@@ -950,6 +987,7 @@ export function clearable(): Clear[] {
     ...inLevel(1, { id: "chat", name: "Coach conversation", one: "coach message", many: "coach messages", on: true, days: () => s.chat.map((m) => localDay(m.createdAt)), go: (d) => deleteUpTo("chat_messages", "created_at", endOf(d)) }),
     ...inLevel(3, { id: "foods", name: "Your saved foods", one: "saved food", many: "saved foods", on: false, days: () => rowDays("foods"), go: (d) => deleteUpTo("foods", "created_at", endOf(d)) }),
     ...inLevel(3, { id: "meals", name: "Your saved meals", one: "saved meal", many: "saved meals", on: false, days: () => rowDays("meals"), go: (d) => deleteUpTo("saved_meals", "created_at", endOf(d)) }),
+    ...inLevel(3, { id: "garmin", name: "Garmin days and activities", one: "Garmin day or activity", many: "Garmin days and activities", on: false, days: () => [...rowDays("days"), ...rowDays("activities")], go: async (d) => { await deleteUpTo("garmin_activities", "day", d); await deleteUpTo("garmin_days", "day", d); } }),
     ...inLevel(1, { id: "changes", name: "Changes made to your plans", one: "plan change", many: "plan changes", on: false, days: () => s.changes.map((c) => localDay(c.createdAt)), go: (d) => deleteUpTo("plan_changes", "created_at", endOf(d)) }),
     { id: "old", name: "Old 40-week programme", one: "old session", many: "old sessions", on: false, days: () => ws.filter((w) => w.legacy).map((w) => w.date), go: (d: string) => deleteUpTo("workouts", "performed_on", d, { only: { plan_version: LEGACY_VERSION } }) },
   ];

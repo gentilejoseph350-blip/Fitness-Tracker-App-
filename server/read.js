@@ -2,7 +2,8 @@
    progress photos when you ask for a comment. Each job has its instructions and the exact
    shape of the answer. Nothing is stored here, and nothing is saved until you've checked it
    in the app. The pictures go to Claude and nowhere else. */
-import { askClaude, begin, fail, json, keepAlive } from "./claude.js";
+import { askClaude, begin, keepAlive } from "./claude.js";
+import { fail, json } from "./login.js";
 
 const obj = (properties) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
 const maybe = (type, description) => ({ type: [type, "null"], description });
