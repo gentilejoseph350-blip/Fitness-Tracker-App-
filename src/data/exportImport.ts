@@ -5,14 +5,13 @@
    Import restores a file made by this export. It adds or overwrites rows; it never
    deletes anything. Backups from the OLD (pre-database) app are a different format and
    are refused with a clear message rather than half-imported. */
-import { supabase } from "../lib/supabase";
-import { getUserId, needsStage1, needsUpdate } from "./store";
-import { fetchAll, fetchIfThere } from "./db";
+import { getUserId, needsStage1, needsStage2, needsUpdate } from "./store";
+import { fetchAll, fetchIfThere, upsertMany } from "./db";
 
 /* Format 3 added the plan, its changes and the chat; format 4 added check-in results, set
-   notes and settings. Older files still import: the tables they don't have are simply
-   treated as empty. */
-export const EXPORT_FORMAT = 4;
+   notes and settings; format 5 added food, saved meals, photos and Garmin. Older files still
+   import: the tables they don't have are simply treated as empty. */
+export const EXPORT_FORMAT = 5;
 const TABLES = [
   { name: "user_settings", order: "user_id" },
   { name: "workouts", order: "created_at" },
@@ -23,9 +22,15 @@ const TABLES = [
   { name: "plan_changes", order: "created_at" },
   { name: "chat_messages", order: "created_at" },
   { name: "check_ins", order: "created_at" },
+  { name: "foods", order: "created_at" },
+  { name: "food_entries", order: "eaten_on" },
+  { name: "saved_meals", order: "created_at" },
+  { name: "progress_photos", order: "taken_on" },
+  { name: "garmin_days", order: "day" },
+  { name: "garmin_activities", order: "day" },
 ] as const;
 /** Tables that came later, and the export format each first appeared in. */
-const ADDED_IN: Record<string, number> = { plans: 3, plan_changes: 3, chat_messages: 3, check_ins: 4 };
+const ADDED_IN: Record<string, number> = { plans: 3, plan_changes: 3, chat_messages: 3, check_ins: 4, foods: 5, food_entries: 5, saved_meals: 5, progress_photos: 5, garmin_days: 5, garmin_activities: 5 };
 type TableName = (typeof TABLES)[number]["name"];
 type Row = Record<string, unknown>;
 
@@ -81,6 +86,12 @@ const COLUMNS: Record<TableName, string[]> = {
   plan_changes: ["id", "plan_id", "kind", "payload", "effective_from", "effective_to", "summary", "source", "undone_at", "created_at"],
   chat_messages: ["id", "role", "content", "actions", "created_at"],
   check_ins: ["id", "measured_on", "kind", "result", "note", "created_at"],
+  foods: ["id", "name", "brand", "barcode", "ref", "per_amount", "per_unit", "kcal", "protein_g", "carbs_g", "fat_g", "serving_name", "serving_amount", "created_at"],
+  food_entries: ["id", "eaten_on", "meal", "name", "brand", "amount", "unit", "kcal", "protein_g", "carbs_g", "fat_g", "estimated", "source", "ref", "note", "created_at"],
+  saved_meals: ["id", "name", "items", "created_at"],
+  progress_photos: ["id", "taken_on", "pose", "path", "width", "height", "bytes", "note", "created_at"],
+  garmin_days: ["day", "data", "created_at"],
+  garmin_activities: ["garmin_id", "day", "data", "workout_id", "link_by", "created_at"],
 };
 
 function pick(row: Row, cols: string[], userId: string): Row {
@@ -107,12 +118,7 @@ export function parseImport(text: string): ExportFile {
 }
 
 async function upsertChunks(table: TableName, rows: Row[], onConflict: string) {
-  for (let i = 0; i < rows.length; i += 500) {
-    const chunk = rows.slice(i, i + 500);
-    const { data, error } = await supabase.from(table).upsert(chunk, { onConflict }).select("user_id");
-    if (error) throw new Error(table + ": " + error.message);
-    if (!data || data.length !== chunk.length) throw new Error(table + ": the database didn't confirm every row.");
-  }
+  try { await upsertMany(table, rows, onConflict); } catch (e) { throw new Error(table + ": " + (e as Error).message); }
 }
 
 /** Write an export file's rows into the database. Rows that already exist (same
@@ -121,7 +127,7 @@ export async function runImport(file: ExportFile): Promise<Record<TableName, num
   const userId = getUserId();
   if (!userId) throw new Error("Not signed in.");
   const t = file.tables;
-  if ((needsUpdate() && file.format > 2) || (needsStage1() && file.format > 3)) throw new Error("Run the database update first (see the Today screen), then import this file.");
+  if ((needsUpdate() && file.format > 2) || (needsStage1() && file.format > 3) || (needsStage2() && file.format > 4)) throw new Error("Run the database update first (see the Today screen), then import this file.");
 
   // Current database contents, to match rows by meaning rather than by id.
   const existingW = await fetchAll("workouts", "created_at");
@@ -155,12 +161,18 @@ export async function runImport(file: ExportFile): Promise<Record<TableName, num
   await upsertChunks("bodyweight", t.bodyweight.map((r) => pick(r, COLUMNS.bodyweight, userId)), "user_id,measured_on");
   await upsertChunks("one_rep_maxes", t.one_rep_maxes.map((r) => pick(r, COLUMNS.one_rep_maxes, userId)), "id");
   await upsertChunks("chat_messages", t.chat_messages.map((r) => pick(r, COLUMNS.chat_messages, userId)), "id");
-
   await upsertChunks("check_ins", t.check_ins.map((r) => pick(r, COLUMNS.check_ins, userId)), "id");
+  await upsertChunks("foods", t.foods.map((r) => pick(r, COLUMNS.foods, userId)), "id");
+  await upsertChunks("food_entries", t.food_entries.map((r) => pick(r, COLUMNS.food_entries, userId)), "id");
+  await upsertChunks("saved_meals", t.saved_meals.map((r) => pick(r, COLUMNS.saved_meals, userId)), "id");
+  await upsertChunks("garmin_days", t.garmin_days.map((r) => pick(r, COLUMNS.garmin_days, userId)), "user_id,day");
+  await upsertChunks("garmin_activities", t.garmin_activities.map((r) => ({ ...pick(r, COLUMNS.garmin_activities, userId), workout_id: workoutIdMap.get(String(r.workout_id)) || null })), "user_id,garmin_id");
 
   return {
     user_settings: t.user_settings.length ? 1 : 0, workouts: workouts.length, sets: sets.length,
     bodyweight: t.bodyweight.length, one_rep_maxes: t.one_rep_maxes.length,
     plans: t.plans.length, plan_changes: t.plan_changes.length, chat_messages: t.chat_messages.length, check_ins: t.check_ins.length,
+    foods: t.foods.length, food_entries: t.food_entries.length, saved_meals: t.saved_meals.length, progress_photos: 0,
+    garmin_days: t.garmin_days.length, garmin_activities: t.garmin_activities.length,
   };
 }

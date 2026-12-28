@@ -15,7 +15,8 @@
 import { forgetLogin, friendlyError, isNoConnection, needLogin } from "../lib/supabase";
 import { SaveQueue } from "./saveQueue";
 import * as phone from "./phone";
-import { deleteWhere, fetchAll, fetchIfThere, findId, isClash, isOrphan, upsertOne, type Row } from "./db";
+import { deleteWhere, fetchAll, fetchIfThere, findId, isClash, isOrphan, upsertMany, upsertOne, type Row } from "./db";
+import { noRows, ROW_KINDS, ROWS, toItem, toRow, type RowKind, type Rows, type RowTypes } from "./tables";
 import { addDays, dayDate, todayDate } from "../lib/dates";
 import { LEGACY_VERSION, legacyName } from "../lib/programme";
 import { changeProblem, describeChange, isLive, numbered, planAt, snapshotOf, type ChangeBody, type Load, type Plan, type PlanChange, type PlanItem, type SessionType, type Snapshot, type Unit } from "../lib/plan";
@@ -46,6 +47,10 @@ export interface ChatMessage { id: string; role: "user" | "assistant"; text: str
 export interface Prefs {
   rest: { on: boolean; main: number; other: number; sound: boolean };   // seconds
   lastExportAt: string | null; exportLaterUntil: string | null;
+  /** The Today screen: what order its parts are in, and which are switched off. */
+  home: { order: string[]; hidden: string[] };
+  /** Coach reads its replies out loud. */
+  speak: boolean;
 }
 
 type Phase = "signed-out" | "loading" | "ready" | "error";
@@ -59,18 +64,24 @@ let userId = "";
 let email = "";
 
 interface Loaded {
-  level: 0 | 1 | 2;                 // how far the database is: 0 = first file only, 1 = FAT2FIT, 2 = stage 1
+  level: 0 | 1 | 2 | 3;             // how far the database is: 0 = first file only, 1 = FAT2FIT, 2 = stage 1, 3 = stage 2
   partial: boolean;                 // from the phone's copy: recent sessions only
   coachNotes: string; prefs: Prefs; plan: Plan | null; changes: PlanChange[]; chat: ChatMessage[];
   workouts: Map<string, Workout>; sets: Map<string, SetEntry>;
   bodyweight: Map<string, BodyweightEntry>; oneRepMaxes: OneRepMaxEntry[]; checks: CheckResult[];
+  rows: Rows;                       // food, saved foods and meals, photos, Garmin (see tables.ts)
 }
 function readPrefs(p: unknown): Prefs {
   const o = (p || {}) as Partial<Prefs>, r = (o.rest || {}) as Partial<Prefs["rest"]>;
   const secs = (n: unknown, or: number) => (typeof n === "number" && n >= 10 && n <= 900 ? Math.round(n) : or);
-  return { rest: { on: r.on !== false, main: secs(r.main, 120), other: secs(r.other, 90), sound: r.sound !== false }, lastExportAt: o.lastExportAt || null, exportLaterUntil: o.exportLaterUntil || null };
+  const words = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []);
+  // Settings this version doesn't know about are kept: a newer version may have written them.
+  return {
+    ...o, rest: { on: r.on !== false, main: secs(r.main, 120), other: secs(r.other, 90), sound: r.sound !== false }, lastExportAt: o.lastExportAt || null, exportLaterUntil: o.exportLaterUntil || null,
+    home: { order: words(o.home?.order), hidden: words(o.home?.hidden) }, speak: o.speak === true,
+  };
 }
-const empty = (): Loaded => ({ level: 2, partial: false, coachNotes: "", prefs: readPrefs(null), plan: null, changes: [], chat: [], workouts: new Map(), sets: new Map(), bodyweight: new Map(), oneRepMaxes: [], checks: [] });
+const empty = (): Loaded => ({ level: 3, partial: false, coachNotes: "", prefs: readPrefs(null), plan: null, changes: [], chat: [], workouts: new Map(), sets: new Map(), bodyweight: new Map(), oneRepMaxes: [], checks: [], rows: noRows() });
 let s: Loaded = empty();
 /** Moves on every change and every confirmed save, so a reload that started before one of
     them is thrown away instead of putting older data on screen. */
@@ -105,8 +116,9 @@ function parseWhole(text: string, unit: string, what: string): number | null {
 }
 
 // ---------------- held on the phone until confirmed ----------------
-type Kind = "plan" | "change" | "workout" | "set" | "erase" | "weight" | "check" | "best" | "notes" | "prefs" | "chat";
+type Kind = "plan" | "change" | "workout" | "set" | "erase" | "weight" | "check" | "row" | "best" | "notes" | "prefs" | "chat";
 interface Gone { gone: true }
+type HeldRow = { [K in RowKind]: { t: K; item: RowTypes[K]; gone?: true } }[RowKind];
 type HeldSet = { entry: SetEntry; workout: Workout } | (Gone & { entry: SetEntry; workout: Workout });
 
 /** Save something: on screen now, held on the phone, and off to the database. */
@@ -152,6 +164,10 @@ const HELD: Record<Kind, { apply: (d: Loaded, x: never) => void; send: (x: never
     apply: (d, x: CheckResult & Partial<Gone>) => { d.checks = d.checks.filter((c) => c.id !== x.id); if (!x.gone) d.checks.push(x); },
     send: (x: CheckResult) => saveCheck(x),
   },
+  row: {
+    apply: (d, x: HeldRow) => { const m = d.rows[x.t] as Map<string, unknown> | undefined; if (x.gone) m?.delete(x.item.id); else m?.set(x.item.id, x.item); },
+    send: (x: HeldRow) => { if (x.t in ROWS) saveRow(x.t, x.item as never); },
+  },
   best: { apply: (d, x: OneRepMaxEntry) => { if (!d.oneRepMaxes.some((b) => b.id === x.id)) d.oneRepMaxes.push(x); }, send: (x: OneRepMaxEntry) => saveBest(x) },
   notes: { apply: (d, x: string) => { d.coachNotes = x; }, send: () => setCoachNotes(s.coachNotes) },
   prefs: { apply: (d, x: Prefs) => { d.prefs = readPrefs(x); }, send: () => setPrefs({}) },
@@ -167,8 +183,8 @@ export function isWaiting(w: Workout): boolean { return queue.waiting().some((x)
 export const phoneStorageWorks = phone.working;
 
 // ---------------- the phone's copy ----------------
-const COPY_VERSION = 1, COPY_DAYS = 90;
-interface Copy { v: number; level: Loaded["level"]; coachNotes: string; prefs: Prefs; plan: Plan | null; changes: PlanChange[]; workouts: Workout[]; sets: SetEntry[]; bodyweight: BodyweightEntry[]; oneRepMaxes: OneRepMaxEntry[]; checks: CheckResult[] }
+const COPY_VERSION = 2, COPY_DAYS = 90;
+interface Copy { v: number; level: Loaded["level"]; coachNotes: string; prefs: Prefs; plan: Plan | null; changes: PlanChange[]; workouts: Workout[]; sets: SetEntry[]; bodyweight: BodyweightEntry[]; oneRepMaxes: OneRepMaxEntry[]; checks: CheckResult[]; rows: { [K in RowKind]?: RowTypes[K][] } }
 
 function writeCopy() {
   if (phase !== "ready" || !userId) return;
@@ -178,14 +194,17 @@ function writeCopy() {
     v: COPY_VERSION, level: s.level, coachNotes: s.coachNotes, prefs: s.prefs, plan: s.plan, changes: s.changes, workouts,
     sets: Array.from(s.sets.values()).filter((e) => keys.has(e.workoutKey)), bodyweight: Array.from(s.bodyweight.values()).filter((b) => b.measuredOn >= since),
     oneRepMaxes: s.oneRepMaxes, checks: s.checks.filter((c) => c.date >= since),
+    rows: Object.fromEntries(ROW_KINDS.map((k) => { const day = ROWS[k].day as ((x: unknown) => string) | undefined; return [k, Array.from<unknown>(s.rows[k].values()).filter((x) => !day || day(x) >= since)]; })),
   };
   void phone.keepCopy(userId, copy);
 }
 let copyTimer: ReturnType<typeof setTimeout> | undefined;
 function copySoon() { clearTimeout(copyTimer); copyTimer = setTimeout(writeCopy, 1000); }
 function fromCopy(c: Copy): Loaded {
+  const rows = noRows();
+  for (const k of ROW_KINDS) for (const x of c.rows[k] || []) (rows[k] as Map<string, unknown>).set(x.id, x);
   return { ...empty(), level: c.level, partial: true, coachNotes: c.coachNotes, prefs: readPrefs(c.prefs), plan: c.plan, changes: c.changes, oneRepMaxes: c.oneRepMaxes, checks: c.checks,
-    workouts: new Map(c.workouts.map((w) => [w.key, w])), sets: new Map(c.sets.map((e) => [keyOf(e), e])), bodyweight: new Map(c.bodyweight.map((b) => [b.measuredOn, b])) };
+    workouts: new Map(c.workouts.map((w) => [w.key, w])), sets: new Map(c.sets.map((e) => [keyOf(e), e])), bodyweight: new Map(c.bodyweight.map((b) => [b.measuredOn, b])), rows };
 }
 
 // ---------------- load / sign-in / sign-out ----------------
@@ -198,19 +217,22 @@ export function getUserId() { return userId; }
 export function needsUpdate() { return s.level < 1; }
 /** Neither has the stage 1 update: set notes, check-in results and settings wait for it. */
 export function needsStage1() { return s.level < 2; }
+/** Nor the stage 2 update: food, photos and Garmin wait for it. */
+export function needsStage2() { return s.level < 3; }
 /** Showing the phone's copy, not the database's latest. */
 export function isPartial() { return s.partial; }
 
 async function fetchEverything(): Promise<Loaded> {
   await needLogin();
-  const [st, wo, se, bw, orm, pl, ch, msgs, ci] = await Promise.all([
+  const [[st, wo, se, bw, orm, pl, ch, msgs, ci], simple] = await Promise.all([Promise.all([
     fetchAll("user_settings", "user_id"), fetchAll("workouts", "created_at"), fetchAll("sets", "created_at"),
     fetchAll("bodyweight", "measured_on"), fetchAll("one_rep_maxes", "recorded_at"),
     fetchIfThere("plans", "activated_at"), fetchIfThere("plan_changes", "created_at"), fetchIfThere("chat_messages", "created_at"),
     fetchIfThere("check_ins", "created_at"),
-  ]);
+  ]), Promise.all(ROW_KINDS.map((k) => fetchIfThere(ROWS[k].table, ROWS[k].order)))]);
   const out = empty();
-  out.level = !pl || !ch || !msgs ? 0 : !ci ? 1 : 2;
+  out.level = !pl || !ch || !msgs ? 0 : !ci ? 1 : simple.includes(null) ? 2 : 3;
+  ROW_KINDS.forEach((k, i) => { for (const r of simple[i] || []) (out.rows[k] as Map<string, unknown>).set(String(r.id), toItem(k, r)); });
   out.coachNotes = String(st[0]?.coach_notes || "");
   out.prefs = readPrefs(st[0]?.prefs);
 
@@ -395,12 +417,13 @@ export function changeBlocked(body: ChangeBody, from: string): string | null {
   if (body.kind === "move_session" && body.payload.day < from) return "Pick today or a later day.";
   return changeProblem(p, body);
 }
-export function changePlan(body: ChangeBody, from: string, to: string | null, source: "app" | "chat" = "app") {
+export function changePlan(body: ChangeBody, from: string, to: string | null, source: "app" | "chat" = "app"): string {
   const no = changeBlocked(body, from);
   if (no) throw new Error(no);
   const c = { ...body, id: uuid(), planId: s.plan!.id, from, to, summary: describeChange(planOn(from)!, body), source, undoneAt: null, createdAt: new Date().toISOString() } as PlanChange;
   s.changes = s.changes.concat(c);
   saveChange(c); refreshOpenWorkouts(c);
+  return c.id;
 }
 export function undoChange(id: string) {
   const was = s.changes.find((x) => x.id === id);
@@ -711,6 +734,38 @@ function saveCheck(c: CheckResult) {
     if (there()) await upsertOne("check_ins", { id: c.id, user_id: userId, kind: c.kind, measured_on: c.date, result: c.result, note: c.note, created_at: c.createdAt }, "id");
     else await deleteWhere("check_ins", { id: c.id });
   });
+}
+
+// ---------------- food, saved meals, photos, Garmin ----------------
+/** Everything of one kind, in no particular order. */
+export function rows<K extends RowKind>(kind: K): RowTypes[K][] { return Array.from(s.rows[kind].values()) as RowTypes[K][]; }
+export function row<K extends RowKind>(kind: K, id: string): RowTypes[K] | undefined { return s.rows[kind].get(id) as RowTypes[K] | undefined; }
+export const rowSaveKey = (kind: RowKind, id: string) => "row:" + kind + ":" + id;
+/** What a new item needs on top of its own details. */
+export const fresh = () => ({ id: uuid(), createdAt: new Date().toISOString() });
+/** Add it, or replace the one with the same id. */
+export function putRow<K extends RowKind>(kind: K, item: RowTypes[K], delayMs = 0) {
+  (s.rows[kind] as Map<string, RowTypes[K]>).set(item.id, item);
+  saveRow(kind, item, delayMs);
+}
+/** Delete it, for good. */
+export function dropRow<K extends RowKind>(kind: K, item: RowTypes[K]) { s.rows[kind].delete(item.id); saveRow(kind, item); }
+function saveRow<K extends RowKind>(kind: K, item: RowTypes[K], delayMs = 0) {
+  const now = () => row(kind, item.id);
+  save("row", rowSaveKey(kind, item.id), (now() ? "" : "Delete ") + ROWS[kind].label(item), now() ? { t: kind, item: now() } : { t: kind, item, gone: true }, async () => {
+    const x = now();
+    if (x) await upsertOne(ROWS[kind].table, toRow(kind, x, userId), "id");
+    else await deleteWhere(ROWS[kind].table, { id: item.id });
+  }, delayMs);
+}
+/** Write a lot at once (an import, a Garmin sync). Needs signal: nothing changes on screen
+    until the database has confirmed every one. */
+export async function putMany<K extends RowKind>(kind: K, items: RowTypes[K][], onConflict = "id"): Promise<void> {
+  const who = userId;
+  const saved = await upsertMany(ROWS[kind].table, items.map((x) => { const r = toRow(kind, x, who); if (onConflict !== "id") { delete r.id; delete r.created_at; } return r; }), onConflict);
+  if (userId !== who) return;
+  for (const r of saved) (s.rows[kind] as Map<string, unknown>).set(String(r.id), toItem(kind, r));
+  version++; copySoon(); emit();
 }
 
 // ---------------- notes for the coach ----------------

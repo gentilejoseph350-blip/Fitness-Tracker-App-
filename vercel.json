@@ -4,7 +4,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "git": { "deploymentEnabled": { "claude/fat2fit-stage-1": false } },
-  "functions": { "api/chat.js": { "maxDuration": 60 } },
+  "functions": { "api/chat.js": { "maxDuration": 120 }, "api/read.js": { "maxDuration": 120 } },
   "headers": [
     {
       "source": "/sw.js",

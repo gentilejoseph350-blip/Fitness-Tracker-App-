@@ -1,8 +1,9 @@
 /* everydayFoods.ts — the foods people actually log, with a plain name and a typical portion.
    The numbers themselves come from the UK government table (ukFoods.json), by its code.
    Portions are typical UK sizes, not measurements, so the app calls them "about".
-   To add one: find its code in ukFoods.json and add a line: code, name, what one is, grams or ml. */
-export const EVERYDAY: [code: string, name: string, serving: string, amount: number][] = [
+   To add one: find its code in ukFoods.json and add a line: code, name, what one is, grams or ml,
+   and any other words people might type for it. */
+export const EVERYDAY: [code: string, name: string, serving: string, amount: number, also?: string][] = [
   // eggs
   ["12-940", "Egg, boiled", "medium egg", 50], ["12-944", "Egg, fried", "egg", 60], ["12-943", "Egg, poached", "medium egg", 50],
   ["12-963", "Egg, scrambled", "egg", 60], ["12-937", "Egg, raw", "medium egg", 50], ["12-938", "Egg white, raw", "egg white", 33],
@@ -10,7 +11,7 @@ export const EVERYDAY: [code: string, name: string, serving: string, amount: num
   // bread
   ["11-980", "White bread", "slice", 40], ["11-1001", "White toast", "slice", 33], ["11-981", "Wholemeal bread", "slice", 40], ["11-982", "Wholemeal toast", "slice", 34],
   ["11-971", "Brown bread", "slice", 40], ["11-1006", "Bread roll, white", "roll", 55], ["11-986", "Bread roll, wholemeal", "roll", 55], ["11-970", "Bagel", "bagel", 85],
-  ["11-925", "Tortilla wrap", "large wrap", 62], ["11-989", "Crumpet, toasted", "crumpet", 50], ["11-542", "English muffin, toasted", "muffin", 65], ["11-988", "Croissant", "croissant", 60],
+  ["11-925", "Tortilla wrap", "large wrap", 62, "tortilla"], ["11-989", "Crumpet, toasted", "crumpet", 50], ["11-542", "English muffin, toasted", "muffin", 65], ["11-988", "Croissant", "croissant", 60],
   ["11-937", "Garlic bread", "slice", 25],
   // breakfast
   ["11-788", "Porridge oats, dry", "serving", 40], ["11-1108", "Porridge, made with whole milk", "bowl", 240], ["11-1106", "Porridge, made with milk and water", "bowl", 240], ["11-1107", "Porridge, made with water", "bowl", 240],
@@ -67,5 +68,5 @@ export const EVERYDAY: [code: string, name: string, serving: string, amount: num
   // drinks
   ["17-169", "Tea, with semi-skimmed milk", "mug", 260], ["17-165", "Black tea", "mug", 260], ["17-157", "Coffee, with semi-skimmed milk", "mug", 260], ["17-833", "Black coffee", "mug", 260], ["17-632", "Latte or cappuccino", "medium", 350],
   ["14-329", "Orange juice", "small glass", 150], ["14-331", "Apple juice", "small glass", 150], ["17-747", "Smoothie", "glass", 250], ["17-175", "Cola", "can", 330], ["17-505", "Diet cola", "can", 330], ["17-179", "Lemonade", "can", 330], ["17-672", "Energy drink", "can", 250],
-  ["17-751", "Lager, premium", "pint", 568], ["17-749", "Lager, standard", "pint", 568], ["17-506", "Bitter", "pint", 568], ["17-767", "Guinness", "pint", 568], ["17-222", "Dry cider", "pint", 568], ["17-752", "Red wine", "medium glass", 175], ["17-755", "White wine, dry", "medium glass", 175], ["17-247", "Spirits, 40%", "single", 25],
+  ["17-751", "Lager, premium", "pint", 568, "beer"], ["17-749", "Lager, standard", "pint", 568, "beer"], ["17-506", "Bitter", "pint", 568, "beer"], ["17-767", "Guinness", "pint", 568, "beer stout"], ["17-222", "Dry cider", "pint", 568], ["17-752", "Red wine", "medium glass", 175], ["17-755", "White wine, dry", "medium glass", 175], ["17-247", "Spirits, 40%", "single", 25, "vodka gin whisky rum shot"],
 ];

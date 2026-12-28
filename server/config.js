@@ -40,8 +40,8 @@ export function costMicros([inPrice, outPrice], usage) {
   const input = (usage.input_tokens || 0) + 1.25 * (usage.cache_creation_input_tokens || 0) + 0.1 * (usage.cache_read_input_tokens || 0);
   return Math.ceil(input * inPrice + (usage.output_tokens || 0) * outPrice);
 }
-/* The most a request could cost: every 2 characters counted as a token (really about 3–4)
-   and the longest possible reply. */
-export function worstCaseMicros([inPrice, outPrice], chars) {
-  return Math.ceil((chars / 2) * 1.25 * inPrice + MAX_OUTPUT_TOKENS * outPrice);
+/* The most a request could cost: every 2 characters counted as a token (really about 3–4),
+   any pictures at their largest, and the longest possible reply. */
+export function worstCaseMicros([inPrice, outPrice], chars, maxOutput = MAX_OUTPUT_TOKENS, mediaTokens = 0) {
+  return Math.ceil((chars / 2 + mediaTokens) * 1.25 * inPrice + maxOutput * outPrice);
 }

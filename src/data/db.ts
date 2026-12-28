@@ -19,6 +19,19 @@ export async function upsertOne(table: string, row: Row, onConflict: string): Pr
   if (!data || data.length !== 1) throw new Error("The database didn't confirm the save.");
   return data[0] as Row;
 }
+/** The same for many rows, 500 at a time. Hands back the rows as the database has them. */
+export async function upsertMany(table: string, rows: Row[], onConflict: string): Promise<Row[]> {
+  const out: Row[] = [];
+  for (let i = 0; i < rows.length; i += 500) {
+    await needLogin();
+    const chunk = rows.slice(i, i + 500);
+    const { data, error } = await supabase.from(table).upsert(chunk, { onConflict }).select();
+    if (error) throw dbError(error);
+    if (!data || data.length !== chunk.length) throw new Error("The database didn't confirm every row.");
+    out.push(...(data as Row[]));
+  }
+  return out;
+}
 /** Delete the rows that match every value. Fine if there are none: gone is gone. */
 export async function deleteWhere(table: string, match: Record<string, string | number>): Promise<void> {
   if (!Object.keys(match).length) throw new Error("Refusing to delete without saying what.");
