@@ -1,7 +1,8 @@
 # FAT2FIT
 
 A personal training hub that installs to the iPhone home screen (a PWA): today's session,
-quick logging, a food diary, an editable training plan, and an optional built-in coach (Claude).
+quick logging, a food diary, an editable training plan, pictures to share, and an optional
+built-in coach (Claude).
 All data lives in a Supabase database. The phone keeps only the login, entries that haven't
 been sent yet, and a copy of recent data so the app opens with no signal.
 
@@ -55,6 +56,10 @@ app, which keeps it in your own database.
 - **Progress photos** are files in a private Supabase Storage folder, plus a row each in
   `progress_photos`. Only the owner's login can open them, there are no public links, and they
   are never kept on the phone. Deleting removes the file first, then the row.
+- **Share pictures** are drawn on the phone (`src/lib/poster.ts`) and handed to its share sheet.
+  Nothing is uploaded. What may go on one is decided in one place, `src/data/share.ts`: weight and
+  health figures only if you turn them on for that picture, and never notes, places or Garmin's
+  activity names.
 - **Export / Import:** Settings → *Export my data* reads every table from the database
   and saves one JSON file, or a .zip with the photos beside it if there are any. *Import a
   file* restores either (adds or overwrites rows, never deletes). Backups from the old
@@ -170,7 +175,7 @@ psql -d <scratch-db> -f supabase/tests/local_auth_stub.sql \
 ```
 index.html                 app shell (Vite entry)
 src/main.tsx, App.tsx      start-up, login gate, screens + tab bar
-src/views/                 Today, Session, Food, Coach, Plan, Progress (the dashboard), Review (weekly check-in), Lifts, Body, Photos, History, Garmin, Settings, Fresh (start again), Login
+src/views/                 Today, Session, Food, Coach, Plan, Progress (the dashboard), Review (weekly check-in), Lifts, Body, Photos, History, Garmin, Share, Settings, Fresh (start again), Login
 src/components/            shared pieces: chart, swap, set, food, check-in and plan forms, scanner, rest timer, save status
 src/data/store.ts          the app's data while it's open, and what each change does
 src/data/tables.ts         what each food, photo and Garmin row looks like, both ways
@@ -182,6 +187,7 @@ src/data/photos.ts         progress photos: the file and its row kept in step
 src/data/exportImport.ts   export all data / import an export
 src/data/figures.ts        what a week, a month or the plan adds up to. The dashboard, check-in and coach all use it
 src/data/review.ts         the weekly check-in: gathers the facts, and does what you choose
+src/data/share.ts          what a share picture may say about a session, a best, a week or a month
 src/data/garmin.ts         fetching from Garmin, and which session each activity belongs to
 src/data/home.ts           the parts of the Today screen, their order and which are shown
 src/data/coachApi.ts       talks to /api/chat
@@ -198,6 +204,7 @@ src/lib/checkins.ts        check-in results, and what a blood pressure reading m
 src/lib/bodyscan.ts        reads InBody files, and spots figures that don't agree
 src/lib/charts.ts          the sums behind the charts: round numbers, dates, nearest day
 src/lib/food.ts            amounts, units and totals
+src/lib/poster.ts          draws the share pictures
 src/lib/rest.ts            the rest timer
 src/lib/supabase.ts        the database connection (env vars, 15 s timeout)
 src/pwa.ts                 service worker registration + safe auto-update

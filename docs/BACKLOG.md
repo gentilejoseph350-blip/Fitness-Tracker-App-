@@ -39,11 +39,12 @@ Could not be checked from here:
 
 Known, and safe to leave for now:
 
+- The repo is public. Making it private would hide it, but Vercel's free plan then only builds commits made by the Vercel account's owner, so updates pushed by Claude would stop going live. Sort that out first.
 - `npm audit` lists 4 moderate notices about `glob` and `minimatch`. They're tools used while building the app, not part of what runs on the phone. The only fix offered today is a step back to an older version of the build plugin. Look again at the next stage.
 
-## Stage 2: the rest of the app
+## Stage 2: the rest of the app (all four parts live 28 December 2026)
 
-Built in four parts, each put live once it's tested: coach and food, body and photos, Garmin
+Built in four parts, each put live once it was tested: coach and food, body and photos, Garmin
 and dashboards, sharing and polish. All four use one database file,
 `supabase/migrations/20261229000000_stage2.sql`. Until that's been run, the app keeps working
 as before and the Today screen shows what to do.
@@ -137,8 +138,32 @@ If Garmin does refuse: wait a few days and try again first. The fallback, not bu
 
 ### Part 4: sharing and polish
 
-- [ ] Share images for a session, a personal best, a week or a month.
-- [ ] Strava: posting straight to it needs a paid Strava subscription, so it isn't built. The share sheet covers it, and Garmin can send activities to Strava by itself for free.
+Done:
+
+- [x] **Share pictures** for a session, a personal best, a week or a month, in the right shape for a story or a post. Dark, yellow, or on a photo of your own. They go to the iPhone's share sheet.
+- [x] A share button wherever you'd want one: a finished session, Today, Progress, Lifts and the weekly check-in.
+- [x] Your weight, heart rate, calories, sleep, resting heart rate and steps are off unless you turn them on, and only for that one picture. Your notes, places and the names Garmin gives activities are never offered.
+- [x] **Personal bests**, worked out from your whole history and shown on Today the day you set one.
+- [x] A last pass over every screen, on small and large phones. A heavy weight is always shown in full, only the next session is yellow on Today, and what you saved a second before locking the phone is still there next time with no signal.
+- [x] Strava checked. Posting straight to it isn't built: see below.
+
+How some of it works, so it isn't a surprise:
+
+- A personal best is a set that beats every day before it, for weight and reps together, or a tested one-rep max that beats your last. The first time you do a lift isn't one, and neither is anything on a lighter day.
+- With no signal there are no personal bests, because the phone only holds 90 days.
+- The picture is drawn on the phone and nothing is uploaded. A photo you put behind it isn't kept.
+- If the share sheet doesn't open, hold your finger on the picture to save it.
+
+**Posting straight to Strava** (checked December 2026):
+
+- It's possible, but since June 2026 an app can only be registered by someone who pays for Strava. [Strava's own guide](https://developers.strava.com/docs/getting-started/) says "A Strava subscription is a prerequisite for creating an app". It's the normal subscription: US $11.99 a month or $79.99 a year on [Strava's price page](https://www.strava.com/pricing). The last UK price found was £8.99 a month or £54.99 a year, from 2023.
+- Even then, it [takes activity files, not pictures](https://developers.strava.com/docs/uploads/). So it would only repeat what Garmin already does for free.
+- Free instead: connect Garmin to Strava once, in Garmin Connect, and activities arrive by themselves. To add a picture, save it, then in Strava open the activity, three dots, Edit Activity, Add Photos.
+- If it's ever wanted: it needs the subscription, an app registered on Strava, a server function that keeps its secret, and a Connect button in Settings.
+
+Could not be checked from here:
+
+- **On a real iPhone:** the share sheet itself, which apps it offers for a picture, and holding a picture to save it. The pictures were made and checked in a desktop browser at iPhone size.
 
 ## Not in this version
 
