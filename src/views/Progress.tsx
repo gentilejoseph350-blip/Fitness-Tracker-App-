@@ -9,7 +9,7 @@ import { Chart } from "../components/Chart";
 import { Choice, ICONS } from "../components/common";
 import { ReviewCard } from "../components/ReviewCard";
 import { sessionHref, useGarmin } from "../components/Watch";
-import { figureText, hoursText } from "../lib/checkins";
+import { figureText, hoursText, tileText } from "../lib/checkins";
 import { addDays, dayDate, isDate, mondayOf, relativeDate, shortDate, todayDate, weekday } from "../lib/dates";
 import { goalWeight } from "../lib/plan";
 import { setsText } from "../lib/training";
@@ -56,7 +56,7 @@ const inThis = (p: Period) => (p.kind === "plan" ? "yet" : p.name === "This week
 const weekOf = (d: string) => "week of " + shortDate(mondayOf(d));
 
 // ---------------- training ----------------
-const TYPES = [["weights", "weights", "weights"], ["class", "class", "classes"], ["swim", "swim", "swims"], ["cardio", "cardio", "cardio"]];
+const TYPES = [["weights", "weights session", "weights sessions"], ["class", "class", "classes"], ["swim", "swim", "swims"], ["cardio", "cardio session", "cardio sessions"]];
 function Training({ p, today }: { p: Period; today: string }) {
   const mine = sessionsIn(p.from, p.to), minutes = minutesIn(mine), aim = aimIn(p.from, p.kind === "week" ? p.to : p.upTo), on = new Set(mine.map((w) => w.date));
   const kinds = TYPES.flatMap(([t, one, many]) => { const n = mine.filter((w) => w.type === t).length; return n ? [n + " " + (n === 1 ? one : many)] : []; }).join(", ");
@@ -145,7 +145,7 @@ function Recovery({ p }: { p: Period }) {
   const moved = (y: (typeof all)[number]) => { const by = y.was ? y.now.value - y.was.value : null; return by == null ? y.now.n + (["sleep", "hrv"].includes(y.m.id) ? " night" : " day") + (y.now.n === 1 ? "" : "s") : y.m.id === "sleep" ? (Math.abs(by) < 1 / 12 ? "no change" : (by > 0 ? "up " : "down ") + hoursText(Math.abs(by))) : Math.round(by) === 0 ? "no change" : (by > 0 ? "up " : "down ") + n0(Math.abs(by)); };
   return (
     <Part id="recovery" title="Sleep and recovery" href="#/garmin" more="Garmin">
-      <div className="figures" role="group" aria-label="What to chart">{all.map((y) => <button key={y.m.id} aria-pressed={y === x} data-testid={"metric-" + y.m.id} onClick={() => setWant(y.m.id)}><span>{y.m.name}</span><b>{y.m.text(y.now.value).replace(/ (min|bpm|ms)$/, "")}</b><span>{moved(y)}</span></button>)}</div>
+      <div className="figures" role="group" aria-label="What to chart">{all.map((y) => <button key={y.m.id} aria-pressed={y === x} data-testid={"metric-" + y.m.id} onClick={() => setWant(y.m.id)}><span>{y.m.name}</span><b>{tileText(y.m.text(y.now.value))}</b><span>{moved(y)}</span></button>)}</div>
       <Chart label={m.name + (long ? ", average for each week" : ", day by day")} {...(bars ? { bars: line } : { lines: [line] })} limits={steps.length && steps.every((s) => s === steps[0]) ? [{ value: steps[0], name: "Target " + n0(steps[0]) }] : []} from={p.from} to={long ? undefined : p.to} span={long ? 7 : 1} least={m.least} text={m.text} axis={m.axis} when={long ? weekOf : undefined} list
         say={(d) => [m.text(points.find((q) => q.date === d)!.value), long ? "average, " + weekOf(d) : m.id === "sleep" ? "night to " + relativeDate(d, todayDate()) : relativeDate(d, todayDate())]} />
       <About m={m} p={p} />

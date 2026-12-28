@@ -17,7 +17,7 @@ import { NoPlan } from "./Plan";
 import { addDays, dayDate, daysBetween, longDate, relativeDate, todayDate } from "../lib/dates";
 import { blockOn, phaseOn, schemeText, snapshotOf, weekOn, type Block, type Phase, type Plan, type PlanSession } from "../lib/plan";
 import { span, weekAverage, type Done } from "../lib/training";
-import { CHECKS, hoursText, isCheckKind, pressureAverage, pressureLevel, pressureNote, resultText, whatFor, type CheckKind } from "../lib/checkins";
+import { CHECKS, hoursText, isCheckKind, pressureAverage, pressureLevel, pressureNote, resultText, tileText, whatFor, type CheckKind } from "../lib/checkins";
 
 export function openSession(planKey: string, date: string) { location.hash = "#/session/" + encodeURIComponent(Store.sessionKeyFor(planKey, date)); }
 
@@ -130,7 +130,7 @@ function Recovery({ today }: { today: string }) {
   const notes = told ? "" : [s && hoursText(Math.abs(s)) + (s > 0 ? " more sleep than usual" : " less sleep than usual"), h && "resting heart rate " + Math.round(Math.abs(h)) + " " + word(h) + " usual", v && "HRV " + word(v) + " usual"].filter((x): x is string => !!x).join(", ");
   return (
     <a className="targets nights" href="#/progress" data-testid="recovery" aria-label="Sleep and recovery. Open Progress.">
-      <div><b>{sleep == null ? "–" : hoursText(sleep).replace(/ min$/, "")}</b><span>sleep</span></div>
+      <div><b>{sleep == null ? "–" : tileText(hoursText(sleep))}</b><span>sleep</span></div>
       <div><b>{g?.hr_rest || "–"}</b><span>resting heart rate</span></div>
       <div><b>{g?.hrv || "–"}</b><span>HRV</span></div>
       {notes && <p className="dim">{notes.replace(/^./, (c) => c.toUpperCase())}.</p>}

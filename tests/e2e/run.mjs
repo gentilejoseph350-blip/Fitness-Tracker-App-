@@ -698,7 +698,7 @@ async function byHand() {
     await page.getByRole("switch", { name: "Show This fortnight" }).click();
     await shot(page, "55-arrange", false);
     await dialog.getByRole("button", { name: "Done" }).click(); await expectSaved(page);
-    assert.deepEqual(db.user_settings[0].prefs.home, { order: ["targets", "session", "block", "weight", "checkin"], hidden: ["block"] });
+    assert.deepEqual(db.user_settings[0].prefs.home, { order: ["targets", "session", "recovery", "review", "block", "weight", "checkin"], hidden: ["block"] });
     await page.reload(); await page.getByTestId("pick").waitFor();
     assert.equal(await page.getByText("of 10 sessions").count(), 0);
     await page.getByTestId("arrange").click(); await page.getByRole("switch", { name: "Show This fortnight" }).click(); await dialog.getByRole("button", { name: "Done" }).click();
@@ -1004,7 +1004,7 @@ async function theCoach() {
 
   await step("the coach can change what the Today screen shows", async () => {
     await page.goto(BASE + "/#/coach");
-    await ask("Put my weight at the top and hide the fortnight bit", words("Done like this?"), tool("arrange_home", { show: ["weight", "targets", "session", "checkin"], why: "You asked." }));
+    await ask("Put my weight at the top and hide the fortnight bit", words("Done like this?"), tool("arrange_home", { show: ["weight", "targets", "session", "recovery", "review", "checkin"], why: "You asked." }));
     await lastCard().getByText("Hides: This fortnight").waitFor(); await lastCard().getByTestId("confirm").click(); await expectSaved(page);
     await page.goto(BASE + "/#/today");
     const [w, t] = await Promise.all([page.locator(".weigh").boundingBox(), page.locator(".targets").boundingBox()]);
@@ -1459,7 +1459,7 @@ async function photos() {
 
   await step("photos: a picture that never made it into the list is found again", async () => {
     const id = "44444444-0000-4000-8000-000000000001"; files.set(USER.id + "/" + id + ".jpg", { bytes: await picture(page, "#999999"), type: "image/jpeg", at: add(TODAY, -5) + "T10:00:00Z" });
-    await page.goto(BASE + "/#/today"); await page.goto(BASE + "/#/photos");
+    await page.goto(BASE + "/#/today"); await page.getByTestId("arrange").waitFor(); await page.goto(BASE + "/#/photos");
     await until("adopted", () => db.progress_photos.some((p) => p.id === id && p.pose === "other" && p.taken_on === add(TODAY, -5)));
   });
 
@@ -1540,7 +1540,7 @@ async function garmin() {
   });
 
   await step("it goes back 3 months when asked, and fetches by itself after 3 hours, not before", async () => {
-    await go("garmin"); await page.getByRole("button", { name: "Get 3 more months" }).click(); await until("older days", () => db.garmin_days.length === 63); await expectSaved(page);
+    await go("garmin"); const older = page.getByRole("button", { name: "Get 3 more months" }); await older.click(); await until("older days", async () => db.garmin_days.length === 63 && (await older.isEnabled())); await expectSaved(page);
     const n = g.asked.length; await clock("15:30"); await page.reload(); await page.getByTestId("garmin-on").waitFor(); await page.waitForTimeout(500); assert.equal(g.asked.length, n, "too soon");
     await clock("16:45"); g.days.set(SUNDAY, garminDay(0, { sleepHours: 4.7, rest: 66, hrv: 45, hours: 15, steps: 10400 }));
     await page.reload(); await page.getByTestId("garmin-on").getByText(/today at 16:45/).waitFor(); await expectSaved(page);
@@ -1557,7 +1557,7 @@ async function garmin() {
 
   await step("the dashboard: a week, a month and the plan, all from the same figures", async () => {
     await go("progress"); const part = (id) => page.getByTestId("dash-" + id);
-    await part("training").getByText(/sessions of about 6 planned/).waitFor(); await part("training").getByText(/2 h 49 min in all\. 1 weights, 2 classes\./).waitFor(); await part("strength").getByText("Personal best").waitFor();
+    await part("training").getByText(/sessions of about 6 planned/).waitFor(); await part("training").getByText(/2 h 49 min in all\. 1 weights session, 2 classes\./).waitFor(); await part("strength").getByText("Personal best").waitFor();
     await part("weight").getByText(/^Down .* kg on the week before\. .* above your goal\.$/).waitFor(); await part("food").getByText(/less than you burned/).waitFor(); await part("composition").getByText("17.9%").waitFor(); await shot(page, "77-week");
     await page.getByTestId("metric-hr").click(); await part("recovery").locator("figcaption").getByText("66 bpm").waitFor(); await part("recovery").getByText("Show the numbers").click(); await part("recovery").getByRole("cell", { name: "66 bpm" }).waitFor();
     await page.getByRole("button", { name: "The week before" }).click(); await page.getByTestId("period").getByText("Last week").waitFor(); await part("training").getByText(/^4 sessions of about 6 planned$/).waitFor();

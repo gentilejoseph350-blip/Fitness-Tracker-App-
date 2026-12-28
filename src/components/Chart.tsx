@@ -80,7 +80,7 @@ export function Chart({ label, lines = [], bars, limits = [], span = 1, from, to
     <figure className="chart" data-testid={testId}>
       <figcaption>
         {said[0] && <b className="bignum">{said[0]}</b>}<span className="dim">{said[1]}</span>
-        {series.length > 1 && <span className="keys">{series.map((s) => { const v = on(s, day); return <span key={s.name}><i style={{ background: colour(s) }} />{v != null && !say && <b>{text(v)}</b>} {s.name}</span>; })}</span>}
+        {series.length > 1 && <span className="keys">{series.map((s) => { const v = on(s, day); return <span key={s.name}><i style={{ background: colour(s) }} />{v != null && !say && <b>{text(v)}</b>} {v == null && !say ? s.name + ", no figure" : s.name}</span>; })}</span>}
       </figcaption>
       {plotted && <div ref={box} className="plot" tabIndex={0} role="slider" aria-label={label} aria-valuemin={1} aria-valuemax={dates.length} aria-valuenow={at + 1} aria-valuetext={[said.join(", "), ...(series.length > 1 && !say ? series.map((s) => { const v = on(s, day); return v == null ? "" : s.name + " " + text(v); }) : [])].filter(Boolean).join(", ")}
         onPointerDown={point} onPointerMove={point} onPointerLeave={(e) => { if (e.pointerType === "mouse") setPicked(null); }} onBlur={() => setPicked(null)} onKeyDown={step}>

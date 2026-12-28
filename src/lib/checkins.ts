@@ -78,6 +78,8 @@ export function resultProblem(kind: CheckKind, r: Record<string, number>): strin
   return kind === "blood_pressure" && r.diastolic >= r.systolic ? "The top number should be bigger than the bottom one." : null;
 }
 /** 7.5 → "7 h 30 min" */
+/** The same without its last unit, for a big figure with its name underneath: "7 h 05". */
+export const tileText = (text: string) => text.replace(/ (bpm|ms)$/, "").replace(/^(\d+ h) (\d+) min$/, (_, h: string, m: string) => h + " " + m.padStart(2, "0"));
 export function hoursText(h: number): string { const m = Math.round(h * 60); return (m >= 60 ? Math.floor(m / 60) + " h" + (m % 60 ? " " : "") : "") + (m % 60 || m < 60 ? (m % 60) + " min" : ""); }
 
 /** One figure with its unit: "33.4 kg", "18%". */
