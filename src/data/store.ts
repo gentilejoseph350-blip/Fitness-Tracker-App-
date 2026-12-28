@@ -487,20 +487,30 @@ export function adjustSession(session: string, date: string, minutes: number, li
   if (was && was.from === was.to) undoChange(was.id);   // a whole lighter week stays, with this day on top of it
   return changePlan(body, date, date, source);
 }
+const allLighter = (today: string) => (uncut(today)?.sessions || []).flatMap((x) => { const body = x.type === "weights" ? adjustment(x.key, today, 0, true) : null; return body?.kind === "adjust_session" && body.payload.keep.length ? [body] : []; });
+/** Why the week can't be made lighter, or null. */
+export function lighterWeekBlocked(): string | null {
+  const today = todayDate(), todo = allLighter(today);
+  return !planOn(today) ? "Load your training plan first." : !todo.length ? "There are no weights sessions in your plan to make lighter." : todo.map((b) => changeBlocked(b, today)).find(Boolean) || null;
+}
 /** The next 7 days with lighter weights and a set fewer, for every weights session. */
 export function lighterWeek(source: "app" | "chat" = "app"): string[] {
-  const today = todayDate(), p = uncut(today), last = p && (addDays(today, 6) < p.endsOn ? addDays(today, 6) : p.endsOn);
-  const todo = (p?.sessions || []).flatMap((x) => { const body = x.type === "weights" ? adjustment(x.key, today, 0, true) : null; return body?.kind === "adjust_session" && body.payload.keep.length ? [body] : []; });
-  if (!todo.length) throw new Error("There are no weights sessions in your plan to make lighter.");
-  for (const b of todo) { const no = changeBlocked(b, today); if (no) throw new Error(no); }
+  const no = lighterWeekBlocked();
+  if (no) throw new Error(no);
+  const today = todayDate(), end = uncut(today)!.endsOn, last = addDays(today, 6) < end ? addDays(today, 6) : end, todo = allLighter(today);
   for (const c of planChanges()) if (c.kind === "adjust_session" && c.from !== c.to && isLive(c, today)) undoChange(c.id);
   return todo.map((b) => changePlan(b, today, last, source));
 }
+/** Why the plan can't move back by that much, or null. */
+export function pushBackBlocked(days: number): string | null {
+  const today = todayDate(), p = planOn(today), body = p && pushedBack(p, today, days);
+  return body ? changeBlocked(body, today) : "There's nothing to move: today isn't inside your plan.";
+}
 /** Move the rest of the plan back, to do what you missed again. */
 export function pushBack(days: number, source: "app" | "chat" = "app"): string {
-  const today = todayDate(), p = planOn(today), body = p && pushedBack(p, today, days);
-  if (!body) throw new Error("There's nothing to move: today isn't inside your plan.");
-  return changePlan(body, today, null, source);
+  const no = pushBackBlocked(days), today = todayDate();
+  if (no) throw new Error(no);
+  return changePlan(pushedBack(planOn(today)!, today, days)!, today, null, source);
 }
 /** Moves still to come (or due today) that you haven't done yet. */
 export function moves(today: string): Move[] {

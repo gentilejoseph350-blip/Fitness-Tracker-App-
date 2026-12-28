@@ -5,26 +5,10 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { examplePlan } from "./fixtures/example-plan.mjs";
 
 type Row = Record<string, unknown>;
-const db = vi.hoisted(() => ({ tables: {} as Record<string, Record<string, unknown>[]> }));
-vi.mock("../src/lib/supabase", () => ({ needLogin: async () => {}, forgetLogin: async () => {}, friendlyError: (e: Error) => e.message, isNoConnection: () => false, supabase: {} }));
-vi.mock("../src/data/phone", () => ({ HERE: "this phone", working: () => true, hold: async (_u: string, _h: unknown, done: (ok: boolean) => void) => done(true), release: async () => {}, held: async () => [], copyOf: async () => null, keepCopy: async () => {}, wipe: async () => {} }));
-vi.mock("../src/data/db", () => {
-  const t = (name: string) => (db.tables[name] ||= []);
-  const put = (name: string, row: Row, on: string) => {
-    const keys = on.split(","), i = t(name).findIndex((r) => keys.every((k) => String(r[k]) === String(row[k])));
-    const next = structuredClone({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...(i >= 0 ? t(name)[i] : {}), ...row });
-    if (i >= 0) t(name)[i] = next; else t(name).push(next);
-    return next;
-  };
-  const drop = (name: string, gone: (r: Row) => boolean) => { const out = t(name).filter(gone); db.tables[name] = t(name).filter((r) => !gone(r)); if (name === "workouts") db.tables.sets = t("sets").filter((x) => !out.some((w) => w.id === x.workout_id)); };
-  return {
-    isClash: () => false, isOrphan: () => false, findId: async () => null,
-    fetchAll: async (name: string) => structuredClone(t(name)), fetchIfThere: async (name: string) => structuredClone(t(name)),
-    upsertOne: async (name: string, row: Row, on: string) => put(name, row, on), upsertMany: async (name: string, rows: Row[], on: string) => rows.map((r) => put(name, r, on)),
-    deleteWhere: async (name: string, m: Row) => drop(name, (r) => Object.entries(m).every(([k, v]) => String(r[k]) === String(v))),
-    deleteUpTo: async (name: string, col: string, until: string, w: { only?: Row; not?: Row } = {}) => drop(name, (r) => String(r[col]) <= until && Object.entries(w.only || {}).every(([k, v]) => r[k] === v) && Object.entries(w.not || {}).every(([k, v]) => r[k] !== v)),
-  };
-});
+vi.mock("../src/lib/supabase", async () => (await import("./fixtures/memory-db")).supabase);
+vi.mock("../src/data/phone", async () => (await import("./fixtures/memory-db")).phone);
+vi.mock("../src/data/db", async () => (await import("./fixtures/memory-db")).database);
+import { db } from "./fixtures/memory-db";
 import * as Store from "../src/data/store";
 import { actionProblem, carryOut, describeAction, takeBack, type ChatAction } from "../src/coach/actions";
 import { buildCatalogue, buildContext, recentDecisions } from "../src/coach/context";
@@ -53,6 +37,8 @@ const SENT: Record<ChatAction["type"], Row> = {
   log_bodyweight: { date: today, kg: 81.2 },
   log_result: { what: "blood_pressure", date: today, figures: [{ name: "systolic", value: 142 }, { name: "diastolic", value: 88 }], note: "" },
   short_session: { session: "push", date: today, minutes: 30, lighter: true, why: "You're short on time." },
+  lighter_week: { why: "Five hard weeks in a row." },
+  push_plan_back: { weeks: 1, why: "You were ill all week." },
   swap_exercise: { target: "legs-a/squat", exercise: press, from: today, only_that_day: false, why: "It's easier on your knee." },
   add_exercise: { session: "push", exercise: { ...press, name: "Face pull" }, from: today, only_that_day: false, why: "Your shoulders need it." },
   remove_exercise: { target: "push/raise", from: today, only_that_day: false, why: "You asked." },
@@ -155,6 +141,20 @@ describe("what the cards say and do", () => {
     expect(s(today).minutes).toBe(45); expect(s(today).ease).toBeUndefined();
     expect(Store.planChanges().filter((c) => c.kind === "adjust_session" && !c.undoneAt)).toHaveLength(1);
   });
+  test("a lighter week: every weights session for 7 days, then back to normal, and undone in one go", async () => {
+    const a = card("lighter_week"), ease = (d: string) => Store.planOn(d)!.sessions.map((s) => s.ease ?? 1);
+    carryOut(a);
+    expect(ease(today)).toEqual([0.9, 0.9, 1, 1, 1]); expect(ease(day(6))).toEqual([0.9, 0.9, 1, 1, 1]); expect(ease(day(7))).toEqual([1, 1, 1, 1, 1]);
+    expect(Store.planChanges().filter((c) => !c.undoneAt)).toHaveLength(2);
+    takeBack(a); await settled();
+    expect(Store.planChanges().filter((c) => !c.undoneAt)).toHaveLength(0);
+  });
+  test("moving the plan back says when it will end, and won't go further than 8 weeks", () => {
+    const a = card("push_plan_back", { weeks: 2 }), ends = Store.planOn(today)!.endsOn;
+    expect(describeAction(a)).toMatchObject({ title: "Move your plan back 2 weeks" }); expect(words(a)).toMatch(/those weeks again/);
+    carryOut(a); expect(Store.planOn(today)!.endsOn).toBe(addDays(ends, 14));
+    expect(actionProblem(card("push_plan_back", { weeks: 0 }))).toMatch(/1 to 8 weeks/); expect(actionProblem(card("push_plan_back", { weeks: 9 }))).toMatch(/1 to 8 weeks/);
+  });
   test("new phases: the one you're in keeps its start, and later ones follow on", () => {
     carryOut(card("set_phases"));
     expect(Store.planOn(today)!.phases.map((f) => [f.id, f.from, f.to])).toEqual([["one", start, day(20)], ["holiday", day(21), day(27)]]);
@@ -223,7 +223,7 @@ describe("what the coach is told", () => {
 describe("the Today screen", () => {
   test("keeps your order, hides what you hid, and a new part turns up in its usual place", () => {
     setHome([{ id: "weight", shown: true }, { id: "targets", shown: true }, { id: "session", shown: false }]);
-    expect(homeParts().map((p) => p.id + (p.shown ? "" : " off"))).toEqual(["weight", "targets", "session off", "block", "checkin"]);
+    expect(homeParts().map((p) => p.id + (p.shown ? "" : " off"))).toEqual(["weight", "targets", "session off", "recovery", "review", "block", "checkin"]);
   });
 });
 

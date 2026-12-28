@@ -2,13 +2,13 @@
 import { useState } from "react";
 import * as Review from "../data/review";
 import * as Store from "../data/store";
-import { goBack, ICONS, toast } from "../components/common";
+import { goBack, ICONS, tie, toast } from "../components/common";
 import { UpdateNeeded } from "../components/UpdateNeeded";
 import { useGarmin } from "../components/Watch";
 import { dayDate } from "../lib/dates";
 import type { Choice } from "../lib/review";
 
-const Lines = ({ list }: { list: Review.Line[] }) => <div className="list tight">{list.map((l, i) => <a key={i} className="listrow" href={l.href}><span><b>{l.name}</b><span>{l.text.replace(/^./, (c) => c.toUpperCase())}</span></span></a>)}</div>;
+const Lines = ({ list }: { list: Review.Line[] }) => <div className="list tight">{list.map((l, i) => <a key={i} className="listrow" href={l.href}><span><b>{l.name}</b><span>{tie(l.text.replace(/^./, (c) => c.toUpperCase()))}</span></span></a>)}</div>;
 
 export function ReviewView() {
   useGarmin();
@@ -27,7 +27,7 @@ export function ReviewView() {
           <a className="btn wide" href="#/coach/pain">Ask the coach for a swap</a></section>}
         <section className="panel" data-testid="advice">
           {r.chosen ? <><h2>What you chose</h2><p>{r.chosen}.</p>{done?.undo ? <button className="btn wide" onClick={undo}>Undo</button> : <p className="dim">Changes to your plan can be undone on the <a href="#/plan">Plan screen</a>.</p>}</>
-            : <><p className="kicker">One suggestion</p><h2>{a.title}</h2><p>{a.why}</p>
+            : <><p className="kicker">One suggestion</p><h2>{a.title}</h2><p>{tie(a.why)}</p>
               {a.choices.length > 0 && <div className="list">{a.choices.map((c) => {
                 const words = <><span><b>{c.label}</b>{c.note && <span className="dim">{c.note}</span>}</span><span className="chev">{ICONS.right()}</span></>;
                 return c.do.what === "go" ? <a key={c.label} className="listrow" href={c.do.href}>{words}</a> : <button key={c.label} className="listrow" data-testid={"choose-" + c.do.what} onClick={() => choose(c)}>{words}</button>;

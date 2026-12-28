@@ -33,7 +33,7 @@ describe("settings and cost", () => {
 describe("what the coach may propose", () => {
   test("every tool fits the API's strict rules", () => {
     const all = tools.buildTools(cat);
-    expect(all).toHaveLength(21);
+    expect(all).toHaveLength(23);
     expect(all.filter((t: { strict?: boolean }) => t.strict).length).toBeLessThanOrEqual(20);
     for (const t of all) walk(t.input_schema, (s) => {
       expect(Array.isArray(s.type) || !!s.anyOf).toBe(false);   // these count towards a small limit

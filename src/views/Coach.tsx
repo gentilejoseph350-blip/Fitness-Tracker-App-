@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as Store from "../data/store";
 import * as Api from "../data/coachApi";
+import { latestReview, reviewFor } from "../data/review";
 import { ICONS, toast, useStore } from "../components/common";
 import { actionProblem, carryOut, describeAction, takeBack, turnDown, type ChatAction } from "../coach/actions";
 import { canListen, canSpeak, hush, listen, say, wakeVoice } from "../coach/voice";
@@ -17,11 +18,13 @@ const QUICK: { name: string; text: string; finish?: boolean }[] = [
   { name: "I slept badly", text: "I slept badly. Should I go lighter today?" },
 ];
 const PAGE = 30;
+/** From the weekly check-in: starts you off with what you wrote. */
+function sorePoint() { const s = Store.needsStage1() ? undefined : reviewFor(latestReview()).sore[0]; return s ? "About " + s.name + ": " + s.text.replace(/^You/, "I") + ". What can I do instead for now?" : ""; }
 
 export function CoachView({ start }: { start: string }) {
   useStore();
   useSyncExternalStore(Api.subscribe, Api.getTick);
-  const [text, setText] = useState(start === "plan" ? "Help me build a new plan. " : ""), [shown, setShown] = useState(PAGE);
+  const [text, setText] = useState(() => (start === "plan" ? "Help me build a new plan. " : start === "pain" ? sorePoint() : "")), [shown, setShown] = useState(PAGE);
   const [mic, setMic] = useState<{ stop: () => void } | null>(null), [micSays, setMicSays] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const blocked = Store.needsUpdate();

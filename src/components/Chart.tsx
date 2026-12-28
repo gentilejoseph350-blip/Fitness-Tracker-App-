@@ -99,8 +99,8 @@ export function Chart({ label, lines = [], bars, limits = [], span = 1, from, to
           {limits.map((l) => {
             // Its name goes wherever there's most room: above or below the line, at either end.
             const long = l.name.length * 6.4, places = [[left + 4, -10], [left + 4, 10], [wide - RIGHT - long, -10], [wide - RIGHT - long, 10]].map(([lx, up]) => {
-              const mid = y(l.value) + up, room = lines.flatMap((s) => [0, 0.25, 0.5, 0.75, 1].map((f) => { const h = heightAt(s, lx + long * f); return h == null ? 60 : Math.abs(h - mid); }));
-              return { lx, mid, room: Math.min(60, ...room) - (mid < TOP || mid > HIGH - FOOT - 4 ? 60 : 0) };
+              const mid = y(l.value) + up, under = bars ? bars.points.filter((p) => midOf(p.date) + barW / 2 > lx && midOf(p.date) - barW / 2 < lx + long).map((p) => Math.max(0, y(p.value) - mid - 7)) : [], room = lines.flatMap((s) => [0, 0.25, 0.5, 0.75, 1].map((f) => { const h = heightAt(s, lx + long * f); return h == null ? 60 : Math.abs(h - mid); }));
+              return { lx, mid, room: Math.min(60, ...room, ...under) - (mid < TOP || mid > HIGH - FOOT - 4 ? 60 : 0) };
             }), best = places.reduce((a, b) => (b.room > a.room + 1 ? b : a));
             return <text key={l.name} className="limitname" x={best.lx} y={best.mid + 4}>{l.name}</text>;
           })}

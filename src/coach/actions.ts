@@ -24,6 +24,8 @@ type Shapes =
   | { type: "log_bodyweight"; date: string; kg: number }
   | { type: "log_result"; what: CheckKind; date: string; figures: { name: string; value: number }[]; note: string }
   | { type: "short_session"; session: string; date: string; minutes: number | null; lighter: boolean; why: string }
+  | { type: "lighter_week"; why: string }
+  | { type: "push_plan_back"; weeks: number; why: string }
   | { type: "swap_exercise"; target: string; exercise: SpecExercise; from: string; only_that_day: boolean; why: string }
   | { type: "add_exercise"; session: string; exercise: SpecExercise; from: string; only_that_day: boolean; why: string }
   | { type: "remove_exercise"; target: string; from: string; only_that_day: boolean; why: string }
@@ -41,7 +43,7 @@ type Shapes =
   | { type: "arrange_home"; show: string[]; why: string }
   | { type: "remember"; note: string };
 /** What it takes to put things back. */
-type Undo = { change: string } | { logged: Store.LoggedUndo } | { weight: { date: string; was: string | null } } | { check: string } | { food: string[] } | { note: string } | { plan: string } | { home: Store.Prefs["home"] };
+type Undo = { change: string } | { changes: string[] } | { logged: Store.LoggedUndo } | { weight: { date: string; was: string | null } } | { check: string } | { food: string[] } | { note: string } | { plan: string } | { home: Store.Prefs["home"] };
 export interface ActionText { title: string; lines: string[]; confirm: string; done: string; warn?: string[]; more?: { title: string; lines: string[] }[] }
 /** `said` is the card as it was when you answered it, so a later change can't rewrite it. */
 export type ChatAction = { id: string; status: ActionStatus; replaces?: string; said?: ActionText; undo?: Undo } & Shapes;
@@ -195,6 +197,19 @@ const KINDS: { [T in ChatAction["type"]]: Kind<Of<T>> } = {
     },
     go: (a) => ({ change: Store.adjustSession(a.session, a.date, a.minutes || 0, a.lighter, "chat") }),
   },
+  lighter_week: {
+    says: (a) => ({ title: "Make the next 7 days lighter", lines: ["Every weights session: about 10% off the weights and a set fewer. Then it goes back to normal by itself.", a.why].filter(Boolean), confirm: "Make them lighter", done: "The next 7 days are lighter" }),
+    wrong: () => Store.lighterWeekBlocked(),
+    go: () => ({ changes: Store.lighterWeek("chat") }),
+  },
+  push_plan_back: {
+    says(a) {
+      const plan = Store.planOn(todayDate()), much = a.weeks === 1 ? "a week" : a.weeks + " weeks";
+      return { title: "Move your plan back " + much, lines: [plan ? "You do " + (a.weeks === 1 ? "that week" : "those weeks") + " again and everything after moves back too, so your plan ends on " + dayDate(addDays(plan.endsOn, a.weeks * 7)) + " instead of " + dayDate(plan.endsOn) + "." : "", a.why].filter(Boolean), confirm: "Move it back", done: "Plan moved back" };
+    },
+    wrong: (a) => (a.weeks >= 1 && a.weeks <= 8 ? Store.pushBackBlocked(a.weeks * 7) : "A plan can move back by 1 to 8 weeks at a time."),
+    go: (a) => ({ change: Store.pushBack(a.weeks * 7, "chat") }),
+  },
   swap_exercise: change((a) => ({ body: swapBody(a.target, a.exercise), ...day(a) })),
   add_exercise: change((a) => ({ body: { kind: "add_exercise", payload: { session: a.session, id: "added-" + a.id.slice(0, 8), exercise: toExercise(a.exercise, legsIn(a.session)) } }, ...day(a) })),
   remove_exercise: change((a) => { const [session, item] = a.target.split("/"); return { body: { kind: "remove_exercise", payload: { session, item } }, ...day(a) }; }),
@@ -275,6 +290,7 @@ export function takeBack(a: ChatAction): void {
   const u = a.undo;
   if (!u) return;
   if ("change" in u) Store.undoChange(u.change);
+  else if ("changes" in u) u.changes.forEach(Store.undoChange);
   else if ("logged" in u) Store.undoLogged(u.logged);
   else if ("weight" in u) {
     const now = Store.bodyweightEntries().find((b) => b.measuredOn === u.weight.date)?.weight;

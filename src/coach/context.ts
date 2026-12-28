@@ -1,6 +1,9 @@
 /* context.ts — what the coach is told with each message, and the same facts for "Copy progress
    for Claude". Plain text, newest first, kept short: it's sent (and paid for) every time. */
+import * as Garmin from "../data/garmin";
+import * as Review from "../data/review";
 import * as Store from "../data/store";
+import { daysIn, metric, METRICS, stuckLifts, usual } from "../data/figures";
 import { foodOn, targetsOn } from "../data/foodList";
 import { homeParts } from "../data/home";
 import { mealName, type FoodEntry } from "../data/tables";
@@ -9,6 +12,7 @@ import { addDays, dayDate, daysBetween, longDate, todayDate } from "../lib/dates
 import { amountText, foodKey, nice, pickOf, totals, WATER } from "../lib/food";
 import { blockOn, daysText, phaseOn, schemeText, snapshotOf, stageIndex, weekOn } from "../lib/plan";
 import { bestBy, num, setsText, weekAverage } from "../lib/training";
+import { activityText, typeName } from "../lib/watch";
 import { describeAction, type ChatAction } from "./actions";
 
 /** The exact ids the coach may point at, so it can't make up a session. */
@@ -99,6 +103,27 @@ function theBody(L: string[], today: string) {
   if (lifts.length) L.push("Tested one-rep maxes: " + lifts.join(", "));
 }
 
+/** The last week from the watch, and what's normal for them. Activities are named by their
+    kind: Garmin's own names can say where they were. */
+function theWatch(L: string[], today: string) {
+  if (Store.needsStage2()) return;
+  if (!Garmin.isOn()) { L.push("", "No watch is connected, so any sleep figures above were typed in, and there are no steps or calories burned."); return; }
+  const n0 = (n: number) => Math.round(n).toLocaleString("en-GB"), days = daysIn(addDays(today, -6), today).reverse().flatMap((d) => { const g = Garmin.dayOn(d); return g ? [{ d, g }] : []; });
+  L.push("", "## From their Garmin watch");
+  if (!days.length) L.push("Nothing in the last 7 days.");
+  for (const { d, g } of days) L.push("- " + d + (d === today ? " (last night, and today so far)" : "") + ": " + [g.sleep_s && "slept " + metric("sleep").text(g.sleep_s / 3600) + (g.sleep_score ? " (score " + g.sleep_score + ")" : ""), g.hr_rest && "resting heart rate " + g.hr_rest, g.hrv && "HRV " + g.hrv + (g.hrv_status ? " (" + g.hrv_status + ")" : ""), g.stress && "stress " + g.stress, g.steps != null && n0(g.steps) + " steps", g.kcal_total && n0(g.kcal_total) + " kcal burned"].filter(Boolean).join(", "));
+  const normal = METRICS.filter((m) => m.id !== "battery").flatMap((m) => { const v = usual(m, today); return v == null ? [] : [m.name + " " + m.text(v)]; });
+  if (normal.length) L.push("Their usual, from the 4 weeks before today: " + normal.join(", ") + ".");
+  const loose = Garmin.activities().filter((a) => a.date > addDays(today, -7) && !Garmin.workoutFor(a)).slice(0, 8).map((a) => a.date + " " + typeName(Garmin.figures(a).type) + ", " + activityText(Garmin.figures(a)));
+  if (loose.length) L.push("Recorded by the watch but not in their history: " + loose.join("; "));
+}
+function theCheckIn(L: string[]) {
+  if (Store.needsStage1() || Store.isPartial()) return;
+  const r = Review.reviewFor(Review.latestReview());
+  if (!Store.workoutsNewestFirst().some((w) => !w.legacy && w.completed)) return;
+  L.push("", "## Weekly check-in, " + r.week + " to " + r.to, "The app suggested: " + r.advice.title + ". " + r.advice.why, r.chosen ? "They chose: " + r.chosen + "." : "They haven't chosen anything.");
+}
+
 const DAYS_BACK = 120;
 function theTraining(L: string[], today: string) {
   const mine = Store.workoutsNewestFirst().filter((x) => Store.hasContent(x) && !x.legacy), recent = mine.slice(0, 14), open = mine.find((x) => x.date === today && !x.completed);
@@ -106,7 +131,8 @@ function theTraining(L: string[], today: string) {
   L.push("", "## Recent sessions (newest first)");
   if (!recent.length) L.push("None logged yet.");
   for (const x of recent) {
-    L.push("- " + dayDate(x.date) + " (" + x.date + ") " + x.title + (Store.isExtra(x) ? " (not in the plan)" : "") + (x.snapshot?.ease ? " (lighter day)" : "") + (x.completed ? "" : " (not finished)") + (x.minutes ? ", " + x.minutes + " min" : "") + (x.effort ? ", felt " + x.effort : "") + (x.notes ? ", note: " + JSON.stringify(x.notes.slice(0, 400)) : ""));
+    const watch = Garmin.activitiesFor(x).map((a) => activityText(Garmin.figures(a))).filter(Boolean).join("; ");
+    L.push("- " + dayDate(x.date) + " (" + x.date + ") " + x.title + (Store.isExtra(x) ? " (not in the plan)" : "") + (x.snapshot?.ease ? " (lighter day)" : "") + (x.completed ? "" : " (not finished)") + (x.minutes ? ", " + x.minutes + " min" : "") + (x.effort ? ", felt " + x.effort : "") + (watch ? ", watch: " + watch : "") + (x.notes ? ", note: " + JSON.stringify(x.notes.slice(0, 400)) : ""));
     for (const n of Store.exercisesIn(x)) {
       const notes = Store.setsOf(x.key, n).filter((e) => e.note.trim()).map((e) => "set " + (e.index + 1) + ": " + e.note.trim());
       L.push("  - " + n + ": " + setsText(Store.loggedSets(x, n), Store.loadOf(x, n)) + (notes.length ? " (noted: " + notes.join("; ").slice(0, 200) + ")" : ""));
@@ -120,6 +146,8 @@ function theTraining(L: string[], today: string) {
     return ["- " + s.name + ", " + tops.length + " times: first " + text(tops[0]) + ", latest " + text(tops[tops.length - 1]) + ", best " + text(best)];
   }).slice(0, 25);
   if (lines.length) L.push("", "## Each lift's top set, last " + DAYS_BACK + " days", ...lines);
+  const stuck = stuckLifts(today);
+  if (stuck.length) L.push("Main lifts that have stopped going up: " + stuck.map((x) => x.item.name + " (best " + setsText([x.best], x.load) + ", not beaten in " + x.sessions + " sessions since " + x.since + ")").join(", "));
 }
 
 export function buildContext(withIds = true): string {
@@ -130,6 +158,8 @@ export function buildContext(withIds = true): string {
   thePlan(L, today, tag);
   theFood(L, today, tag);
   theBody(L, today);
+  theWatch(L, today);
+  theCheckIn(L);
   if (withIds) L.push("", "## Their Today screen", homeParts().map((p) => p.name + tag(p.id) + (p.shown ? "" : " (hidden)")).join(", "));
   theTraining(L, today);
   return L.join("\n");

@@ -98,6 +98,7 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 .outcome { padding: 12px 14px; border-radius: var(--r-s); background: var(--raised); display: grid; gap: 10px; }
 .outcome.bad { background: var(--bad-bg); display: block; }
 .outcome.bad p + p { margin-top: 8px; }
+.outcome .btn:not(.primary) { background: var(--line); color: var(--text); }
 
 /* ---- save state ---- */
 /* A solid strip of its own at the top. The save pill and short messages both live in it, so
@@ -270,7 +271,7 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 .addbar { display: flex; align-items: center; gap: 8px; margin-top: auto; background: var(--surface); border-top: 1px solid var(--line); padding-top: 12px; }
 .addbar > span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .addbar b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.numbers { margin: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; }
+.numbers { margin: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: start; gap: 8px; text-align: center; }
 .numbers > div { display: flex; flex-direction: column-reverse; }
 .numbers dt { font-size: 13px; color: var(--muted); }
 .numbers dd { margin: 0; font-family: var(--display); font-size: 26px; line-height: 1.25; }
@@ -394,7 +395,7 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 .days.month > .dim { text-align: center; font-size: 12px; }
 .dash .listrow > span:last-child:not(:first-child) { text-align: right; }
 .ok { color: var(--good); font-weight: 600; }
-.numbers.three { grid-template-columns: repeat(3, 1fr); text-align: left; }
+.numbers.three { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); text-align: left; }
 .numbers.three dt { display: flex; flex-direction: column; }
 .zones { display: grid; gap: 8px; }
 .zones > div { display: grid; grid-template-columns: 76px 1fr 56px; align-items: center; gap: 10px; font-size: 14px; }

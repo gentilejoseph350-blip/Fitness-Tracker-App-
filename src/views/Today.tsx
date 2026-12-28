@@ -126,7 +126,8 @@ function Recovery({ today }: { today: string }) {
   const sleep = sleepOn(today), g = Garmin.dayOn(today), usually = (id: string) => usual(metric(id), today), off = (v: number | null | undefined, id: string, by: number) => { const u = usually(id); return v != null && u != null && Math.abs(v - u) >= by ? v - u : 0; };
   if (sleep == null && !g?.hr_rest && !g?.hrv) return null;
   const s = off(sleep, "sleep", 0.75), h = off(g?.hr_rest, "hr", 4), v = off(g?.hrv, "hrv", (usually("hrv") || 0) * 0.12), word = (n: number) => (n > 0 ? "above" : "below");
-  const notes = [s && hoursText(Math.abs(s)) + (s > 0 ? " more sleep than usual" : " less sleep than usual"), h && "resting heart rate " + Math.round(Math.abs(h)) + " " + word(h) + " usual", v && "HRV " + word(v) + " usual"].filter((x): x is string => !!x).join(", ");
+  const told = Review.poorNight() && !Store.finished().some((w) => w.date === today);   // the session above has already said it
+  const notes = told ? "" : [s && hoursText(Math.abs(s)) + (s > 0 ? " more sleep than usual" : " less sleep than usual"), h && "resting heart rate " + Math.round(Math.abs(h)) + " " + word(h) + " usual", v && "HRV " + word(v) + " usual"].filter((x): x is string => !!x).join(", ");
   return (
     <a className="targets nights" href="#/progress" data-testid="recovery" aria-label="Sleep and recovery. Open Progress.">
       <div><b>{sleep == null ? "–" : hoursText(sleep).replace(/ min$/, "")}</b><span>sleep</span></div>

@@ -15,9 +15,12 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { createFakeSupabase, FAKE_URL } from "./fake-supabase.mjs";
 import { startFakeCoach } from "./fake-coach.mjs";
+import { GARMIN_KEY, garminDay, startFakeGarmin } from "./fake-garmin.mjs";
 import { serve } from "./serve.mjs";
+import { exampleData } from "../fixtures/example-data.mjs";
 import { planFile } from "../fixtures/example-plan.mjs";
 import { handle as chatApi } from "../../server/chat.js";
+import { handle as garminApi } from "../../server/garmin.js";
 import { handle as readApi } from "../../server/read.js";
 
 // Playwright is installed machine-wide, not as a project dependency (keeps Vercel builds lean).
@@ -26,7 +29,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const OUT = path.join(ROOT, "dist-e2e");
 const OUT_REDEPLOY = OUT + "-redeploy";
-const PORT = 4789, COACH_PORT = 4790, REDEPLOY_PORT = 4791, READER_PORT = 4792;
+const PORT = 4789, COACH_PORT = 4790, REDEPLOY_PORT = 4791, READER_PORT = 4792, GARMIN_PORT = 4793;
 const BASE = `http://127.0.0.1:${PORT}`;
 const SHOTS = process.env.SHOTS;
 
@@ -70,7 +73,9 @@ fs.cpSync(OUT, OUT_REDEPLOY, { recursive: true });
 // Reading photos has its own login and spending, so it can't upset the coach's tests.
 const reader = await startFakeCoach(READER_PORT, USER);
 const readerEnv = { ...serverEnv, VITE_SUPABASE_URL: `http://127.0.0.1:${READER_PORT}`, ANTHROPIC_API_KEY: SECRET };
-const api = { "/api/chat": (r) => chatApi(r, serverEnv), "/api/read": (r) => readApi(r, readerEnv) };
+const watch = await startFakeGarmin(GARMIN_PORT);   // its key is added part-way through its own test
+const garminEnv = { ...serverEnv, VITE_SUPABASE_URL: `http://127.0.0.1:${READER_PORT}`, GARMIN_TEST_URL: `http://127.0.0.1:${GARMIN_PORT}` };
+const api = { "/api/chat": (r) => chatApi(r, serverEnv), "/api/read": (r) => readApi(r, readerEnv), "/api/garmin": (r) => garminApi(r, garminEnv) };
 const server = await serve(OUT, PORT, api);
 const browser = await chromium.launch();
 const pageErrors = [];
@@ -278,14 +283,15 @@ async function training() {
     await page.getByTestId("old-plan").locator("summary").click();
     await page.getByText("Back Squat: 97.5 kg × 5, 4").waitFor();
     await shot(page, "09-history");
-    await page.goto(BASE + "/#/progress");
+    await page.goto(BASE + "/#/progress"); await page.getByTestId("dash-training").getByText(/sessions? of about/).waitFor(); await shot(page, "10-progress");
+    await page.getByTestId("to-lifts").click();
     await page.getByLabel("Exercise").selectOption("Bench press");
     await page.getByText(/Best 62.5 kg × 6 on .*\. 2.5 kg up on your first entry\./).waitFor();
     await page.getByRole("button", { name: "Reps" }).click();
     await page.getByText(/Best 8 reps at 60 kg/).waitFor();
     await page.getByRole("button", { name: "Est. 1RM" }).click();
     await page.getByText(/Best 76 kg, from 60 kg × 8/).waitFor();
-    await shot(page, "10-progress");
+    await shot(page, "10-lifts");
     await noSidewaysScroll(page);
     assertOldDataUntouched();
   });
@@ -671,7 +677,7 @@ async function planning() {
     await page.waitForTimeout(250);
     const inside = await page.evaluate(() => { const t = document.getElementById("toast").getBoundingClientRect(), b = document.querySelector(".savebar").getBoundingClientRect(); return t.top >= b.top && t.bottom <= b.bottom && t.left >= 0 && t.right <= innerWidth; });
     assert.ok(inside, "messages stay inside their own strip");
-    for (const name of ["today", "plan", "history", "progress", "body", "settings", "session/" + encodeURIComponent("push@" + TODAY)]) {
+    for (const name of ["today", "plan", "history", "progress", "lifts", "review", "garmin", "body", "settings", "session/" + encodeURIComponent("push@" + TODAY)]) {
       await page.setViewportSize({ width: 320, height: 640 });
       await page.goto(BASE + "/#/" + name); await page.waitForTimeout(80);
       await noSidewaysScroll(page);
@@ -780,7 +786,7 @@ async function fresh() {
     await page.getByTestId("bodyweight-input").fill("83"); await page.getByTestId("bodyweight-log").click(); await page.getByText(/last: 83 kg/).waitFor();
     await page.goto(BASE + "/#/add/lunch@" + TODAY); await page.getByTestId("food-search").fill("banana"); await page.getByTestId("food-plus").first().click(); await expectSaved(page);
     assert.deepEqual([db.workouts.length, db.bodyweight.length, db.food_entries.length], [2, 1, 1]);
-    for (const name of ["plan", "coach", "progress", "food", "history", "settings"]) { await page.goto(BASE + "/#/" + name); await page.waitForTimeout(80); await noSidewaysScroll(page); }
+    for (const name of ["plan", "coach", "progress", "lifts", "review", "garmin", "food", "history", "settings"]) { await page.goto(BASE + "/#/" + name); await page.waitForTimeout(80); await noSidewaysScroll(page); }
     await page.goto(BASE + "/#/plan"); await pickFile(page, "plan-file", "plan.json", planFile(PLAN_START)); await page.getByTestId("plan-load").click(); await page.getByText("Get stronger.").waitFor(); await expectSaved(page);
   });
 
@@ -1296,7 +1302,7 @@ async function body() {
     for (let i = 0; i < 40; i++) if (i % 3 !== 1) db.bodyweight.push({ id: "66666666-0000-4000-8000-0000000000" + String(i).padStart(2, "0"), user_id: USER.id, measured_on: add(TODAY, -i), weight_kg: Math.round((94 + i * 0.06 + (i % 4) * 0.3) * 10) / 10, created_at: add(TODAY, -i) + "T07:00:00Z" });
     db.plans[0].doc.goalKg = 90;
     await page.reload(); await page.goto(BASE + "/#/progress");
-    await page.getByTestId("to-body").getByText(/kg this week/).waitFor(); await page.getByTestId("to-body").click();
+    await page.getByTestId("dash-weight").getByText(/on average/).waitFor(); await page.getByTestId("to-body").click();
     const chart = page.getByTestId("weight-chart"), plot = chart.locator(".plot");
     await chart.getByText("Goal 90 kg").waitFor(); await chart.getByText(/^Down .* kg since .* above your goal\.$/).waitFor();
     const latest = await figure("weight-chart"), box = await plot.boundingBox();
@@ -1491,6 +1497,102 @@ async function photos() {
   });
 }
 
+/** Garmin from a standing start, the dashboard and the weekly check-in, on a made-up Sunday. */
+async function garmin() {
+  const SUNDAY = "2027-03-21", MONDAY = add(SUNDAY, -6), at = (t, d = SUNDAY) => new Date(d + "T" + t + ":00Z"), d = exampleData(USER.id, SUNDAY), fake = createFakeSupabase(), db = fake.state.db, g = watch.state;
+  d.rows.workouts = d.rows.workouts.filter((w) => w.plan_session_key !== "push@" + add(SUNDAY, -3)); d.rows.sets = d.rows.sets.filter((x) => d.rows.workouts.some((w) => w.id === x.workout_id));
+  for (const [t, rows] of Object.entries(d.rows)) db[t].push(...rows);
+  g.days = d.days; g.activities = d.activities;
+  let now = at("13:20"); fake.state.clock = () => +now;
+  const { ctx, page } = await newPhone(fake), answers = []; page.on("dialog", (x) => { answers.push(x.message()); return x.accept(); });
+  const go = async (to) => { await page.goto(BASE + "/#/" + to); await page.waitForTimeout(60); }, clock = async (t) => { now = at(t); await page.clock.setFixedTime(now); };
+  await page.clock.setFixedTime(now); await login(page); await page.getByTestId("pick").waitFor();
+
+  await step("Garmin without a key: says how to make one, asks Garmin for nothing, and offers no made-up figures", async () => {
+    assert.equal(await page.getByTestId("recovery").count(), 0);
+    await go("progress"); await page.getByTestId("dash-recovery").getByText("Connect your Garmin").waitFor();
+    await go("settings"); await page.getByTestId("to-garmin").click();
+    await page.getByTestId("garmin-setup").getByText(/Add one called GARMIN_API_KEY/).waitFor(); await page.getByText(/never asks for your Garmin password/).waitFor(); await shot(page, "70-garmin-setup");
+    assert.equal(g.passes, 0); assert.equal(g.asked.length, 0);
+  });
+
+  await step("Garmin turning our server away is explained, and nothing is saved", async () => {
+    garminEnv.GARMIN_API_KEY = GARMIN_KEY; g.tokenStatus = 500;
+    await page.getByTestId("garmin-check").click(); await page.getByTestId("garmin-problem").getByText(/turned our server away\. Your key is probably fine/).waitFor(); await shot(page, "71-garmin-refused");
+    assert.equal(db.garmin_days.length, 0); g.tokenStatus = 200;
+  });
+
+  await step("once Garmin lets it in: the last 30 days come in and are saved, with one pass", async () => {
+    await page.getByTestId("garmin-check").click(); await page.getByTestId("garmin-first").click(); await page.getByTestId("garmin-on").getByText(/Last fetched today at 13:20/).waitFor(); await expectSaved(page);
+    assert.equal(db.garmin_days.length, 30); assert.equal(g.passes, 1); assert.ok(db.garmin_activities.length >= 14); assert.ok(db.user_settings[0].prefs.garmin.lastSyncAt);
+    assert.ok(!JSON.stringify([db.garmin_days, db.garmin_activities, await onPhone(page)]).includes(GARMIN_KEY), "the key never leaves the server");
+    await page.getByTestId("activities").getByText("Martial arts, Fitness class").first().waitFor(); await shot(page, "72-garmin");
+  });
+
+  await step("activities find their own sessions, and one you haven't logged is offered on Today", async () => {
+    await go("today"); const found = page.getByTestId("watch-found"); await found.getByText("Your watch recorded football").waitFor(); assert.equal(await found.count(), 1, "the push session you didn't log was 3 days ago, so it isn't brought up");
+    await page.getByTestId("recovery").getByText("resting heart rate", { exact: true }).waitFor(); await page.getByText("of 10,000 steps").waitFor(); await shot(page, "73-today-watch");
+    await found.getByRole("button", { name: "Log it" }).click(); await page.getByRole("dialog").getByText("Which session was it?").waitFor(); await shot(page, "74-which-session", false);
+    await page.getByTestId("log-as-extra").click(); await page.getByText("Football done, 62 min").waitFor(); await expectSaved(page); assert.equal(await found.count(), 0);
+    const w = db.workouts.find((x) => x.title === "Football"), a = db.garmin_activities.find((x) => x.day === SUNDAY); assert.deepEqual([w.minutes, w.plan_version, a.workout_id, a.link_by], [62, "extra", w.id, "me"]);
+    await open(page, "legs-a", MONDAY); await page.getByTestId("watch-line").getByText(/63 min, 567 kcal, heart rate 128/).click(); await page.getByRole("dialog").getByText(/This is your Legs A/).waitFor(); await shot(page, "75-activity", false);
+    await page.getByRole("button", { name: "It's something else" }).click(); await page.getByRole("button", { name: /None of these/ }).click(); await expectSaved(page); await page.getByRole("button", { name: "Close" }).click(); assert.equal(await page.getByTestId("watch-line").count(), 0);
+  });
+
+  await step("it goes back 3 months when asked, and fetches by itself after 3 hours, not before", async () => {
+    await go("garmin"); await page.getByRole("button", { name: "Get 3 more months" }).click(); await until("older days", () => db.garmin_days.length === 63); await expectSaved(page);
+    const n = g.asked.length; await clock("15:30"); await page.reload(); await page.getByTestId("garmin-on").waitFor(); await page.waitForTimeout(500); assert.equal(g.asked.length, n, "too soon");
+    await clock("16:45"); g.days.set(SUNDAY, garminDay(0, { sleepHours: 4.7, rest: 66, hrv: 45, hours: 15, steps: 10400 }));
+    await page.reload(); await page.getByTestId("garmin-on").getByText(/today at 16:45/).waitFor(); await expectSaved(page);
+    assert.ok(g.asked.slice(n).some((x) => x.includes("startDate=" + add(SUNDAY, -7) + "&endDate=" + SUNDAY))); assert.equal(db.garmin_days.length, 63); assert.equal(db.garmin_days.find((x) => x.day === SUNDAY).data.steps, 10400); assert.equal(g.passes, 1);
+    assert.equal(db.garmin_activities.find((x) => x.day === MONDAY).link_by, "me", "fetching again doesn't undo what you chose");
+  });
+
+  await step("after a rough night Today offers a lighter session, and takes it back", async () => {
+    await go("today"); const box = page.getByTestId("poor-night"); await box.getByText(/You slept 4 h 42 min, your resting heart rate is 1\d above usual and your heart rate variability is low\. If you feel ill, rest\./).waitFor(); await shot(page, "76-rough-night");
+    await box.getByRole("button", { name: "Make it lighter" }).click(); await expectSaved(page); await box.waitFor({ state: "detached" });
+    const c = db.plan_changes.at(-1); assert.deepEqual([c.kind, c.payload.ease, c.effective_from, c.effective_to], ["adjust_session", 0.9, SUNDAY, SUNDAY]);
+    await page.getByText(/Changed for today: about 50 minutes, lighter weights\./).waitFor(); await page.locator(".targets .met").getByText("10,400").waitFor();
+  });
+
+  await step("the dashboard: a week, a month and the plan, all from the same figures", async () => {
+    await go("progress"); const part = (id) => page.getByTestId("dash-" + id);
+    await part("training").getByText(/sessions of about 6 planned/).waitFor(); await part("training").getByText(/2 h 49 min in all\. 1 weights, 2 classes\./).waitFor(); await part("strength").getByText("Personal best").waitFor();
+    await part("weight").getByText(/^Down .* kg on the week before\. .* above your goal\.$/).waitFor(); await part("food").getByText(/less than you burned/).waitFor(); await part("composition").getByText("17.9%").waitFor(); await shot(page, "77-week");
+    await page.getByTestId("metric-hr").click(); await part("recovery").locator("figcaption").getByText("66 bpm").waitFor(); await part("recovery").getByText("Show the numbers").click(); await part("recovery").getByRole("cell", { name: "66 bpm" }).waitFor();
+    await page.getByRole("button", { name: "The week before" }).click(); await page.getByTestId("period").getByText("Last week").waitFor(); await part("training").getByText(/^4 sessions of about 6 planned$/).waitFor();
+    await page.getByRole("button", { name: "Month" }).click(); await page.getByTestId("period").getByText("March 2027").waitFor(); await part("strength").getByText("stuck for 4 weeks").waitFor(); await shot(page, "78-month");
+    await page.getByRole("button", { name: "The month before" }).click(); await page.getByTestId("period").getByText("February 2027").waitFor(); await page.reload(); await page.getByTestId("period").getByText("February 2027").waitFor();
+    await page.getByRole("button", { name: "Plan", exact: true }).click(); await part("training").getByLabel("Sessions each week").waitFor(); await part("strength").getByText(/up \d\d%/).waitFor(); await shot(page, "79-plan");
+  });
+
+  await step("the weekly check-in: what you did, what changed, one suggestion, then it's put away", async () => {
+    await go("today"); await page.getByTestId("review-card").getByText("Training: 3 sessions of about 6 planned").waitFor(); await page.getByTestId("open-review").click();
+    await page.getByText("Back squat 100 kg × 6").first().waitFor(); await page.getByTestId("advice").getByText("One suggestion").waitFor(); await shot(page, "80-review");
+    await page.getByTestId("review-done").click(); await expectSaved(page); assert.equal(db.user_settings[0].prefs.review.week, MONDAY); assert.equal(await page.getByTestId("review-card").count(), 0);
+    await go("progress"); await page.getByTestId("to-review").click(); await page.getByTestId("advice").waitFor();   // still there to look back at
+    for (const name of ["today", "progress/week", "progress/month", "progress/plan", "garmin", "review", "lifts", "history", "food", "session/" + encodeURIComponent("legs-a@" + MONDAY)]) { await page.setViewportSize({ width: 320, height: 640 }); await go(name); await noSidewaysScroll(page); }
+    await page.setViewportSize({ width: 390, height: 844 });
+  });
+
+  await step("a key that's running out, then stops: you're told, and everything else carries on", async () => {
+    await go("garmin"); await page.getByTestId("key-ends").fill(add(SUNDAY, 9)); await expectSaved(page); await go("today"); await page.getByTestId("key-notice").getByText(/Your Garmin key runs out on Tue 30 Mar/).waitFor(); await shot(page, "81-key-notice");
+    garminEnv.GARMIN_API_KEY = "deleted"; await go("garmin"); await page.getByTestId("garmin-sync").click(); await page.getByTestId("garmin-problem").getByText(/didn't accept the key/).waitFor();
+    await go("today"); await page.getByTestId("key-notice").getByText("Your Garmin key has stopped working").waitFor(); assert.equal(db.garmin_days.length, 63);
+  });
+  await ctx.close();
+
+  await step("a missed week: do it again from the check-in, see the plan move, and undo it", async () => {
+    const day = add(SUNDAY, 1), e = exampleData(USER.id, day, { missed: true, watch: false }), other = createFakeSupabase(), odb = other.state.db; for (const [t, rows] of Object.entries(e.rows)) odb[t].push(...rows);
+    other.state.clock = () => +at("09:00", day); const { ctx: c2, page: p } = await newPhone(other); await p.clock.setFixedTime(at("09:00", day)); await login(p);
+    await p.getByTestId("review-card").getByText(/no sessions of about 6 planned/).waitFor(); await p.getByTestId("open-review").click(); await p.getByText("Rework the week you missed").waitFor(); await shot(p, "82-missed");
+    await p.getByTestId("choose-push_back").click(); await p.getByTestId("advice").getByText("Plan moved back a week.").waitFor(); await expectSaved(p);
+    assert.equal(odb.plan_changes.length, 1); assert.deepEqual(odb.plan_changes[0].payload.shift, { from: day, days: 7 }); assert.equal(odb.user_settings[0].prefs.review.did, "Plan moved back a week");
+    await p.getByTestId("advice").getByRole("button", { name: "Undo" }).click(); await p.getByText("Rework the week you missed").waitFor(); await expectSaved(p); assert.ok(odb.plan_changes[0].undone_at);
+    await c2.close();
+  });
+}
+
 async function backup() {
   const { fake, db, old, page } = await world();
   await open(page, "swim", TODAY);
@@ -1631,7 +1733,7 @@ async function redeploy() {
 }
 
 try {
-  const parts = { training, noSignal, fixing, planning, byHand, fresh, failures, theCoach, food, body, photos, backup, redeploy };
+  const parts = { training, noSignal, fixing, planning, byHand, fresh, failures, theCoach, food, body, photos, garmin, backup, redeploy };
   const only = process.env.PART?.split(",") || Object.keys(parts), odd = only.find((n) => !parts[n]);
   if (odd) throw new Error("No part called " + odd);
   const results = await Promise.allSettled(only.map((n) => parts[n]()));
@@ -1647,6 +1749,6 @@ try {
   process.exitCode = 1;
 } finally {
   await browser.close();
-  server.close(); coach.server.close(); reader.server.close();
+  server.close(); coach.server.close(); reader.server.close(); watch.server.close();
   for (const d of [OUT, OUT_REDEPLOY]) fs.rmSync(d, { recursive: true, force: true });
 }

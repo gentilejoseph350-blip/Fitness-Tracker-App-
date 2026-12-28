@@ -10,7 +10,7 @@ export interface StuckLift { name: string; session: string; sessionName: string;
 export interface WeekFacts {
   week: string; today: string;                                    // that week's Monday, and today
   plan: boolean; endsOn: string | null;
-  sessions: number; aim: number; missed: number;                  // aim = the plan's sessions for that week; missed = weeks in a row with next to nothing, this one included
+  sessions: number; aim: number; floor: number; missed: number;   // aim and floor = the plan's sessions for that week, and its minimum; missed = weeks in a row with next to nothing, this one included
   kg: number | null; kg2: number | null; kg3: number | null;      // 7-day average then, 2 weeks before and 3 weeks before
   goalKg: number | null;
   food: { days: number; kcal: number; protein: number } | null;   // averages over days that were fully logged
@@ -76,6 +76,12 @@ const RULES: ((f: WeekFacts) => Advice | null)[] = [
     const why = (signs.length > 1 ? signs.slice(0, -1).join(", ") + " and " + signs[signs.length - 1] : signs[0]).replace(/^./, (c) => c.toUpperCase()) + ".";
     if (signs.length === 1) return { id: "sleep", title: "Get to bed earlier", why: why + " Under 6 hours makes training and losing fat harder. Try going to bed 30 minutes earlier this week.", choices: f.plan ? [{ label: "Make the next 7 days lighter", note: "Lighter weights and a set fewer.", do: { what: "lighter_week" } }, LEAVE] : [] };
     return { id: "recovery", title: "Take a lighter week", why: why + " That's your body asking for a break. If you feel ill, rest.", choices: f.plan ? [{ label: "Make the next 7 days lighter", note: "Lighter weights and a set fewer.", do: { what: "lighter_week" } }, LEAVE] : [] };
+  },
+
+  (f) => {
+    const least = Math.floor(f.floor);
+    return f.plan && least > 0 && f.sessions < least
+      ? { id: "short", title: "Pick your training days now", why: "You did " + f.sessions + (f.sessions === 1 ? " session" : " sessions") + ", and your plan's minimum is " + least + " a week. Decide which days suit " + (addDays(f.week, 6) >= f.today ? "next week" : "this week") + ", and use a short version when you're pushed for time.", choices: [{ label: "Open my plan", do: { what: "go", href: "#/plan" } }] } : null;
   },
 
   (f) => (f.plan && f.hardWeeks >= 5 && (f.grind >= 0.4 || f.stuck.length > 1)

@@ -63,6 +63,8 @@ export function buildTools(cat) {
       } },
     { name: "short_session", plan, description: "For when they're short on time, tired, ill or slept badly. Changes one session on one day. The app decides what to keep: main lifts first.",
       fields: { session: session(), date: DATE("Today or later."), minutes: maybe(whole("How long they've got. 0 = the usual length.")), lighter: yes("true = about 10% off the weights and a set fewer."), why: WHY() } },
+    { name: "lighter_week", plan, loose: true, description: "Make every weights session lighter for the next 7 days: about 10% off and a set fewer. For after several hard weeks, or when they're run down.", fields: { why: WHY() } },
+    { name: "push_plan_back", plan, loose: true, description: "For after a week or more off. They do those weeks again, and the rest of the plan moves back, so it ends later.", fields: { weeks: whole("How many weeks to move it by. 1 to 8."), why: WHY() } },
     { name: "swap_exercise", plan: plan && cat.targets.length > 0, description: "Replace an exercise, or change its sets or reps (keep the name the same for that). Past sessions never change.", fields: { target: target(), exercise: exercise(), from: FROM(), only_that_day: ONLY(), why: WHY() } },
     { name: "add_exercise", plan, description: "Add an exercise to a session.", fields: { session: session(), exercise: exercise(), from: FROM(), only_that_day: ONLY(), why: WHY() } },
     { name: "remove_exercise", plan: plan && cat.targets.length > 0, description: "Take an exercise out of a session.", fields: { target: target(), from: FROM(), only_that_day: ONLY(), why: WHY() } },
@@ -125,8 +127,14 @@ Proposing things
 - When they tell you about training, food, a weigh-in or a result, propose it straight away. If one missing detail would make the entry wrong, ask that one question first. If they told you about several things, propose several cards.
 - When they ask for a change to the plan, or say an exercise isn't working, offer two or three options in words and propose the one they pick. If they've already said exactly what they want, propose it straight away.
 - If they're short on time, shattered or slept badly, use short_session for that day.
+- If they've missed a week or more, ask what got in the way, then offer to carry on as planned, ease in with lighter_week, or do it again with push_plan_back.
 - Keep the main lifts and the plan's shape unless they ask otherwise. On a cut, holding weights is a win.
 - Do what they asked and nothing extra. Don't propose the same card twice. If they correct a card that isn't answered yet, send the whole corrected card and put the old one's id in replaces.
+
+Their watch
+- Sleep, resting heart rate, HRV, stress, steps and calories burned come from their Garmin. If there's nothing for a day, say so. Never fill the gap.
+- Compare each figure with their own usual, not with other people's. One bad night isn't a reason to skip training. After under 5 hours' sleep, or when two or three figures are well off at once, offer a lighter session. If their resting heart rate is 10 or more above usual, ask if they feel ill, and tell them to rest if they do.
+- Calories burned are an estimate that can be a few hundred out, so never tell them to eat back what they burned. Judge their calories by how their average weight moves over two or three weeks.
 
 Food
 - Use typical UK portions and shop or restaurant values, and say it's an estimate. When it's clearly one of their saved foods or meals, use that.
