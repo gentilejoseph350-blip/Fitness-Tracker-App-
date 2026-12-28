@@ -1497,6 +1497,21 @@ async function photos() {
   });
 }
 
+/** The app goes live before its database file has been run, so every screen has to open at every stage. */
+async function levels() {
+  const pages = ["today", "food", "coach", "plan", "progress", "progress/month", "progress/plan", "body", "photos", "lifts", "history", "review", "garmin", "settings", "fresh"];
+  for (const [name, flag] of [["FAT2FIT", "oldDatabase"], ["stage 1", "noStage1"], ["stage 2", "noStage2"]]) {
+    await step("before the " + name + " database file has been run, every screen still opens", async () => {
+      const fake = createFakeSupabase(), db = fake.state.db, d = exampleData(USER.id, TODAY, { weeks: 3 }), old = oldData();
+      if (flag !== "oldDatabase") for (const t of ["plans", "workouts", "sets", "bodyweight"]) db[t].push(...d.rows[t]);
+      db.workouts.push(...old.workouts); db.sets.push(...old.sets); fake.state[flag] = true;
+      const { ctx, page } = await newPhone(fake), before = pageErrors.length; await login(page); await page.getByTestId("update-needed").waitFor();
+      for (const to of pages) { await page.goto(BASE + "/#/" + to); await page.locator(".view h1, .view .wordmark").first().waitFor(); await page.waitForTimeout(40); await noSidewaysScroll(page); assert.equal(pageErrors.length, before, to + ": " + pageErrors[before]); assert.equal(await page.getByText("Something went wrong").count(), 0, to); }
+      await ctx.close();
+    });
+  }
+}
+
 /** Garmin from a standing start, the dashboard and the weekly check-in, on a made-up Sunday. */
 async function garmin() {
   const SUNDAY = "2027-03-21", MONDAY = add(SUNDAY, -6), at = (t, d = SUNDAY) => new Date(d + "T" + t + ":00Z"), d = exampleData(USER.id, SUNDAY), fake = createFakeSupabase(), db = fake.state.db, g = watch.state;
@@ -1733,7 +1748,7 @@ async function redeploy() {
 }
 
 try {
-  const parts = { training, noSignal, fixing, planning, byHand, fresh, failures, theCoach, food, body, photos, garmin, backup, redeploy };
+  const parts = { training, noSignal, fixing, planning, byHand, fresh, failures, theCoach, food, body, photos, levels, garmin, backup, redeploy };
   const only = process.env.PART?.split(",") || Object.keys(parts), odd = only.find((n) => !parts[n]);
   if (odd) throw new Error("No part called " + odd);
   const results = await Promise.allSettled(only.map((n) => parts[n]()));

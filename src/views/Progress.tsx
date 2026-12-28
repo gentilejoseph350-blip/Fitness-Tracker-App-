@@ -12,6 +12,7 @@ import { sessionHref, useGarmin } from "../components/Watch";
 import { figureText, hoursText, tileText } from "../lib/checkins";
 import { addDays, dayDate, isDate, mondayOf, relativeDate, shortDate, todayDate, weekday } from "../lib/dates";
 import { goalWeight } from "../lib/plan";
+import { BLANK } from "../lib/review";
 import { setsText } from "../lib/training";
 import { SHORT, signed, toGoal, WeightChart } from "./Body";
 
@@ -80,7 +81,7 @@ function Weeks({ p, mine }: { p: Period; mine: Store.Workout[] }) {
   for (let m = mondayOf(p.from); m <= p.upTo; m = addDays(m, 7)) weeks.push({ date: m, value: mine.filter((w) => w.date >= m && w.date <= addDays(m, 6)).length });
   // The plan's line is only drawn when it asks for the same all the way through.
   const aims = weeks.slice(1, -1).map((w) => aimIn(w.date, addDays(w.date, 6))), same = aims.length > 0 && aims[0] > 0 && aims.every((a) => a === aims[0]);
-  if (weeks.length < 2) return null;
+  if (weeks.length < 2 || !mine.length) return null;
   return <Chart label="Sessions each week" bars={{ name: "Sessions", points: weeks }} limits={same ? [{ value: aims[0], name: "Plan " + aims[0] + " a week" }] : []} span={7} whole list text={(v) => v + (v === 1 ? " session" : " sessions")} axis={String} when={weekOf} say={(d) => { const v = weeks.find((w) => w.date === d)!.value; return [String(v), (v === 1 ? "session, " : "sessions, ") + weekOf(d)]; }} />;
 }
 
@@ -174,5 +175,6 @@ function Composition({ p }: { p: Period }) {
 
 function LastReview() {
   const r = Review.reviewFor(Review.latestReview());
+  if (r.advice.id === BLANK) return null;
   return <div className="list"><a className="listrow" href="#/review" data-testid="to-review"><span><b>Weekly check-in, {dayDate(r.week).split(" ").slice(1).join(" ")} to {r.over ? shortDate(r.to) : "today"}</b><span className="dim">{r.chosen ? r.chosen : r.advice.title}</span></span><span className="chev">{ICONS.right()}</span></a></div>;
 }

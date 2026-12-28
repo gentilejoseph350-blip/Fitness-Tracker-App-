@@ -25,7 +25,7 @@ export function factsFor(week: string): WeekFacts {
   const bp = pressureAverage(Store.checkResults(), upTo), latest = Store.checkResults("blood_pressure").find((c) => c.date <= upTo && c.date >= week), worst = latest && pressureLevel(latest.result.systolic, latest.result.diastolic) === "very_high" ? latest.result : bp;
   const level = worst && pressureLevel(worst.systolic, worst.diastolic);
   return {
-    week, today, plan: !!phase, endsOn: plan?.endsOn || null, sessions: mine.length, aim: aimIn(week, to), floor: aimIn(week, to, "floor"), missed,
+    week, today, plan: !!phase, endsOn: plan?.endsOn || null, started: !!plan && sessionsIn(plan.startsOn, today).length > 0, sessions: mine.length, aim: aimIn(week, to), floor: aimIn(week, to, "floor"), missed,
     kg: kg(upTo), kg2: kg(addDays(upTo, -14)), kg3: kg(addDays(upTo, -21)), goalKg: plan ? goalWeight(plan) : null,
     food: food?.days ? { days: food.days, kcal: food.kcal, protein: food.protein } : null, targets: phase ? { kcal: phase.kcal, protein: phase.protein, steps: phase.steps } : null,
     usesFood: Store.rows("food").some((e) => e.date > addDays(upTo, -28)),

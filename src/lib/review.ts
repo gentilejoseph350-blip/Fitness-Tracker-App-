@@ -6,10 +6,12 @@ import { addDays, dayDate, relativeDate, weekday } from "./dates";
 import { KCAL_MAX, KCAL_MIN } from "./plan";
 
 export interface StuckLift { name: string; session: string; sessionName: string; item: string; at: string; weeks: number; min: number; max: number }
+/** The id when there's nothing logged to go by. */
+export const BLANK = "blank";
 /** What the rules look at. null = not known, and a rule that needs it is skipped. */
 export interface WeekFacts {
   week: string; today: string;                                    // that week's Monday, and today
-  plan: boolean; endsOn: string | null;
+  plan: boolean; endsOn: string | null; started: boolean;         // started = anything at all logged since the plan began
   sessions: number; aim: number; floor: number; missed: number;   // aim and floor = the plan's sessions for that week, and its minimum; missed = weeks in a row with next to nothing, this one included
   kg: number | null; kg2: number | null; kg3: number | null;      // 7-day average then, 2 weeks before and 3 weeks before
   goalKg: number | null;
@@ -54,9 +56,9 @@ const RULES: ((f: WeekFacts) => Advice | null)[] = [
 
   (f) => {
     if (!f.plan || !f.missed || !f.endsOn) return null;
-    const weeks = Math.min(f.missed, 3), days = weeks * 7, ends = "Everything after it moves back too, so your plan ends on " + dayDate(addDays(f.endsOn, days)) + " instead.";
-    return { id: "missed", title: weeks > 1 ? "Pick it back up" : "Rework the week you missed", why: (weeks > 1 ? "That's " + weeks + " quiet weeks. You haven't lost much, and it comes back quickly." : "You did " + (f.sessions || "no") + (f.sessions === 1 ? " session" : " sessions") + " out of about " + about(f.aim) + ". One week does no harm.") + " How do you want to carry on?",
-      choices: [{ label: weeks > 1 ? "Do those " + weeks + " weeks again" : "Do that week again", note: ends, do: { what: "push_back", days } }, { label: "Ease back in", note: "Lighter weights and a set fewer for the next 7 days. Your plan's dates stay the same.", do: { what: "lighter_week" } }, LEAVE] };
+    const weeks = Math.min(f.missed, 3), days = weeks * 7, never = weeks > 1 && !f.started, ends = (never ? "Your" : "Everything after " + (weeks > 1 ? "them" : "it") + " moves back too, so your") + " plan ends on " + dayDate(addDays(f.endsOn, days)) + " instead.";
+    return { id: "missed", title: never ? "Get your plan started" : weeks > 1 ? "Pick it back up" : "Rework the week you missed", why: (never ? "Nothing's been logged since your plan began." : weeks > 1 ? "That's " + (f.missed > 3 ? "more than 3" : weeks) + " quiet weeks. You haven't lost much, and it comes back quickly." : "You did " + (f.sessions || "no") + (f.sessions === 1 ? " session" : " sessions") + " out of about " + about(f.aim) + ". One week does no harm.") + " How do you want to carry on?",
+      choices: [{ label: never ? "Move it back " + weeks + " weeks" : weeks > 1 ? "Do the last " + weeks + " weeks again" : "Do that week again", note: ends, do: { what: "push_back", days } }, { label: "Ease back in", note: "Lighter weights and a set fewer for the next 7 days. Your plan's dates stay the same.", do: { what: "lighter_week" } }, LEAVE] };
   },
 
   // Faster than about 1% of your weight a week costs muscle.
@@ -120,6 +122,7 @@ const RULES: ((f: WeekFacts) => Advice | null)[] = [
 /** Always gives exactly one thing. */
 export function advise(f: WeekFacts): Advice {
   for (const rule of RULES) { const a = rule(f); if (a) return a; }
+  if (!f.sessions && !f.food && f.kg == null && f.sleep == null) return { id: BLANK, title: "Nothing to go on yet", why: "Nothing was logged that week. Log some sessions, food or weigh-ins, and this is where you'll see what changed and what to do about it.", choices: [] };
   const rate = losing(f), held = f.stuck[0], good = [f.aim > 0 && f.sessions >= Math.floor(f.aim) && "you trained as much as your plan asks", rate != null && cutting(f) && rate > 0.15 && "your weight is coming down at a good pace", f.targets && f.food && f.food.days >= 4 && f.food.protein >= f.targets.protein * 0.9 && "your protein is on target", held && cutting(f) && "you're holding " + held.at + " on " + held.name.toLowerCase() + " while losing weight"].filter(Boolean) as string[];
   return { id: "carry_on", title: "Carry on as you are", why: good.length ? ("Nothing needs changing: " + (good.length > 1 ? good.slice(0, -1).join(", ") + " and " + good[good.length - 1] : good[0]) + ".") : "Nothing needs changing this week.", choices: [] };
 }

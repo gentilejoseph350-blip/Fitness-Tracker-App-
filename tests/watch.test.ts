@@ -127,7 +127,7 @@ describe("matching activities to sessions", () => {
 
 // ---------------- the weekly suggestion ----------------
 describe("one suggestion a week", () => {
-  const quiet: WeekFacts = { week: "2027-03-01", today: "2027-03-08", plan: true, endsOn: "2027-05-02", sessions: 6, aim: 6, floor: 4, missed: 0, kg: 81, kg2: 81.8, kg3: 82.2, goalKg: 78, food: { days: 6, kcal: 2250, protein: 155 }, targets: { kcal: 2300, protein: 160, steps: 10000 }, usesFood: true, sleep: 7.2, nights: 7, hr: 54, hrUsual: 54, hrv: 62, hrvUsual: 61, hardWeeks: 2, grind: 0.2, stuck: [], pressure: null };
+  const quiet: WeekFacts = { week: "2027-03-01", today: "2027-03-08", plan: true, endsOn: "2027-05-02", started: true, sessions: 6, aim: 6, floor: 4, missed: 0, kg: 81, kg2: 81.8, kg3: 82.2, goalKg: 78, food: { days: 6, kcal: 2250, protein: 155 }, targets: { kcal: 2300, protein: 160, steps: 10000 }, usesFood: true, sleep: 7.2, nights: 7, hr: 54, hrUsual: 54, hrv: 62, hrvUsual: 61, hardWeeks: 2, grind: 0.2, stuck: [], pressure: null };
   const bench = { name: "Bench press", session: "push", sessionName: "Push", item: "bench", at: "70 kg × 8", weeks: 4, min: 6, max: 8 };
   const of = (f: Partial<WeekFacts>) => advise({ ...quiet, ...f });
   test("a good week needs nothing changing, and says why it was good", () => {
@@ -143,6 +143,8 @@ describe("one suggestion a week", () => {
     const a = of({ missed: 1, sessions: 1 });
     expect(a.id).toBe("missed"); expect(a.choices.map((c) => c.do)).toEqual([{ what: "push_back", days: 7 }, { what: "lighter_week" }, { what: "nothing" }]); expect(a.choices[0].note).toMatch(/Sun 9 May/);
     expect(of({ missed: 5, sessions: 0 }).choices[0].do).toEqual({ what: "push_back", days: 21 });   // never more than 3 weeks
+    expect(of({ missed: 5, sessions: 0 }).why).toMatch(/more than 3 quiet weeks/);
+    const never = of({ missed: 2, sessions: 0, started: false }); expect(never.title).toBe("Get your plan started"); expect(never.why).not.toMatch(/haven't lost/); expect(never.choices[0]).toMatchObject({ label: "Move it back 2 weeks", note: "Your plan ends on Sun 16 May instead." });
     expect([isMissed(1, 6), isMissed(2, 6), isMissed(0, 1), isMissed(0, 0)]).toEqual([true, false, false, false]);
   });
   test("losing weight too fast: eat more, up to your target first", () => {

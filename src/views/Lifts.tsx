@@ -50,7 +50,7 @@ function Lifts() {
       <p>Best {plus}{one(best.value)}{unit}{setIs(best)} on {dayDate(best.date)}.{points.length > 1 && " " + (diff === 0 ? "Level with" : one(Math.abs(diff)) + unit + (diff > 0 ? " up on" : " below")) + " your first entry."}</p>
       <Chart label={x.name + ", " + options.find((o) => o.v === metric)?.text.toLowerCase() + " by date"} lines={[{ name: options.find((o) => o.v === metric)?.text || x.name, points }]} text={(v) => plus + one(v) + unit} list
         say={(d) => { const p = points.find((q) => q.date === d)!; return [plus + one(p.value) + unit + (metric === "weight" && p.set.amount ? " × " + p.set.amount : ""), relativeDate(d, todayDate()) + (metric === "weight" ? "" : setIs(p))]; }} />
-      {stuck && <p className="outcome">No better than {setsText([stuck.best], stuck.load)} for {stuck.weeks} weeks. Your weekly check-in suggests what to change, or <a href="#/coach">ask the coach</a>.</p>}
+      {stuck && <div className="outcome"><p>No better than {setsText([stuck.best], stuck.load)} for {stuck.weeks} weeks. Your weekly check-in suggests what to change, or <a href="#/coach">ask the coach</a>.</p></div>}
       {metric === "e1rm" && <p className="dim">An estimate of the most you could lift once, worked out from sets of 12 or fewer.{x.load === "added" && " It counts your own weight, then shows the added part."} It isn't a tested max.</p>}
     </section>
   );

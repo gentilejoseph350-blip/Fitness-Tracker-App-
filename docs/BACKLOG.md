@@ -106,9 +106,34 @@ Could not be checked from here:
 
 ### Part 3: Garmin and dashboards
 
-- [ ] Garmin through its official Personal API. Known risk: since early December 2026, developers have reported Garmin refusing requests from many cloud servers.
-- [ ] One dashboard by week, month and whole plan.
-- [ ] Weekly check-in, stalled lifts, lighter days, reworking a missed week.
+Done:
+
+- [x] **Garmin** (Settings → Garmin) through its official Personal API: activities, sleep, resting heart rate, HRV, steps, calories burned, stress and Body Battery. It fetches by itself when you open the app, every 3 hours at most. No unofficial libraries, and it never asks for your Garmin password.
+- [x] Activities find the session they belong to. You can change that, log one you missed in a tap, or leave it out.
+- [x] A reminder two weeks before the Garmin key runs out, and a clear message if it stops working.
+- [x] **One dashboard** (Progress) for training, strength, weight, food against calories burned, sleep and recovery, and body composition, by week, month or the whole plan.
+- [x] **Weekly check-in**, Sunday to Wednesday: what you did, what changed, and one suggestion you can carry out or leave. It uses fixed rules, not Claude, so it costs nothing and works with no signal.
+- [x] Spots lifts that have stopped going up, offers a lighter session after a rough night and a lighter week when the signs add up, and reworks a missed week.
+- [x] The coach sees the same figures, and can propose a lighter week or moving the plan back.
+
+How some of it works, so it isn't a surprise:
+
+- An activity is matched by day and by kind (weights to weights, a class to a class). If two could fit, the nearest in time wins. A link you set yourself is never changed.
+- Each fetch goes back 7 days before the last one, because Garmin corrects recent days.
+- Averages only use days there are figures for. A day of food counts from 1,000 kcal, today never counts until it's over, and calories burned only count when the watch was on for at least 20 hours.
+- A lift is "stuck" when 3 or more sessions over about 3 weeks haven't beaten your best. Lighter days don't count.
+- A rough night is under 5 hours' sleep, or two of these: under 6 hours, resting heart rate 7 or more above your usual, low HRV. "Your usual" is your last 4 weeks, once there are 7 days to go on.
+- "Do that week again" gives the current phase an extra week and moves everything after it back. It's a normal plan change, so it can be undone.
+- The coach is told what kind of activity it was, not the name Garmin gave it, because that name often has your town in it.
+
+Not available from Garmin's Personal API, so not in the app: training readiness, training status, recovery time, race predictions, and sending workouts to the watch.
+
+Could not be checked from here:
+
+- **Real Garmin figures.** There's no key here. The code follows Garmin's published description of the API and was tested against a stand-in built from it.
+- **Whether Garmin lets our server in.** Since 4 December 2026 Garmin has answered many cloud servers with an empty error, even with a good key, and hasn't said why. Our server runs in Vercel's Washington DC region, one that somebody has reported working. Settings → Garmin says plainly whether it got in.
+
+If Garmin does refuse: wait a few days and try again first. The fallback, not built, is a small free Google Apps Script that fetches from Google's servers and hands the figures to the app. Other developers have reported that working.
 
 ### Part 4: sharing and polish
 

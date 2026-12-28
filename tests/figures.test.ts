@@ -144,7 +144,8 @@ describe("the weekly check-in", () => {
   test("with no watch, no food and nothing logged, it doesn't make anything up", async () => {
     await start(SUNDAY, { watch: false, food: false }, (d) => { d.rows.workouts = []; d.rows.sets = []; d.rows.bodyweight = []; d.rows.check_ins = []; });
     const r = Review.reviewFor(MONDAY);
-    expect(r.did.map((l) => l.name)).toEqual(["Training"]); expect(r.changed).toEqual([]); expect(Review.poorNight()).toBeNull();
+    expect(r.did.map((l) => l.name)).toEqual(["Training"]); expect(r.changed).toEqual([]);
+    db.tables.plans = []; await Store.load({ id: "me" }); expect(Review.reviewFor(MONDAY).advice.title).toBe("Nothing to go on yet"); expect(Review.dueReview()).toBeNull(); expect(Review.poorNight()).toBeNull();
     expect(F.averageOf(F.metric("sleep"), MONDAY, SUNDAY)).toBeNull(); expect(F.foodIn(MONDAY, SUNDAY)).toBeNull(); expect(F.weightIn(MONDAY, SUNDAY)).toBeNull();
   });
 });
