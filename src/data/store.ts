@@ -15,14 +15,14 @@
 import { forgetLogin, friendlyError, isNoConnection, needLogin } from "../lib/supabase";
 import { SaveQueue } from "./saveQueue";
 import * as phone from "./phone";
-import { deleteWhere, fetchAll, fetchIfThere, findId, isClash, isOrphan, upsertMany, upsertOne, type Row } from "./db";
+import { deleteWhere, fetchAll, fetchIfThere, findId, isClash, isOrphan, upsertMany, upsertOne } from "./db";
 import { noRows, ROW_KINDS, ROWS, toItem, toRow, type RowKind, type Rows, type RowTypes } from "./tables";
 import { addDays, dayDate, todayDate } from "../lib/dates";
 import { LEGACY_VERSION, legacyName } from "../lib/programme";
 import { changeProblem, describeChange, isLive, numbered, planAt, snapshotOf, type ChangeBody, type Load, type Plan, type PlanChange, type PlanItem, type SessionType, type Snapshot, type Unit } from "../lib/plan";
-import { nextTarget, suggest, type Done, type Effort, type LoggedSet, type Move, type NextTarget, type Suggestion, type WeighIn } from "../lib/training";
+import { LIGHTER, nextTarget, shorten, suggest, type Done, type Effort, type LoggedSet, type Move, type NextTarget, type Suggestion, type WeighIn } from "../lib/training";
 import { CHECKS, isCheckKind, type CheckKind, type CheckResult } from "../lib/checkins";
-import type { ChatAction } from "../lib/coach";
+import type { ChatAction } from "../coach/actions";
 
 // ---------------- types ----------------
 export interface Workout {
@@ -53,6 +53,8 @@ export interface Prefs {
   speak: boolean;
 }
 
+export interface StoredPlan { plan: Plan; activated: string }   // the one activated last is in use
+
 type Phase = "signed-out" | "loading" | "ready" | "error";
 
 // ---------------- state ----------------
@@ -66,7 +68,7 @@ let email = "";
 interface Loaded {
   level: 0 | 1 | 2 | 3;             // how far the database is: 0 = first file only, 1 = FAT2FIT, 2 = stage 1, 3 = stage 2
   partial: boolean;                 // from the phone's copy: recent sessions only
-  coachNotes: string; prefs: Prefs; plan: Plan | null; changes: PlanChange[]; chat: ChatMessage[];
+  coachNotes: string; prefs: Prefs; plan: Plan | null; plans: StoredPlan[]; changes: PlanChange[]; chat: ChatMessage[];
   workouts: Map<string, Workout>; sets: Map<string, SetEntry>;
   bodyweight: Map<string, BodyweightEntry>; oneRepMaxes: OneRepMaxEntry[]; checks: CheckResult[];
   rows: Rows;                       // food, saved foods and meals, photos, Garmin (see tables.ts)
@@ -81,7 +83,8 @@ function readPrefs(p: unknown): Prefs {
     home: { order: words(o.home?.order), hidden: words(o.home?.hidden) }, speak: o.speak === true,
   };
 }
-const empty = (): Loaded => ({ level: 3, partial: false, coachNotes: "", prefs: readPrefs(null), plan: null, changes: [], chat: [], workouts: new Map(), sets: new Map(), bodyweight: new Map(), oneRepMaxes: [], checks: [], rows: noRows() });
+const empty = (): Loaded => ({ level: 3, partial: false, coachNotes: "", prefs: readPrefs(null), plan: null, plans: [], changes: [], chat: [], workouts: new Map(), sets: new Map(), bodyweight: new Map(), oneRepMaxes: [], checks: [], rows: noRows() });
+const inUse = (all: StoredPlan[]) => all.reduce<StoredPlan | null>((m, p) => (!m || p.activated > m.activated ? p : m), null)?.plan || null;
 let s: Loaded = empty();
 /** Moves on every change and every confirmed save, so a reload that started before one of
     them is thrown away instead of putting older data on screen. */
@@ -133,7 +136,7 @@ queue.onSaved = (key) => { version++; void phone.release(userId, key); copySoon(
 
 /** What each held entry does to freshly loaded data, and how it is sent again. */
 const HELD: Record<Kind, { apply: (d: Loaded, x: never) => void; send: (x: never) => void }> = {
-  plan: { apply: (d, x: { plan: Plan }) => { d.plan = numbered(x.plan); }, send: (x: { plan: Plan; activated: string }) => savePlan(x.plan, x.activated) },
+  plan: { apply: (d, x: StoredPlan) => { d.plans = d.plans.filter((p) => p.plan.id !== x.plan.id).concat({ ...x, plan: numbered(x.plan) }); d.plan = inUse(d.plans); }, send: (x: StoredPlan) => savePlan(x.plan, x.activated) },
   change: { apply: (d, c: PlanChange) => { d.changes = d.changes.filter((x) => x.id !== c.id).concat(c); }, send: (c: PlanChange) => saveChange(c) },
   workout: {
     apply: (d, w: Workout) => { const db = d.workouts.get(w.key); d.workouts.set(w.key, { ...w, id: db ? db.id : w.id, inDb: !!db?.inDb }); },
@@ -184,14 +187,14 @@ export const phoneStorageWorks = phone.working;
 
 // ---------------- the phone's copy ----------------
 const COPY_VERSION = 2, COPY_DAYS = 90;
-interface Copy { v: number; level: Loaded["level"]; coachNotes: string; prefs: Prefs; plan: Plan | null; changes: PlanChange[]; workouts: Workout[]; sets: SetEntry[]; bodyweight: BodyweightEntry[]; oneRepMaxes: OneRepMaxEntry[]; checks: CheckResult[]; rows: { [K in RowKind]?: RowTypes[K][] } }
+interface Copy { v: number; level: Loaded["level"]; coachNotes: string; prefs: Prefs; plan: Plan | null; plans?: StoredPlan[]; changes: PlanChange[]; workouts: Workout[]; sets: SetEntry[]; bodyweight: BodyweightEntry[]; oneRepMaxes: OneRepMaxEntry[]; checks: CheckResult[]; rows: { [K in RowKind]?: RowTypes[K][] } }
 
 function writeCopy() {
   if (phase !== "ready" || !userId) return;
   const since = addDays(todayDate(), -COPY_DAYS);
   const workouts = Array.from(s.workouts.values()).filter((w) => w.date >= since), keys = new Set(workouts.map((w) => w.key));
   const copy: Copy = {
-    v: COPY_VERSION, level: s.level, coachNotes: s.coachNotes, prefs: s.prefs, plan: s.plan, changes: s.changes, workouts,
+    v: COPY_VERSION, level: s.level, coachNotes: s.coachNotes, prefs: s.prefs, plan: s.plan, plans: s.plans, changes: s.changes, workouts,
     sets: Array.from(s.sets.values()).filter((e) => keys.has(e.workoutKey)), bodyweight: Array.from(s.bodyweight.values()).filter((b) => b.measuredOn >= since),
     oneRepMaxes: s.oneRepMaxes, checks: s.checks.filter((c) => c.date >= since),
     rows: Object.fromEntries(ROW_KINDS.map((k) => { const day = ROWS[k].day as ((x: unknown) => string) | undefined; return [k, Array.from<unknown>(s.rows[k].values()).filter((x) => !day || day(x) >= since)]; })),
@@ -203,7 +206,7 @@ function copySoon() { clearTimeout(copyTimer); copyTimer = setTimeout(writeCopy,
 function fromCopy(c: Copy): Loaded {
   const rows = noRows();
   for (const k of ROW_KINDS) for (const x of c.rows[k] || []) (rows[k] as Map<string, unknown>).set(x.id, x);
-  return { ...empty(), level: c.level, partial: true, coachNotes: c.coachNotes, prefs: readPrefs(c.prefs), plan: c.plan, changes: c.changes, oneRepMaxes: c.oneRepMaxes, checks: c.checks,
+  return { ...empty(), level: c.level, partial: true, coachNotes: c.coachNotes, prefs: readPrefs(c.prefs), plan: c.plan, plans: c.plans || (c.plan ? [{ plan: c.plan, activated: "" }] : []), changes: c.changes, oneRepMaxes: c.oneRepMaxes, checks: c.checks,
     workouts: new Map(c.workouts.map((w) => [w.key, w])), sets: new Map(c.sets.map((e) => [keyOf(e), e])), bodyweight: new Map(c.bodyweight.map((b) => [b.measuredOn, b])), rows };
 }
 
@@ -236,8 +239,8 @@ async function fetchEverything(): Promise<Loaded> {
   out.coachNotes = String(st[0]?.coach_notes || "");
   out.prefs = readPrefs(st[0]?.prefs);
 
-  const newest = (pl || []).reduce<Row | null>((m, r) => (!m || String(r.activated_at) > String(m.activated_at) ? r : m), null);
-  out.plan = newest ? numbered({ ...(newest.doc as Plan), id: String(newest.id) }) : null;
+  out.plans = (pl || []).map((r) => ({ plan: numbered({ ...(r.doc as Plan), id: String(r.id) }), activated: String(r.activated_at) }));
+  out.plan = inUse(out.plans);
   out.changes = (ch || []).map((r) => ({
     id: String(r.id), planId: String(r.plan_id), kind: r.kind, payload: r.payload, from: String(r.effective_from),
     to: (r.effective_to as string) || null, summary: String(r.summary || ""), source: r.source, undoneAt: (r.undone_at as string) || null, createdAt: String(r.created_at),
@@ -395,7 +398,15 @@ function savePlan(p: Plan, activated: string) {
     await upsertOne("plans", { id: p.id, user_id: userId, name: p.name, starts_on: p.startsOn, ends_on: p.endsOn, doc: p, activated_at: activated }, "id");
   });
 }
-export function loadPlan(p: Plan) { s.plan = numbered(p); savePlan(p, new Date().toISOString()); }
+/** Use this plan from now on. The one before it stays, so you can go back to it. */
+export function loadPlan(p: Plan) {
+  const activated = new Date().toISOString();
+  s.plan = numbered(p); s.plans = s.plans.filter((x) => x.plan.id !== p.id).concat({ plan: s.plan, activated });
+  savePlan(p, activated);
+}
+/** Plans you used before this one, newest first. */
+export function earlierPlans(): Plan[] { return s.plans.filter((p) => p.plan.id !== s.plan?.id).sort((a, b) => (a.activated < b.activated ? 1 : -1)).map((p) => p.plan); }
+export function planById(id: string): Plan | null { return s.plans.find((p) => p.plan.id === id)?.plan || null; }
 
 function saveChange(c: PlanChange) {
   save("change", "change:" + c.id, "Plan change: " + c.summary, c, async () => {
@@ -406,14 +417,17 @@ function saveChange(c: PlanChange) {
   });
 }
 
-const STAGE1_KINDS = ["set_goal", "set_checkin", "remove_checkin", "move_session"];
+const FIRST_KINDS = ["set_exercise", "add_exercise", "remove_exercise", "set_stage", "set_phase"];   // all the first database file allows
+const IN_SESSION = ["set_exercise", "add_exercise", "remove_exercise", "set_stage", "adjust_session"];   // these change what's in a session
+/** The plan that day without any "short on time" or "lighter" changes, so a new one replaces the old. */
+function uncut(date: string): Plan | null { return s.plan && planAt(s.plan, s.changes.filter((c) => c.kind !== "adjust_session"), date); }
 /** Why this change can't be made, or null. Changes only ever apply from today onwards. */
 export function changeBlocked(body: ChangeBody, from: string): string | null {
-  const p = planOn(from);
+  const p = body.kind === "adjust_session" ? uncut(from) : planOn(from);
   if (!p || !s.plan) return "Load your training plan first.";
-  if (s.level < 2 && STAGE1_KINDS.includes(body.kind)) return "Run the database update on the Today screen first.";
+  if (s.level < 2 && !FIRST_KINDS.includes(body.kind)) return "Run the database update on the Today screen first.";
   if (from < todayDate()) return "Plan changes start today at the earliest. Past days stay as they were.";
-  if (from > s.plan.endsOn) return "That's after your plan ends.";
+  if (from > p.endsOn) return "That's after your plan ends.";
   if (body.kind === "move_session" && body.payload.day < from) return "Pick today or a later day.";
   return changeProblem(p, body);
 }
@@ -434,12 +448,27 @@ export function undoChange(id: string) {
 }
 
 /** Put one session on another day. Moving it again replaces the earlier move. */
-export function moveSession(session: string, day: string) {
+export function moveSession(session: string, day: string, source: "app" | "chat" = "app"): string {
   const today = todayDate(), body: ChangeBody = { kind: "move_session", payload: { session, day } };
   const no = changeBlocked(body, today);
   if (no) throw new Error(no);
   for (const m of moves(today)) if (m.key === session) undoChange(m.id);
-  changePlan(body, today, day);
+  return changePlan(body, today, day, source);
+}
+/** Make one session shorter or lighter on one day. Doing it again replaces the last time. */
+export function adjustment(session: string, date: string, minutes: number, lighter: boolean): ChangeBody | null {
+  const p = uncut(date), x = p?.sessions.find((y) => y.key === session), snap = p && snapshotOf(p, session, date);
+  if (!x || !snap) return null;
+  const mins = Math.min(minutes || x.minutes, x.minutes);
+  return { kind: "adjust_session", payload: { session, minutes: mins, ease: lighter ? LIGHTER : 1, keep: shorten(x, snap.items, mins, lighter) } };
+}
+export function adjusted(session: string, date: string): PlanChange | undefined { return planChanges().find((c) => c.kind === "adjust_session" && c.payload.session === session && isLive(c, date)); }
+export function adjustSession(session: string, date: string, minutes: number, lighter: boolean, source: "app" | "chat" = "app"): string {
+  const body = adjustment(session, date, minutes, lighter), no = body ? changeBlocked(body, date) : "That session isn't in your plan.";
+  if (!body || no) throw new Error(no!);
+  const was = adjusted(session, date);
+  if (was) undoChange(was.id);
+  return changePlan(body, date, date, source);
 }
 /** Moves still to come (or due today) that you haven't done yet. */
 export function moves(today: string): Move[] {
@@ -454,7 +483,7 @@ export function moves(today: string): Move[] {
 /** Today's unfinished sessions pick up a plan change. Anything finished, or from an earlier
     day, is left alone. An exercise you've already logged sets for always stays. */
 function refreshOpenWorkouts(because: PlanChange) {
-  if (STAGE1_KINDS.includes(because.kind)) return;   // these don't touch what's in a session
+  if (!IN_SESSION.includes(because.kind)) return;
   const today = todayDate();
   for (const w of s.workouts.values()) {
     if (w.completed || w.legacy || w.date < today || w.planVersion !== planVersion() || !w.snapshot) continue;
@@ -473,7 +502,7 @@ export function workoutsNewestFirst(): Workout[] {
   return Array.from(s.workouts.values()).sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : (a.completedAt || "") < (b.completedAt || "") ? 1 : -1));
 }
 /** Has anything actually been recorded in it? (Opening a session doesn't count.) */
-export function hasContent(w: Workout): boolean { return w.completed || !!w.notes || workoutSets(w.key).some((x) => x.done || x.weight || x.amount || x.note); }
+export function hasContent(w: Workout): boolean { return w.completed || isExtra(w) || !!w.notes || workoutSets(w.key).some((x) => x.done || x.weight || x.amount || x.note); }
 export function finished(): Done[] {
   return Array.from(s.workouts.values()).filter((w) => w.completed && w.planVersion === planVersion() && w.snapshot)
     .map((w) => ({ key: w.snapshot!.key, date: w.date, effort: w.effort }));
@@ -494,10 +523,29 @@ export function sessionKeyFor(planKey: string, date: string): string {
   for (let n = 2; s.workouts.has(planVersion() + "|" + sk); n++) sk = planKey + "@" + date + "~" + n;
   return sk;
 }
+/** Sessions that aren't in any plan: a game of football, a run, a class with a friend. */
+const EXTRA = "extra";
+export const isExtra = (w: Workout) => w.planVersion === EXTRA;
+export function addExtra(title: string, type: SessionType, date: string): Workout {
+  const sk = "x-" + uuid().slice(0, 8) + "@" + date, name = title.trim().slice(0, 60) || "Session";
+  const w: Workout = {
+    key: EXTRA + "|" + sk, id: uuid(), planVersion: EXTRA, sessionKey: sk, date, completed: false, completedAt: null, notes: "", title: name, type,
+    snapshot: { key: EXTRA, name, type, minutes: 0, phase: null, stage: null, items: [] }, minutes: "", effort: null, conditioningFormat: null, legacy: false, inDb: false,
+  };
+  s.workouts.set(w.key, w); saveWorkout(w);
+  return w;
+}
+/** Add an exercise to this one session, not to the plan. */
+export function addToSession(w: Workout, e: Omit<PlanItem, "id">): PlanItem {
+  const item = { ...e, id: "extra-" + uuid().slice(0, 6) };
+  w.snapshot = { ...w.snapshot!, items: [...w.snapshot!.items, item] };
+  saveWorkout(w);
+  return item;
+}
 /** The session with that key: the one already started, or a new one that is only shown on
     screen and not saved until you log something in it. */
 export function sessionByKey(sk: string): Workout | null {
-  const have = s.workouts.get(planVersion() + "|" + sk);
+  const have = s.workouts.get(planVersion() + "|" + sk) || s.workouts.get(EXTRA + "|" + sk);
   if (have) return have;
   const m = /^([a-z0-9-]+)@(\d{4}-\d{2}-\d{2})(~\d+)?$/.exec(sk);
   if (!m) return null;
@@ -656,8 +704,9 @@ const sameExercise = (a: string, b: string) => a.toLowerCase() === b.toLowerCase
     plan's weights are from a different training level, so they aren't used as targets. */
 export function lastTime(exercise: string, w: Workout | null, date: string): { date: string; sets: LoggedSet[]; notes: string[] } | null {
   let best: Workout | null = null, bestSets: SetEntry[] = [];
+  const easy = (x: Workout | null) => !!x?.snapshot?.ease;   // a lighter day only counts if there's nothing else to go on
   for (const x of s.workouts.values()) {
-    if (x.legacy || x.key === w?.key || x.date > date || (best && x.date <= best.date)) continue;
+    if (x.legacy || x.key === w?.key || x.date > date || (best && (easy(x) !== easy(best) ? easy(x) : x.date <= best.date))) continue;
     const done = workoutSets(x.key).filter((e) => e.done && sameExercise(e.exercise, exercise));
     if (done.length) { best = x; bestSets = done; }
   }
@@ -665,7 +714,7 @@ export function lastTime(exercise: string, w: Workout | null, date: string): { d
 }
 export function targetFor(item: PlanItem, w: Workout | null, date: string): NextTarget & { last: ReturnType<typeof lastTime> } {
   const last = lastTime(item.name, w, date);
-  return { ...nextTarget(item, last?.sets || null), last };
+  return { ...nextTarget(item, last?.sets || null, w?.snapshot?.ease), last };
 }
 const counts = (w: Workout, e: SetEntry) => (w.legacy ? w.completed || !!e.weight || !!e.amount : e.done);
 export function loggedSets(w: Workout, exercise: string): LoggedSet[] { return setsOf(w.key, exercise).filter((e) => w.legacy || e.done).map(logged); }
@@ -689,23 +738,30 @@ export function exerciseSeries(): Series[] {
   return Array.from(all.values(), ({ byDay, ...x }) => ({ ...x, days: Array.from(byDay, ([date, sets]) => ({ date, sets })).sort((a, b) => (a.date < b.date ? -1 : 1)) }));
 }
 
-/** Put a workout described in the chat into the right session. Fills the first sets that
-    aren't done yet, so nothing already logged is overwritten. */
-export function logFromChat(a: Extract<ChatAction, { type: "log_workout" }>) {
-  const w0 = sameDay(a.session, a.date) || sessionByKey(sessionKeyFor(a.session, a.date));
+/** What logging from the chat changed, so it can be taken back exactly. */
+type Told = Pick<Workout, "minutes" | "effort" | "notes" | "completed" | "completedAt">;
+export interface LoggedUndo { key: string; made: boolean; sets: { exercise: string; index: number; was: Partial<SetEntry> | null }[]; before: Told; after: Told }
+const told = ({ minutes, effort, notes, completed, completedAt }: Workout): Told => ({ minutes, effort, notes, completed, completedAt });
+/** Put a workout described in the chat into the right session, or into one of its own if it
+    isn't in the plan. Fills the first sets that aren't done yet, so nothing already logged is
+    overwritten. */
+export function logFromChat(a: Extract<ChatAction, { type: "log_workout" }>): LoggedUndo {
+  const other = a.session === "other", had = other ? workoutsNewestFirst().find((x) => isExtra(x) && x.date === a.date && !x.completed && x.title.toLowerCase() === a.title?.trim().toLowerCase()) : undefined;
+  const w0 = other ? had || addExtra(a.title || "Session", a.kind || "weights", a.date) : sameDay(a.session, a.date) || sessionByKey(sessionKeyFor(a.session, a.date));
   if (!w0) throw new Error("That session isn't in your plan.");
-  const w = keep(w0);
+  const made = other ? !had : !s.workouts.has(w0.key), w = keep(w0), before = told(w), sets: LoggedUndo["sets"] = [];
   for (const x of a.exercises) {
     let item = w.snapshot!.items.find((i) => sameExercise(i.name, x.name));
     if (!item) {
-      const metric = x.sets.some((q) => q.seconds != null) ? "seconds" : "reps";
-      item = { id: "extra-" + (w.snapshot!.items.length + 1), name: x.name.trim().slice(0, 80), sets: x.sets.length, min: null, max: null, unit: metric, load: "kg", inc: 0 };
+      const metric = x.sets.some((q) => q.seconds != null && q.reps == null) ? "seconds" : "reps";
+      item = { id: "extra-" + uuid().slice(0, 6), name: x.name.trim().slice(0, 80), sets: x.sets.length, min: null, max: null, unit: metric, load: x.sets.some((q) => q.weight_kg) ? "kg" : "none", inc: 0 };
       w.snapshot = { ...w.snapshot!, items: [...w.snapshot!.items, item] };
     }
     let i = 0;
     for (const q of x.sets) {
       while (setAt(w, item.name, i)?.done) i++;
-      const amount = item.unit === "seconds" ? q.seconds ?? q.reps : q.reps ?? q.seconds;
+      const amount = item.unit === "seconds" ? q.seconds ?? q.reps : q.reps ?? q.seconds, was = setAt(w, item.name, i);
+      sets.push({ exercise: item.name, index: i, was: was ? { weight: was.weight, amount: was.amount, done: was.done, effort: was.effort } : null });
       editSet(w, item, i, { weight: q.weight_kg == null ? "" : String(q.weight_kg), amount: amount == null ? "" : String(amount), done: true, effort: q.effort });
     }
   }
@@ -713,6 +769,21 @@ export function logFromChat(a: Extract<ChatAction, { type: "log_workout" }>) {
   if (a.effort) w.effort = a.effort;
   if (a.notes.trim()) w.notes = w.notes.trim() ? w.notes.trim() + "\n" + a.notes.trim() : a.notes.trim();
   if (a.finished && !w.completed) { w.completed = true; w.completedAt = new Date().toISOString(); }
+  saveWorkout(w);
+  return { key: w.key, made, sets, before, after: told(w) };
+}
+/** Take that back. Anything you've changed since stays. */
+export function undoLogged(u: LoggedUndo) {
+  const w = s.workouts.get(u.key);
+  if (!w) return;
+  if (u.made && workoutSets(w.key).every((e) => u.sets.some((x) => x.exercise === e.exercise && x.index === e.index)) && w.notes === u.after.notes) { deleteWorkout(w); return; }
+  for (const x of [...u.sets].reverse()) {
+    const e = setAt(w, x.exercise, x.index), item = w.snapshot?.items.find((i) => i.name === x.exercise);
+    if (e && x.was && item) editSet(w, item, x.index, x.was); else if (e) deleteSet(w, x.exercise, x.index);
+  }
+  const back: Partial<Told> = {};
+  for (const k of ["minutes", "effort", "notes", "completed", "completedAt"] as const) if (w[k] === u.after[k]) (back as Record<string, unknown>)[k] = u.before[k];
+  Object.assign(w, back);
   saveWorkout(w);
 }
 
@@ -722,10 +793,11 @@ export function checkResults(kind?: CheckKind): CheckResult[] {
   return s.checks.filter((c) => !kind || c.kind === kind).sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1));
 }
 export const checkSaveKey = (id: string) => "check:" + id;
-export function addCheckResult(kind: CheckKind, date: string, result: Record<string, number>, note: string) {
+export function addCheckResult(kind: CheckKind, date: string, result: Record<string, number>, note: string): string {
   const c: CheckResult = { id: uuid(), kind, date, result, note: note.trim(), createdAt: new Date().toISOString() };
   s.checks = s.checks.concat(c);
   saveCheck(c);
+  return c.id;
 }
 export function deleteCheckResult(c: CheckResult) { s.checks = s.checks.filter((x) => x.id !== c.id); saveCheck(c); }
 function saveCheck(c: CheckResult) {

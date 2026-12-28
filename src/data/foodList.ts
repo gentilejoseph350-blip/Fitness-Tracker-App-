@@ -4,8 +4,8 @@
 import { useEffect, useState } from "react";
 import * as Store from "./store";
 import { EVERYDAY } from "./everydayFoods";
-import type { FoodEntry, Meal } from "./tables";
-import { foodKey, foodTargets, listed, myRef, pickOf, ukRef, WATER, type FoodPick, type FoodTargets, type Listed } from "../lib/food";
+import type { Food, FoodEntry, Meal, MealItem } from "./tables";
+import { foodKey, foodTargets, listed, myRef, offRef, pickOf, portion, timesOver, ukRef, WATER, type FoodPick, type FoodTargets, type Listed } from "../lib/food";
 import { addDays } from "../lib/dates";
 import { phaseOn } from "../lib/plan";
 
@@ -50,6 +50,30 @@ export function lastAmounts(): (ref: string) => FoodPick["last"] {
   const last = new Map<string, FoodEntry>();
   for (const e of Store.rows("food")) { const k = foodKey(e), was = last.get(k); if (e.amount && (!was || (e.date + e.createdAt) > (was.date + was.createdAt))) last.set(k, e); }
   return (ref) => { const e = last.get(ref); return e ? { amount: e.amount!, unit: e.unit } : undefined; };
+}
+
+// ---------------- logging ----------------
+/** Put something in the diary. Shop-bought food is also kept in your own foods, so next time
+    it's there without signal. */
+export function logFood(pick: FoodPick, amount: number, unit: string, meal: Meal, date: string): FoodEntry {
+  let ref = pick.ref;
+  if (ref.startsWith(offRef)) {
+    const have = Store.rows("foods").find((f) => f.ref === ref || (f.barcode && f.barcode === pick.barcode));
+    const f: Food = have || { ...Store.fresh(), name: pick.name, brand: pick.brand, barcode: pick.barcode || null, ref, per: pick.per, unit: pick.unit === "ml" ? "ml" : "g", kcal: pick.kcal, protein: pick.protein, carbs: pick.carbs, fat: pick.fat, servingName: pick.serving?.name || "", servingAmount: pick.serving?.amount || null };
+    if (!have) Store.putRow("foods", f);
+    ref = myRef + f.id;
+  }
+  const e: FoodEntry = { ...Store.fresh(), date, meal, name: pick.name, brand: pick.brand, amount, unit: unit.slice(0, 40), ...portion(pick, amount, unit), estimated: !!pick.estimated, source: "app", ref, note: "" };
+  Store.putRow("food", e);
+  return e;
+}
+export function logItems(items: MealItem[], meal: Meal, date: string, source = "app", by = 1): FoodEntry[] {
+  return items.map((i) => {
+    const { name, brand, amount, unit, kcal, protein, carbs, fat, estimated, ref } = timesOver(i, by);
+    const e: FoodEntry = { ...Store.fresh(), date, meal, name, brand, amount, unit, kcal, protein, carbs, fat, estimated, source, ref, note: "" };
+    Store.putRow("food", e);
+    return e;
+  });
 }
 
 // ---------------- a day's food ----------------

@@ -2,7 +2,7 @@
    and what a blood pressure reading means. Pure functions. */
 import { addDays } from "./dates";
 
-export type CheckKind = "body_scan" | "row" | "swim_test" | "blood_pressure";
+export type CheckKind = "body_scan" | "row" | "swim_test" | "blood_pressure" | "sleep";
 export interface CheckResult { id: string; kind: CheckKind; date: string; result: Record<string, number>; note: string; createdAt: string }
 
 interface Field { key: string; label: string; unit: string; min: number; max: number; whole?: boolean; time?: boolean; optional?: boolean }
@@ -25,6 +25,9 @@ export const CHECKS: Record<CheckKind, { name: string; hint: string; fields: Fie
     { key: "systolic", label: "Top number", unit: "mmHg", min: 60, max: 260, whole: true },
     { key: "diastolic", label: "Bottom number", unit: "mmHg", min: 30, max: 160, whole: true },
     { key: "pulse", label: "Pulse", unit: "bpm", min: 25, max: 230, whole: true, optional: true },
+  ] },
+  sleep: { name: "Sleep", hint: "The night before this date.", fields: [
+    { key: "hours", label: "Time asleep", unit: "hours", min: 0, max: 20 },
   ] },
 };
 export const KINDS = Object.keys(CHECKS) as CheckKind[];
@@ -52,14 +55,26 @@ export function readResult(kind: CheckKind, typed: Record<string, string>): { re
     if (n < f.min || n > f.max) return { problem: f.label + " " + t + " doesn't look right. Check it and try again." };
     result[f.key] = n;
   }
-  if (!Object.keys(result).length) return { problem: "Fill in at least one figure." };
-  if (kind === "blood_pressure" && result.diastolic >= result.systolic) return { problem: "The top number should be bigger than the bottom one." };
-  return { result };
+  const problem = resultProblem(kind, result);
+  return problem ? { problem } : { result };
 }
+/** What's wrong with a result, however it got here, or null. */
+export function resultProblem(kind: CheckKind, r: Record<string, number>): string | null {
+  if (!Object.keys(r).length) return "Fill in at least one figure.";
+  for (const f of CHECKS[kind].fields) {
+    const n = r[f.key];
+    if (n == null) { if (f.optional) continue; return "The " + f.label.toLowerCase() + " is missing."; }
+    if (!isFinite(n) || n < f.min || n > f.max || (f.whole && !Number.isInteger(n))) return f.label + " " + n + " doesn't look right.";
+  }
+  return kind === "blood_pressure" && r.diastolic >= r.systolic ? "The top number should be bigger than the bottom one." : null;
+}
+/** 7.5 → "7 h 30 min" */
+export function hoursText(h: number): string { const m = Math.round(h * 60); return (m >= 60 ? Math.floor(m / 60) + " h" + (m % 60 ? " " : "") : "") + (m % 60 || m < 60 ? (m % 60) + " min" : ""); }
 
 export function resultText(c: Pick<CheckResult, "kind" | "result">): string {
   const r = c.result;
   if (c.kind === "blood_pressure") return r.systolic + "/" + r.diastolic + (r.pulse ? ", pulse " + r.pulse : "");
+  if (c.kind === "sleep") return hoursText(r.hours);
   if (c.kind === "row" || c.kind === "swim_test") {
     const pace = c.kind === "row" && r.seconds ? ", " + timeText(r.seconds / r.metres * 500) + " per 500 m" : "";
     return r.metres.toLocaleString("en-GB") + " m" + (r.seconds ? " in " + timeText(r.seconds) : "") + pace;

@@ -1,7 +1,7 @@
 /* training.ts — "what should I do today?" and "what weight should I use?".
    Plain rules taken from the plan, no AI. Pure functions. */
 import { addDays, daysBetween, mondayOf, weekday } from "./dates";
-import { blockOn, quota, type Block, type Exercise, type Plan, type PlanSession } from "./plan";
+import { blockOn, quota, type Block, type Exercise, type Plan, type PlanItem, type PlanSession } from "./plan";
 
 export type Effort = "easy" | "solid" | "grind";
 export interface Done { key: string; date: string; effort: Effort | null }
@@ -92,6 +92,32 @@ function dayRange(d: number[]): string {
 }
 export function span(b: Block): string { return b.days > 7 ? "fortnight" : "week"; }
 
+// ---------------- short on time, or not up to much ----------------
+/** Roughly how long one set and its rest take, in minutes. */
+const setMinutes = (e: Exercise) => (e.unit === "seconds" ? 1.5 : isMainLift(e) ? 3.25 : 2.25);
+const WARM_UP = 5;
+export const LIGHTER = 0.9;   // a lighter day: 10% off the weights, and one set fewer
+/** What to keep of a session when there's less time. The main lifts come first, and everything
+    kept gets two sets before anything gets a third. */
+export function shorten(s: Pick<PlanSession, "type" | "minutes">, items: PlanItem[], minutes: number, lighter: boolean): { item: string; sets: number }[] {
+  const want = (i: PlanItem) => (lighter && i.sets > 2 ? i.sets - 1 : i.sets);
+  if (minutes >= s.minutes) return items.map((i) => ({ item: i.id, sets: want(i) }));
+  if (s.type !== "weights") return items.slice(0, Math.max(1, Math.ceil((items.length * minutes) / s.minutes))).map((i) => ({ item: i.id, sets: want(i) }));
+  // The plan says how long the whole thing takes, so use that to set the pace.
+  const usual = items.reduce((n, i) => n + i.sets * setMinutes(i), 0), pace = usual ? Math.min(1.5, Math.max(0.6, (s.minutes - WARM_UP) / usual)) : 1;
+  const order = [...items].sort((a, b) => Number(isMainLift(b)) - Number(isMainLift(a))), kept = new Map<string, number>();
+  let left = minutes - WARM_UP;
+  const add = (i: PlanItem, sets: number) => {
+    const cost = sets * setMinutes(i) * pace;
+    if (cost > left && kept.size) return false;
+    kept.set(i.id, (kept.get(i.id) || 0) + sets); left -= cost;
+    return true;
+  };
+  for (const i of order) add(i, Math.min(2, want(i)));
+  for (let more = true; more;) { more = false; for (const i of order) if (kept.has(i.id) && kept.get(i.id)! < want(i) && add(i, 1)) more = true; }
+  return items.flatMap((i) => (kept.has(i.id) ? [{ item: i.id, sets: kept.get(i.id)! }] : []));
+}
+
 // ---------------- weights ----------------
 export interface LoggedSet { weight: number | null; amount: number | null; effort: Effort | null }
 export interface Target { weight: number | null; amount: number | null }
@@ -111,9 +137,15 @@ export function setsText(sets: LoggedSet[], load: Exercise["load"]): string {
 }
 
 /** What to aim for, from last time. The plan's rule: when every set reaches the top of
-    the rep range, add weight. Otherwise keep the weight. */
-export function nextTarget(e: Exercise, last: LoggedSet[] | null): NextTarget {
+    the rep range, add weight. Otherwise keep the weight. On a lighter day (ease under 1),
+    take some off instead. */
+export function nextTarget(e: Exercise, last: LoggedSet[] | null, ease = 1): NextTarget {
   const n = e.sets;
+  if (ease < 1 && last?.length) {
+    const less = (kg: number) => { const step = kg < 15 ? 1 : 2.5; return Math.floor((kg * ease) / step + 1e-9) * step; };
+    return { up: false, message: e.load !== "none" && last.some((s) => s.weight) ? "Lighter day: about " + Math.round((1 - ease) * 100) + "% under last time." : "",
+      sets: Array.from({ length: n }, (_, i) => { const s = last[Math.min(i, last.length - 1)]; return { weight: s.weight == null ? null : less(s.weight), amount: s.amount ?? e.max }; }) };
+  }
   if (!last || !last.length) {
     // Suggest the bottom of the range, so a quick tick never claims more than you did.
     return { sets: Array.from({ length: n }, () => ({ weight: null, amount: e.min ?? e.max })), up: false,

@@ -1,7 +1,8 @@
 /* coachApi.ts — the conversation with the coach, and anything else that asks Claude. */
 import { callServer, type Answer } from "./server";
 import * as Store from "./store";
-import { buildCatalogue, buildContext, recentDecisions, type ChatAction } from "../lib/coach";
+import { turnDown, type ChatAction } from "../coach/actions";
+import { buildCatalogue, buildContext, recentDecisions } from "../coach/context";
 
 export type CoachStatus = { state: "checking" } | { state: "off" } | { state: "ready"; spent: number; limit: number } | { state: "problem"; message: string };
 
@@ -43,13 +44,28 @@ export async function ask(): Promise<void> {
   try {
     const { ok, json } = await callServer<Reply>("/api/chat", "POST", {
       messages: messages.slice(-14).map((m) => ({ role: m.role, text: m.text })),
-      context: buildContext() + recentDecisions(messages), catalogue: buildCatalogue(),
+      context: buildContext().slice(0, 48000) + recentDecisions(messages).slice(0, 12000), catalogue: buildCatalogue(), deep: isDeep(messages),
     });
     note(json);
     if (json && !ok && json.code !== "not_configured") problem = json.message || "The coach couldn't answer.";
-    else if (json && ok && Store.getUserId() === who) Store.saveChatMessage(Store.newChatMessage("assistant", json.text || "", json.actions || []));
+    else if (json && ok && Store.getUserId() === who) {
+      const actions = json.actions || [];
+      for (const a of actions) if (a.replaces) overtake(a.replaces);
+      Store.saveChatMessage(Store.newChatMessage("assistant", json.text || "", actions));
+    }
   } catch (e) { problem = (e as Error).message; }
   sending = false; emit();
+}
+/** A corrected card takes the place of the one before it. */
+function overtake(short: string) {
+  const id = short.replace(/[[\]\s]/g, "");
+  if (id.length < 6) return;
+  for (const m of Store.chatMessages().slice(-20)) for (const a of m.actions) if (a.status === "proposed" && a.id.startsWith(id)) { turnDown(a, "replaced"); Store.saveChatMessage(m); }
+}
+/** Writing a whole plan needs more thought (and a minute or so). */
+export function isDeep(messages: Store.ChatMessage[]): boolean {
+  const last = messages.slice(-8);
+  return last.some((m) => m.actions.some((a) => a.type === "build_plan" && a.status === "proposed")) || last.some((m) => m.role === "user" && /\b(new|whole|build|write|make|create)\b.{0,30}\b(plan|programme|program)\b|\bplan from scratch\b/i.test(m.text));
 }
 export function send(text: string) {
   Store.saveChatMessage(Store.newChatMessage("user", text.trim()));

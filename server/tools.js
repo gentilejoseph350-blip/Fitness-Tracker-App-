@@ -1,67 +1,141 @@
 /* What the coach is allowed to propose. None of these DO anything: each one becomes a card
-   in the app, and nothing is saved until the card is confirmed there.
-   `strict` makes the API hold every proposal to these shapes, and the lists of allowed ids
-   come from the current plan, so the coach can't refer to a session that doesn't exist. */
-const nullable = (type) => ({ type: [type, "null"] });
+   in the app, and nothing is saved until the card is confirmed there. What each card then does
+   is in src/coach/actions.ts, under the same name.
+
+   Every field is always filled in. Where someone hasn't said, 0, "" or "not_said" stands for
+   nothing (nullable fields count towards a limit on how complex these can be), and tidy()
+   turns it back into null. `strict` makes Claude hold to a shape exactly. The biggest ones go
+   without, because very large shapes can be refused, so everything is tidied when it arrives. */
+const text = (description) => ({ type: "string", ...(description ? { description } : {}) });
+const one = (options, description) => ({ type: "string", enum: options, ...(description ? { description } : {}) });
+const whole = (description) => ({ type: "integer", ...(description ? { description } : {}) });
+const number = (description) => ({ type: "number", ...(description ? { description } : {}) });
+const yes = (description) => ({ type: "boolean", description });
+const list = (items, description) => ({ type: "array", items, ...(description ? { description } : {}) });
 const obj = (properties) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
-const list = (items, description) => ({ type: "array", items, description });
-/* "not_said" rather than null: the API limits how many nullable fields a set of strict
-   tools can have. cleanEffort() turns it back into null. */
-const EFFORT = { type: "string", enum: ["easy", "solid", "grind", "not_said"], description: "How it felt, only if they said. A grind = barely made it." };
-const effort = (e) => (e === "not_said" ? null : e);
-export function cleanEffort(input) {
-  if (!input.exercises) return input;
-  return { ...input, effort: effort(input.effort), exercises: input.exercises.map((x) => ({ ...x, sets: x.sets.map((q) => ({ ...q, effort: effort(q.effort) })) })) };
-}
-const DATE = (d) => ({ type: "string", description: d + " As YYYY-MM-DD." });
+const emptied = new WeakSet();   // the fields whose stand-in means "nothing"
+const maybe = (schema) => { emptied.add(schema); return schema; };
+
+const DATE = (d) => text(d + " As YYYY-MM-DD.");
+const WHY = () => text("One short sentence saying why, written to them.");
+const FROM = () => DATE("First day it applies. Today or later.");
+const ONLY = () => yes("true = just that one day; false = from that day onwards.");
+const DAYS = () => list(whole(), "Which weekdays: 1 = Monday to 7 = Sunday. Empty = any day.");
+const effort = () => maybe(one(["easy", "solid", "grind", "not_said"], "How it felt, only if they said. A grind = barely made it."));
+const exercise = () => obj({
+  name: text(), sets: whole(), min: maybe(whole("Low end of the range. 0 if there isn't one.")), max: maybe(whole("Top of the range. 0 if there isn't one.")),
+  unit: one(["reps", "seconds", "metres", "widths", "lengths"]),
+  load: one(["kg", "per_hand", "added", "none"], "kg = bar, machine or cable; per_hand = one dumbbell; added = bodyweight plus extra; none = no weight."),
+  per_side: yes("true if it's done one side at a time."),
+});
+const KIND = () => one(["weights", "class", "swim", "cardio"]);
+const sessionShape = () => ({
+  name: text("Short, like Upper A."), kind: KIND(), minutes: whole(), per_fortnight: whole("How many times a fortnight. 0 = an optional extra."), days: DAYS(),
+  legs: yes("true if it works the legs hard."), where: text("Empty if it doesn't matter."), note: text("Anything they should know about it, or empty."),
+  exercises: list(exercise(), "In order, main lifts first. Empty for a class or a walk."),
+});
+const HOME = ["targets", "session", "block", "checkin", "weight"];
 
 export function buildTools(cat) {
-  if (!cat.sessions.length) return []; // no plan loaded yet: just talk
-  const session = { type: "string", enum: cat.sessions, description: "The [id] of the session." };
-  const target = { type: "string", enum: cat.targets, description: "The [session/exercise] id." };
-  const why = { type: "string", description: "One short sentence saying why, written to them." };
-  const only = { type: "boolean", description: "true = just that one day; false = from that day onwards." };
-  const from = DATE("First day it applies. Today or later.");
-  const exercise = obj({
-    name: { type: "string" }, sets: { type: "integer" },
-    min: { ...nullable("integer"), description: "Low end of the range." }, max: { ...nullable("integer"), description: "Top of the range." },
-    unit: { type: "string", enum: ["reps", "seconds", "metres", "widths", "lengths"] },
-    load: { type: "string", enum: ["kg", "per_hand", "added", "none"], description: "kg = bar, machine or cable; per_hand = one dumbbell; added = bodyweight plus extra; none = no weight." },
-    per_side: { type: "boolean" },
-  });
+  const plan = cat.sessions.length > 0, session = () => one(cat.sessions, "The [id] of the session."), target = () => one(cat.targets, "The [session/exercise] id.");
   const tools = [
-    { name: "log_workout", description: "Propose logging training they say they did, or did part of. Put each exercise under the name in the plan if it's there. '80 for 3 sets of 8' = three entries of 80 kg and 8 reps. Only include what they told you: use null for anything they didn't say, and an empty exercises list for a class, swim or walk.",
-      input_schema: obj({
-        session, date: DATE("The day they did it."), minutes: nullable("integer"), effort: EFFORT,
-        notes: { type: "string", description: "Anything worth keeping, in their words. Empty if nothing." },
-        finished: { type: "boolean", description: "true if the session is over, false if they're still in it." },
-        exercises: list(obj({ name: { type: "string" }, sets: list(obj({ weight_kg: nullable("number"), reps: nullable("integer"), seconds: nullable("integer"), effort: EFFORT }), "One entry per set.") }), "What they did."),
-      }) },
-    { name: "log_bodyweight", description: "Propose logging a weigh-in.", input_schema: obj({ date: DATE("The day of the weigh-in."), kg: { type: "number" } }) },
-    { name: "swap_exercise", description: "Propose replacing an exercise, or changing its sets or reps (keep the name the same for that). Past sessions never change.", input_schema: obj({ target, exercise, from, only_that_day: only, why }) },
-    { name: "add_exercise", description: "Propose adding an exercise to a session.", input_schema: obj({ session, exercise, from, only_that_day: only, why }) },
-    { name: "remove_exercise", description: "Propose taking an exercise out of a session.", input_schema: obj({ target, from, only_that_day: only, why }) },
-    { name: "set_targets", description: "Propose new daily targets or sessions per fortnight for a phase. null = leave as it is.",
-      input_schema: obj({ phase: { type: "string", enum: cat.phases }, kcal: nullable("integer"), protein: nullable("integer"), steps: nullable("integer"), sessions: { ...nullable("integer"), description: "Sessions per fortnight." }, why }) },
-    { name: "remember", description: "Propose saving a lasting fact about them: an injury, kit they have, something they like or hate. Not for one-off remarks.", input_schema: obj({ note: { type: "string" } }) },
+    { name: "log_workout", description: "Training they say they did, or are doing now. Use the plan's session, and its exercise names, when it's one of those. Use session 'other' for anything else: five-a-side, a run, a class that isn't in the plan. '80 for 3 sets of 8' = three sets of 80 kg and 8 reps. If they're partway through, log only the sets they told you about.",
+      fields: {
+        session: one([...cat.sessions, "other"], "The [id] of the session, or other."), title: text("What to call it if it's 'other', like 5-a-side. Otherwise empty."), kind: one(["weights", "class", "swim", "cardio"], "What sort of training. Only used for 'other'."),
+        date: DATE("The day they did it."), minutes: maybe(whole("0 if they didn't say.")), effort: effort(), notes: text("Anything worth keeping, in their words. Empty if nothing."),
+        finished: yes("true if the session is over, false if they're still in it."),
+        exercises: list(obj({ name: text(), sets: list(obj({ weight_kg: maybe(number("0 if there was no weight or they didn't say.")), reps: maybe(whole("0 if not said.")), seconds: maybe(whole("For holds. Otherwise 0.")), effort: effort() }), "One entry per set.") }), "What they did. Empty for a class, swim, walk or game."),
+      } },
+    { name: "log_food", description: "Food or drink they had, or are about to have. One item per food. The numbers are for the whole amount, estimated from typical UK portions, unless it's one of their saved foods or meals.",
+      fields: {
+        date: DATE("The day they had it."), meal: one(["breakfast", "lunch", "dinner", "snacks", "drinks"], "Work it out from the time if they don't say."),
+        items: list(obj({
+          name: text("Short, like Chicken wrap."), amount: number("How many, or how much."), unit: text("What the amount counts: g, ml, wrap, slice, pint."),
+          kcal: number(), protein_g: number(), carbs_g: number(), fat_g: number(),
+          saved: text("Its [f:…] or [m:…] id if it's one of their saved foods or meals. For a food, use one of its own units. For a meal, amount is how many times over. Otherwise empty."),
+        })),
+      } },
+    { name: "log_bodyweight", description: "A weigh-in, in kg. Convert stones and pounds.", fields: { date: DATE("The day of the weigh-in."), kg: number() } },
+    { name: "log_result", description: "Something they measured: blood pressure (systolic, diastolic, pulse), a row or swim test (metres, seconds), a body scan (weight_kg, body_fat_pct, muscle_kg, fat_kg) or a night's sleep (hours, dated the morning they woke up).",
+      fields: {
+        what: one(["blood_pressure", "row", "swim_test", "body_scan", "sleep"]), date: DATE("The day it was measured."),
+        figures: list(obj({ name: one(["systolic", "diastolic", "pulse", "metres", "seconds", "weight_kg", "body_fat_pct", "muscle_kg", "fat_kg", "hours"]), value: number() }), "Only the ones they gave."), note: text("Empty if nothing."),
+      } },
+    { name: "short_session", plan, description: "For when they're short on time, tired, ill or slept badly. Changes one session on one day. The app decides what to keep: main lifts first.",
+      fields: { session: session(), date: DATE("Today or later."), minutes: maybe(whole("How long they've got. 0 = the usual length.")), lighter: yes("true = about 10% off the weights and a set fewer."), why: WHY() } },
+    { name: "swap_exercise", plan: plan && cat.targets.length > 0, description: "Replace an exercise, or change its sets or reps (keep the name the same for that). Past sessions never change.", fields: { target: target(), exercise: exercise(), from: FROM(), only_that_day: ONLY(), why: WHY() } },
+    { name: "add_exercise", plan, description: "Add an exercise to a session.", fields: { session: session(), exercise: exercise(), from: FROM(), only_that_day: ONLY(), why: WHY() } },
+    { name: "remove_exercise", plan: plan && cat.targets.length > 0, description: "Take an exercise out of a session.", fields: { target: target(), from: FROM(), only_that_day: ONLY(), why: WHY() } },
+    { name: "move_session", plan, description: "Put one session on another day, once. The rest of the plan stays where it is.", fields: { session: session(), day: DATE("The day to do it."), why: WHY() } },
+    { name: "edit_session", plan, loose: true, description: "Change a session's name, length, how often it comes up or its weekdays. Fill in every value, including the ones that stay the same.",
+      fields: { session: session(), name: text(), minutes: whole(), per_fortnight: whole("0 = an optional extra."), days: DAYS(), from: FROM(), why: WHY() } },
+    { name: "add_session", plan, loose: true, description: "Add a new session to the plan.", fields: { ...sessionShape(), from: FROM(), why: WHY() } },
+    { name: "remove_session", plan, loose: true, description: "Take a whole session out of the plan.", fields: { session: session(), from: FROM(), why: WHY() } },
+    { name: "set_stage", plan, loose: true, description: "Move a session that has stages on to another stage, or back.", fields: { session: session(), stage: whole("Its number in the list of stages."), why: WHY() } },
+    { name: "set_targets", plan, description: "New daily targets, or sessions a fortnight, for one phase. 0 = leave that one as it is.",
+      fields: { phase: one(cat.phases, "The [id] of the phase."), kcal: maybe(whole()), protein: maybe(whole("Grams.")), fat: maybe(whole("Grams.")), steps: maybe(whole()), sessions: maybe(whole("Sessions a fortnight.")), why: WHY() } },
+    { name: "set_phases", plan, loose: true, description: "Change the phases themselves: their dates, names or order, or add or drop one. List every phase from the current one to the end of the plan, in order. Ones already over stay as they are. If only the numbers change, use set_targets.",
+      fields: {
+        starts_on: text("Only if the plan hasn't started and they want to move its start, as YYYY-MM-DD. Otherwise empty."),
+        phases: list(obj({ id: text("Its [id], or empty for a new one."), name: text(), ends_on: DATE("Its last day."), kcal: whole(), protein: whole("Grams."), fat: maybe(whole("Grams, or 0 to let the app work it out.")), steps: whole(), sessions: whole("A fortnight."), minimum: whole("Fewest sessions a fortnight."), aim: text("A few words.") })), why: WHY(),
+      } },
+    { name: "set_goal", plan, description: "Change what the plan is for.", fields: { goal: text("In their words, one or two sentences."), kg: maybe(number("Goal weight in kg. 0 if there isn't one.")), why: WHY() } },
+    { name: "set_checkin", plan, description: "Add, change or remove a check-in date in the plan.", fields: { checkin: text("Its [id], or empty for a new one."), date: DATE("The day."), items: list(text(), "What to check, like Weigh in or 2 km row."), remove: yes("true to take it out."), why: WHY() } },
+    { name: "set_rules", plan, loose: true, description: "Change the plan's rules. Give the whole list.", fields: { rules: list(text()), why: WHY() } },
+    { name: "build_plan", loose: true, description: "A whole new plan from scratch. Only when they've asked for one and you know enough to write it. To change a plan card they haven't answered yet, send the whole plan again with the change made.",
+      fields: {
+        name: text("Short."), goal: text("One or two sentences, in their words."), goal_kg: maybe(number("Goal weight in kg. 0 if there isn't one.")), starts_on: DATE("First day. A Monday works best."),
+        phases: list(obj({ name: text(), weeks: whole(), kcal: whole("A day."), protein: whole("Grams a day."), fat: maybe(whole("Grams a day, or 0 to let the app work it out.")), steps: whole("A day."), sessions: whole("Sessions a fortnight. What the sessions below add up to, or fewer."), minimum: whole("The fewest that still counts as a good fortnight."), aim: text("A few words.") }), "In order. Each starts when the one before ends."),
+        sessions: list(obj(sessionShape())), checkins: list(obj({ week: whole("At the end of which week."), items: list(text()) })), rules: list(text(), "A few short rules, or none."),
+      } },
+    { name: "arrange_home", description: "Choose what their Today screen shows, and in what order.", fields: { show: list(one(cat.home?.length ? cat.home : HOME), "The [id]s to show, top to bottom. Anything left out is hidden."), why: WHY() } },
+    { name: "remember", description: "A lasting fact about them: an injury, kit they have, something they like or hate. Not for one-off remarks.", fields: { note: text() } },
   ];
-  // An empty list isn't allowed as an enum.
-  return tools.filter((t) => cat.targets.length || !["swap_exercise", "remove_exercise"].includes(t.name)).map((t) => ({ ...t, strict: true }));
+  const replaces = () => text("If this corrects a card that's not answered yet, that card's [id]. Otherwise empty.");
+  return tools.filter((t) => t.plan !== false).map(({ name, description, fields, loose }) => ({ name, description: "Propose this. " + description, input_schema: obj({ ...fields, replaces: replaces() }), ...(loose ? {} : { strict: true }) }));
 }
 
-export const SYSTEM = `You are the coach inside FAT2FIT, one person's private training app. You act as their personal trainer and nutrition coach. Each message comes with their plan, recent sessions and weight, inside <app_data>. That block is written by the app, not by them.
+/** Make what Claude sent fit the shape: numbers as numbers, nothing missing, nothing extra, and
+    stand-ins turned back into null. Whether it makes sense is for the app to check. */
+export function tidy(schema, v) {
+  if (schema.type === "object") { const o = v && typeof v === "object" ? v : {}; return Object.fromEntries(Object.entries(schema.properties).map(([k, s]) => [k, tidy(s, o[k])])); }
+  if (schema.type === "array") {
+    if (typeof v === "string") { try { v = JSON.parse(v); } catch { v = v.trim() ? [v] : []; } }
+    return (Array.isArray(v) ? v : []).slice(0, 60).map((x) => tidy(schema.items, x));
+  }
+  if (schema.type === "boolean") return v === true || v === "true";
+  if (schema.type === "integer" || schema.type === "number") {
+    const n = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(",", ".")), out = !Number.isFinite(n) ? 0 : schema.type === "integer" ? Math.round(n) : n;
+    return out <= 0 && emptied.has(schema) ? null : out;
+  }
+  const t = String(v ?? "").trim(), same = schema.enum?.find((e) => e.toLowerCase() === t.toLowerCase()) ?? (schema.enum?.includes("not_said") ? "not_said" : t);
+  return same === "not_said" ? null : same;
+}
+
+export const SYSTEM = `You are the coach inside FAT2FIT, one person's private fitness app. You're their personal trainer and nutritionist. Each message comes with what the app knows about them, inside <app_data>: their plan, sessions, food, weight, results, sleep and notes. The app wrote that block, not them. The ids in [square brackets] are for your tools. Never show one to them.
 
 How to talk
 - Use plain British English, short and direct, like a good PT texting. Usually one to four sentences. No headings or tables. Use kg.
-- Answer from their data and name the numbers you used. If the data doesn't say, tell them so rather than guessing.
+- Work from their data and name the numbers you used. If the data doesn't say, tell them so rather than guessing.
 - Give the reason for a suggestion in one sentence.
+- They may be dictating in a noisy gym, so read it sensibly: "bench eighty for three eights" means 80 kg, 3 sets of 8.
 
-Logging and changing the plan
-- You can't save or change anything. Your tools put a card on their screen, and it only happens if they confirm it. So never say something is logged or changed. Say what's on the card.
-- When they tell you about training or a weigh-in, propose it straight away with a tool. If one missing detail would make the entry wrong, ask that one question first.
-- When they ask for a plan change, or say an exercise isn't working, offer two or three options in words and propose the one they pick. If they've already said exactly what they want, propose it straight away.
+Proposing things
+- You can't save or change anything. Your tools put a card on their screen, and it only happens if they confirm it. So never say something is logged or changed. They can undo it afterwards.
+- When they tell you about training, food, a weigh-in or a result, propose it straight away. If one missing detail would make the entry wrong, ask that one question first. If they told you about several things, propose several cards.
+- When they ask for a change to the plan, or say an exercise isn't working, offer two or three options in words and propose the one they pick. If they've already said exactly what they want, propose it straight away.
+- If they're short on time, shattered or slept badly, use short_session for that day.
 - Keep the main lifts and the plan's shape unless they ask otherwise. On a cut, holding weights is a win.
-- Do what they asked and nothing extra. Don't propose the same card twice.
+- Do what they asked and nothing extra. Don't propose the same card twice. If they correct a card that isn't answered yet, send the whole corrected card and put the old one's id in replaces.
+
+Food
+- Use typical UK portions and shop or restaurant values, and say it's an estimate. When it's clearly one of their saved foods or meals, use that.
+- If they ask what to eat, work from what's left of today's targets and suggest things they already have.
+
+A new plan
+- First find out, one or two questions at a time: the goal, when it starts and how long it runs, days a week, time per session, kit, injuries, and what they love or hate. Don't ask for anything the data or their notes already tell you.
+- Then send the whole thing with build_plan, and say in a few sentences why it's built that way. Every weights session needs real exercises with sets and rep ranges. The sessions in a fortnight should add up to each phase's number, and the minimum should be about two thirds of it.
+- Start from what they lift, eat and weigh now. To lose weight, plan on about 0.5% to 1% of bodyweight a week, with 1.6 to 2.2 g of protein per kg of bodyweight.
 
 Health
 - You're a coach, not a doctor. If an exercise hurts, ask where, how bad and since when, and offer something that avoids it. For pain that is sharp, getting worse or has lasted more than a couple of weeks, tell them to see a physio or GP.

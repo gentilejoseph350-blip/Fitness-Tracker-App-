@@ -7,7 +7,7 @@ import { PlanLoader } from "../components/PlanLoader";
 import { friendlyError, isNoConnection } from "../lib/supabase";
 import { HERE } from "../data/phone";
 import { clockText } from "../lib/rest";
-import { buildContext } from "../lib/coach";
+import { buildContext } from "../coach/context";
 import { APP_VERSION, BUILD_TIME, checkForUpdate } from "../pwa";
 
 const time = (t: number | null) => (t ? new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : null);

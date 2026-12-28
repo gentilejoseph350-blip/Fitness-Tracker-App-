@@ -18,18 +18,22 @@ const PRICES = {
    rather than late. Add its real price above. */
 const UNKNOWN_PRICE = [10, 50];
 
-export const MAX_OUTPUT_TOKENS = 4000;
+/* The longest reply. A whole new plan takes a few thousand tokens on top of the thinking. On
+   dearer models it's shorter, so one reply can't use up most of a day's limit. */
+export const MAX_OUTPUT_TOKENS = 16000, MAX_OUTPUT_DEAR = 6000;
 export const MAX_CONTEXT_CHARS = 60000;
 
 export function readConfig(env) {
   const model = (env.CHAT_MODEL || "").trim() || DEFAULT_MODEL;
+  const price = PRICES[model] || UNKNOWN_PRICE;
   const n = Number((env.CHAT_DAILY_LIMIT_USD || "").trim() || DEFAULT_DAILY_LIMIT_USD);
   return {
     apiKey: (env.ANTHROPIC_API_KEY || "").trim(),
     supabaseUrl: (env.VITE_SUPABASE_URL || "").trim(),
     supabaseKey: (env.VITE_SUPABASE_PUBLISHABLE_KEY || "").trim(),
     model,
-    price: PRICES[model] || UNKNOWN_PRICE,
+    price,
+    maxOutput: price[1] <= 1 ? MAX_OUTPUT_TOKENS : MAX_OUTPUT_DEAR,
     limitUsd: Number.isFinite(n) && n >= 0 ? n : DEFAULT_DAILY_LIMIT_USD,
   };
 }

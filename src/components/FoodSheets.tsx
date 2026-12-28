@@ -2,38 +2,15 @@
 import { useEffect, useRef, useState } from "react";
 import * as Store from "../data/store";
 import { read, type FoodGuess } from "../data/coachApi";
-import { findFood } from "../data/foodList";
+import { findFood, logFood, logItems } from "../data/foodList";
 import { MEALS, mealName, type Food, type FoodEntry, type Meal, type MealItem, type Nutrition, type SavedMeal } from "../data/tables";
-import { amountText, nice, oddNumbers, offRef, pickAgain, pickOf, portion, resize, totals, unitText, type FoodPick } from "../lib/food";
+import { amountText, nice, oddNumbers, pickAgain, pickOf, portion, totals, unitText, type FoodPick } from "../lib/food";
 import { shrink } from "../lib/image";
 import { addDays, todayDate } from "../lib/dates";
 import { Choice, ICONS, NumInput, Sheet, toast } from "./common";
 
 const number = (t: string) => { const n = Number(t.trim().replace(",", ".")); return t.trim() && isFinite(n) && n >= 0 ? n : null; };
 const text = (n: number | null) => (n == null ? "" : nice(n));
-
-/** Put something in the diary. Shop-bought food is also kept in your own foods, so next time
-    it's there without signal. */
-export function logFood(pick: FoodPick, amount: number, unit: string, meal: Meal, date: string): FoodEntry {
-  let ref = pick.ref;
-  if (ref.startsWith(offRef)) {
-    const have = Store.rows("foods").find((f) => f.ref === ref || (f.barcode && f.barcode === pick.barcode));
-    const f: Food = have || { ...Store.fresh(), name: pick.name, brand: pick.brand, barcode: pick.barcode || null, ref, per: pick.per, unit: pick.unit === "ml" ? "ml" : "g", kcal: pick.kcal, protein: pick.protein, carbs: pick.carbs, fat: pick.fat, servingName: pick.serving?.name || "", servingAmount: pick.serving?.amount || null };
-    if (!have) Store.putRow("foods", f);
-    ref = "mine:" + f.id;
-  }
-  const e: FoodEntry = { ...Store.fresh(), date, meal, name: pick.name, brand: pick.brand, amount, unit: unit.slice(0, 40), ...portion(pick, amount, unit), estimated: !!pick.estimated, source: "app", ref, note: "" };
-  Store.putRow("food", e);
-  return e;
-}
-export function logItems(items: MealItem[], meal: Meal, date: string, source = "app", by = 1): FoodEntry[] {
-  return items.map((i) => {
-    const e: FoodEntry = { ...Store.fresh(), date, meal, name: i.name, brand: i.brand, amount: i.amount, unit: i.unit, kcal: i.kcal, protein: i.protein, carbs: i.carbs, fat: i.fat, estimated: i.estimated, source, ref: i.ref, note: "" };
-    const x = by === 1 ? e : e.amount ? resize(e, e.amount * by) : { ...resize({ ...e, amount: 1 }, by), amount: null };
-    Store.putRow("food", x);
-    return x;
-  });
-}
 
 // ---------------- small parts ----------------
 export function Numbers({ n }: { n: Nutrition }) {

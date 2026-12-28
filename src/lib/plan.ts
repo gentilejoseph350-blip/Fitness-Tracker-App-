@@ -23,10 +23,12 @@ export interface PlanSession {
   days?: number[];        // only on these weekdays (1 = Monday)
   legs?: boolean;         // not the day after a hard class
   where?: string; note?: string; items: PlanItem[]; stages?: Stage[]; stage?: number;
+  ease?: number;          // only on a lighter day: 0.9 = weights about 10% down
+  cut?: boolean;          // only on a day it's been made shorter or lighter
 }
 export interface Phase {
-  id: string; name: string; from: string; to: string; kcal: number; kcalNote?: string; protein: number; steps: number;
-  target: number; floor: number; aim: string;
+  id: string; name: string; from: string; to: string; kcal: number; kcalNote?: string; protein: number; fat?: number; steps: number;
+  target: number; floor: number; aim: string;   // target, floor = sessions a fortnight
 }
 export interface Plan {
   id: string; name: string; startsOn: string; endsOn: string; goal: string; goalKg?: number | null;
@@ -38,12 +40,19 @@ export type ChangeBody =
   | { kind: "set_exercise"; payload: { session: string; item: string; exercise: Exercise } }
   | { kind: "add_exercise"; payload: { session: string; id: string; exercise: Exercise } }
   | { kind: "remove_exercise"; payload: { session: string; item: string } }
-  | { kind: "set_phase"; payload: { phase: string; fields: Partial<Pick<Phase, "kcal" | "protein" | "steps" | "target" | "floor">> } }
+  | { kind: "adjust_session"; payload: { session: string; minutes: number; ease: number; keep: { item: string; sets: number }[] } }   // one day only
+  | { kind: "set_session"; payload: { session: string; fields: SessionFields } }
+  | { kind: "add_session"; payload: { session: PlanSession } }
+  | { kind: "remove_session"; payload: { session: string } }
+  | { kind: "set_phase"; payload: { phase: string; fields: Partial<Pick<Phase, "kcal" | "protein" | "fat" | "steps" | "target" | "floor">> } }
+  | { kind: "set_phases"; payload: { phases: Phase[] } }                                // the whole list, past ones included
+  | { kind: "set_rules"; payload: { rules: string[] } }
   | { kind: "set_stage"; payload: { session: string; stage: number } }
   | { kind: "set_goal"; payload: { goal: string; kg: number | null } }
   | { kind: "set_checkin"; payload: { id: string; date: string; items: string[] } }   // a new id adds one
   | { kind: "remove_checkin"; payload: { id: string } }
   | { kind: "move_session"; payload: { session: string; day: string } };              // just the one session
+export type SessionFields = Partial<Pick<PlanSession, "name" | "minutes" | "perBlock" | "days" | "where" | "note">>;   // days: [] = any day
 export type PlanChange = ChangeBody & {
   id: string; planId: string; from: string; to: string | null; summary: string; source: "app" | "chat";
   undoneAt: string | null; createdAt: string;
@@ -52,7 +61,7 @@ export type PlanChange = ChangeBody & {
 /** What a workout remembers about the plan on the day. */
 export interface Snapshot {
   key: string; name: string; type: SessionType; minutes: number; phase: string | null;
-  stage: string | null; items: PlanItem[];
+  stage: string | null; items: PlanItem[]; ease?: number; cut?: boolean;
 }
 
 // ---------------- reading a plan file ----------------
@@ -86,30 +95,55 @@ function itemsProblem(items: unknown, where: string): string | null {
   return null;
 }
 
+function phasesProblem(phases: Phase[] | undefined, startsOn: string, endsOn: string): string | null {
+  if (!Array.isArray(phases) || !phases.length) return "The plan has no phases.";
+  let next = startsOn;
+  for (const f of phases) {
+    if (!f.id || !f.name || !isDate(f.from) || !isDate(f.to)) return "A phase is missing its name or dates.";
+    if (f.from !== next || f.to < f.from) return "Phase " + f.name + " doesn't follow on from the one before it.";
+    for (const n of [f.kcal, f.protein, f.steps, f.target, f.floor]) if (typeof n !== "number" || !(n >= 0)) return "Phase " + f.name + " has a missing number.";
+    if (f.fat != null && !(typeof f.fat === "number" && f.fat >= 0)) return "Phase " + f.name + " has a missing number.";
+    next = addDays(f.to, 1);
+  }
+  return addDays(endsOn, 1) === next ? null : "The phases don't reach the plan's end date.";
+}
+function sessionProblem(s: PlanSession): string | null {
+  if (typeof s.key !== "string" || !/^[a-z0-9-]+$/.test(s.key)) return "A session has a missing or repeated key.";
+  if (!s.name || !TYPES.includes(s.type)) return "Session " + s.key + " has no name or type.";
+  if (typeof s.minutes !== "number" || typeof s.perBlock !== "number") return "Session " + s.name + " is missing its minutes or how often.";
+  const ip = itemsProblem(s.items, s.name);
+  if (ip) return ip;
+  for (const st of s.stages || []) { const sp = itemsProblem(st.items, s.name + " (" + st.name + ")"); if (sp) return sp; }
+  return null;
+}
+
+/** Limits for anything typed or proposed (a plan file is taken as it is). */
+export const KCAL_MIN = 1500, KCAL_MAX = 6000;
+const LOW_KCAL = "Calories must be between 1,500 and 6,000. For anything lower, speak to your GP or a dietitian.";
+function unsafePhases(phases: Phase[]): string | null {
+  for (const f of phases) {
+    if (f.kcal < KCAL_MIN || f.kcal > KCAL_MAX) return LOW_KCAL;
+    if (f.protein > 400 || f.steps > 60000 || f.target > 28 || f.floor > f.target) return "Phase " + f.name + " has a number that doesn't look right.";
+  }
+  return null;
+}
+/** The same checks for a whole new plan. */
+export function newPlanProblem(p: Plan): string | null { return planProblem(p) || unsafePhases(p.phases); }
+
 export function planProblem(p: Partial<Plan> | null | undefined): string | null {
   if (!p || typeof p !== "object") return "That isn't a plan.";
   if (typeof p.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(p.id)) return "The plan has no id.";
   if (!p.name) return "The plan has no name.";
   if (!isDate(p.startsOn) || !isDate(p.endsOn) || p.endsOn < p.startsOn) return "The plan's start or end date is wrong.";
-  if (!Array.isArray(p.phases) || !p.phases.length) return "The plan has no phases.";
-  let next = p.startsOn;
-  for (const f of p.phases) {
-    if (!f.id || !f.name || !isDate(f.from) || !isDate(f.to)) return "A phase is missing its name or dates.";
-    if (f.from !== next || f.to < f.from) return "Phase " + f.name + " doesn't follow on from the one before it.";
-    for (const n of [f.kcal, f.protein, f.steps, f.target, f.floor]) if (typeof n !== "number" || !(n >= 0)) return "Phase " + f.name + " has a missing number.";
-    next = addDays(f.to, 1);
-  }
-  if (addDays(p.endsOn, 1) !== next) return "The phases don't reach the plan's end date.";
+  const ph = phasesProblem(p.phases, p.startsOn, p.endsOn);
+  if (ph) return ph;
   if (!Array.isArray(p.sessions) || !p.sessions.length) return "The plan has no sessions.";
   const keys = new Set<string>();
   for (const s of p.sessions) {
-    if (typeof s.key !== "string" || !/^[a-z0-9-]+$/.test(s.key) || keys.has(s.key)) return "A session has a missing or repeated key.";
+    if (keys.has(s.key)) return "A session has a missing or repeated key.";
     keys.add(s.key);
-    if (!s.name || !TYPES.includes(s.type)) return "Session " + s.key + " has no name or type.";
-    if (typeof s.minutes !== "number" || typeof s.perBlock !== "number") return "Session " + s.name + " is missing its minutes or how often.";
-    const ip = itemsProblem(s.items, s.name);
-    if (ip) return ip;
-    for (const st of s.stages || []) { const sp = itemsProblem(st.items, s.name + " (" + st.name + ")"); if (sp) return sp; }
+    const sp = sessionProblem(s);
+    if (sp) return sp;
   }
   if (!Array.isArray(p.checkins) || p.checkins.some((c) => !isDate(c.date) || !Array.isArray(c.items))) return "The check-ins are wrong.";
   if (!Array.isArray(p.rules)) return "The rules are missing.";
@@ -151,8 +185,30 @@ function applyChange(plan: Plan, c: ChangeBody): void {
     if (f) Object.assign(f, c.payload.fields);
     return;
   }
+  if (c.kind === "set_phases") {
+    plan.phases = structuredClone(c.payload.phases);
+    plan.startsOn = plan.phases[0].from; plan.endsOn = plan.phases[plan.phases.length - 1].to;
+    return;
+  }
+  if (c.kind === "set_rules") { plan.rules = [...c.payload.rules]; return; }
+  if (c.kind === "add_session") { if (!plan.sessions.some((x) => x.key === c.payload.session.key)) plan.sessions.push(structuredClone(c.payload.session)); return; }
+  if (c.kind === "remove_session") { plan.sessions = plan.sessions.filter((x) => x.key !== c.payload.session); return; }
   const s = plan.sessions.find((x) => x.key === c.payload.session);
   if (!s) return;
+  if (c.kind === "set_session") {
+    Object.assign(s, c.payload.fields);
+    if (!s.days?.length) delete s.days;
+    return;
+  }
+  if (c.kind === "adjust_session") {
+    const { minutes, ease, keep } = c.payload, sets = new Map(keep.map((k) => [k.item, k.sets]));
+    const cut = (items: PlanItem[]) => items.flatMap((i) => (sets.has(i.id) ? [{ ...i, sets: sets.get(i.id)! }] : []));
+    s.items = cut(s.items);
+    s.stages?.forEach((x) => { if (x.items.some((i) => sets.has(i.id))) x.items = cut(x.items); });
+    s.minutes = minutes; s.cut = true;
+    if (ease < 1) s.ease = ease;
+    return;
+  }
   if (c.kind === "set_stage") { if (s.stages?.[c.payload.stage]) s.stage = c.payload.stage; return; }
   if (c.kind === "add_exercise") { s.items.push({ ...c.payload.exercise, id: c.payload.id }); return; }
   for (const list of itemLists(s)) {
@@ -197,7 +253,7 @@ export function snapshotOf(plan: Plan, key: string, date: string): Snapshot | nu
   const st = s.stages?.[stageIndex(plan, s, date)];
   return structuredClone({
     key, name: s.name, type: s.type, minutes: s.minutes, phase: phaseOn(plan, date)?.name || null,
-    stage: st?.name || null, items: [...(st?.items || []), ...s.items],
+    stage: st?.name || null, items: [...(st?.items || []), ...s.items], ...(s.ease ? { ease: s.ease } : {}), ...(s.cut ? { cut: true } : {}),
   });
 }
 
@@ -217,15 +273,32 @@ export function blockOn(plan: Plan, date: string): Block | null {
 export function quota(s: PlanSession, b: Block): number { return Math.ceil(s.perBlock * b.days / 14); }
 
 // ---------------- checking and describing a change ----------------
+function fieldsProblem(s: Pick<PlanSession, "name" | "minutes" | "perBlock" | "days">): string | null {
+  if (!s.name?.trim() || s.name.length > 60) return "Give the session a short name.";
+  if (!Number.isInteger(s.minutes) || s.minutes < 5 || s.minutes > 300) return "Minutes must be from 5 to 300.";
+  if (!Number.isInteger(s.perBlock) || s.perBlock < 0 || s.perBlock > 14) return "Times a fortnight must be from 0 to 14.";
+  return (s.days || []).every((d) => Number.isInteger(d) && d >= 1 && d <= 7) ? null : "One of those days doesn't make sense.";
+}
 /** Why a change can't be made to `plan` (already planAt its date), or null if it's fine. */
 export function changeProblem(plan: Plan, c: ChangeBody): string | null {
   if (c.kind === "set_phase") {
     if (!plan.phases.some((f) => f.id === c.payload.phase)) return "That phase isn't in your plan.";
     const v = Object.values(c.payload.fields);
     if (!v.length || v.some((n) => typeof n !== "number" || !Number.isInteger(n) || n < 0)) return "Targets must be whole numbers.";
-    const { kcal } = c.payload.fields;
-    if (kcal != null && (kcal < 1500 || kcal > 6000)) return "Calories must be between 1,500 and 6,000. For anything lower, speak to your GP or a dietitian.";
+    const f = { ...plan.phases.find((x) => x.id === c.payload.phase)!, ...c.payload.fields };
+    if (c.payload.fields.kcal != null && (f.kcal < KCAL_MIN || f.kcal > KCAL_MAX)) return LOW_KCAL;
+    if (f.fat != null && f.protein * 4 + f.fat * 9 > f.kcal) return "That much protein and fat adds up to more than the calories.";
     return null;
+  }
+  if (c.kind === "set_phases") {
+    const xs = c.payload.phases, last = xs[xs.length - 1];
+    return (last ? phasesProblem(xs, xs[0].from, last.to) : "The plan needs at least one phase.") || unsafePhases(xs.filter((f) => !plan.phases.some((was) => was.id === f.id && was.kcal === f.kcal)));
+  }
+  if (c.kind === "set_rules") return c.payload.rules.length <= 20 && c.payload.rules.every((r) => r.trim() && r.length <= 300) ? null : "Keep it to 20 short rules.";
+  if (c.kind === "add_session") {
+    const x = c.payload.session;
+    if (plan.sessions.some((y) => y.key === x.key || y.name.toLowerCase() === x.name.trim().toLowerCase())) return "There's already a session called " + x.name + ".";
+    return sessionProblem(x) || fieldsProblem(x);
   }
   if (c.kind === "set_goal") {
     const { goal, kg } = c.payload;
@@ -242,6 +315,18 @@ export function changeProblem(plan: Plan, c: ChangeBody): string | null {
   }
   const s = plan.sessions.find((x) => x.key === c.payload.session);
   if (!s) return "That session isn't in your plan.";
+  if (c.kind === "remove_session") return plan.sessions.length > 1 ? null : "That's the only session in your plan. Add another first.";
+  if (c.kind === "set_session") {
+    const name = c.payload.fields.name?.trim().toLowerCase();
+    if (name && plan.sessions.some((y) => y !== s && y.name.toLowerCase() === name)) return "There's already a session called " + c.payload.fields.name + ".";
+    return Object.keys(c.payload.fields).length ? fieldsProblem({ ...s, ...c.payload.fields }) : "Nothing would change.";
+  }
+  if (c.kind === "adjust_session") {
+    const { minutes, ease, keep } = c.payload, all = itemLists(s).flat();
+    if (!Number.isInteger(minutes) || minutes < 5 || minutes > 300) return "Pick a time between 5 minutes and 5 hours.";
+    if (!(ease >= 0.5 && ease <= 1)) return "That's not a sensible amount to ease off by.";
+    return keep.every((k) => all.some((i) => i.id === k.item) && Number.isInteger(k.sets) && k.sets >= 1 && k.sets <= 12) && (keep.length || !all.length) ? null : "That exercise isn't in the session any more.";
+  }
   if (c.kind === "move_session") {
     if (!isDate(c.payload.day) || c.payload.day > plan.endsOn) return "Pick a day inside your plan.";
     return !s.days || s.days.includes(weekday(c.payload.day)) ? null : s.name + " doesn't run on that day of the week.";
@@ -271,12 +356,24 @@ export function schemeText(e: Exercise): string {
 }
 export function unitWord(u: Unit): string { return u === "seconds" ? "secs" : u; }
 
-const FIELD_TEXT: Record<string, string> = { kcal: "calories", protein: "protein (g)", steps: "steps", target: "sessions a fortnight", floor: "minimum sessions" };
+const DAYS = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+export const daysText = (d: number[] | undefined) => (d?.length && d.length < 7 ? [...d].sort().map((x) => DAYS[x]).join(", ") : "any day");
+/** "2 a week", "3 a fortnight", "optional" */
+export const oftenText = (perBlock: number) => (!perBlock ? "optional" : perBlock % 2 ? perBlock + " a fortnight" : perBlock / 2 + " a week");
+const FIELD_TEXT: Record<string, string> = { kcal: "calories", protein: "protein (g)", fat: "fat (g)", steps: "steps", target: "sessions a fortnight", floor: "minimum sessions" };
 export function describeChange(plan: Plan, c: ChangeBody): string {
   if (c.kind === "set_phase") {
     const f = plan.phases.find((x) => x.id === c.payload.phase);
     return (f?.name || "Phase") + ": " + Object.entries(c.payload.fields).map(([k, v]) => FIELD_TEXT[k] + " " + v.toLocaleString("en-GB")).join(", ");
   }
+  if (c.kind === "set_phases") {
+    const was = new Map(plan.phases.map((f) => [f.id, f])), now = c.payload.phases;
+    const parts = now.flatMap((f) => { const o = was.get(f.id); return o && o.from === f.from && o.to === f.to && o.kcal === f.kcal && o.name === f.name ? [] : [f.name + " to " + dayDate(f.to) + ", " + f.kcal.toLocaleString("en-GB") + " kcal"]; });
+    const gone = plan.phases.filter((f) => !now.some((x) => x.id === f.id)).map((f) => f.name + " removed");
+    return "Phases: " + ([...parts, ...gone].join("; ") || "targets changed");
+  }
+  if (c.kind === "set_rules") return "Rules changed";
+  if (c.kind === "add_session") { const x = c.payload.session; return "New session: " + x.name + ", " + x.minutes + " min, " + oftenText(x.perBlock) + (x.items.length ? ", " + x.items.length + " exercises" : ""); }
   if (c.kind === "set_goal") return "Goal: " + c.payload.goal.trim() + (c.payload.kg ? " (" + c.payload.kg + " kg)" : "");
   if (c.kind === "remove_checkin") return "Check-in on " + dayDate(plan.checkins.find((x) => x.id === c.payload.id)?.date || plan.startsOn) + ": removed";
   if (c.kind === "set_checkin") {
@@ -286,6 +383,12 @@ export function describeChange(plan: Plan, c: ChangeBody): string {
   const s = plan.sessions.find((x) => x.key === c.payload.session);
   const where = s ? s.name : c.payload.session;
   if (c.kind === "move_session") return where + ": moved to " + dayDate(c.payload.day);
+  if (c.kind === "remove_session") return where + ": taken out of the plan";
+  if (c.kind === "set_session") {
+    const { name, minutes, perBlock, days, where: place, note } = c.payload.fields;
+    return where + ": " + [name && name !== s?.name ? "now called " + name : "", minutes != null ? minutes + " min" : "", perBlock != null ? oftenText(perBlock) : "", days ? daysText(days) : "", place || "", note ? "note changed" : ""].filter(Boolean).join(", ");
+  }
+  if (c.kind === "adjust_session") return where + ": " + [c.payload.minutes < (s?.minutes || 0) ? "short version, " + c.payload.minutes + " min" : "", c.payload.ease < 1 ? "lighter weights" : ""].filter(Boolean).join(", ");
   if (c.kind === "set_stage") return where + ": use stage “" + (s?.stages?.[c.payload.stage]?.name || "?") + "”";
   if (c.kind === "add_exercise") return where + ": add " + c.payload.exercise.name + ", " + schemeText(c.payload.exercise);
   const item = s && itemLists(s).flat().find((i) => i.id === c.payload.item);

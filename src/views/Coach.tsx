@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as Store from "../data/store";
 import * as Api from "../data/coachApi";
 import { ICONS, toast, useStore } from "../components/common";
-import { actionProblem, carryOut, describeAction, type ChatAction } from "../lib/coach";
+import { actionProblem, carryOut, describeAction, type ChatAction } from "../coach/actions";
 
 const IDEAS = ["What should I do today?", "Bench 80 for 3 sets of 8, last set was a grind", "Back squats are hurting my knee"];
 

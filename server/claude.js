@@ -44,6 +44,7 @@ function relaxed({ tools, output_config, ...rest }) {
   return { ...rest, ...(tools ? { tools: tools.map(({ strict: _strict, ...t }) => t) } : {}), output_config: config };
 }
 
+const refused = new Set();   // shapes Claude has turned down since this server started, so it's only asked once
 /** One question to Claude. `ask` is the request without its model; `mediaTokens` is the most
     its pictures and PDFs could count for. Returns { msg, cost } or { no: the answer to send }. */
 export async function askClaude({ cfg, db, spent }, ask, { mediaTokens = 0, timeout = 50000 } = {}) {
@@ -54,14 +55,15 @@ export async function askClaude({ cfg, db, spent }, ask, { mediaTokens = 0, time
   const settle = (micros, u = {}) => db.rpc("chat_settle", { p_id: hold.data, p_micros: micros, p_in: u.input_tokens || 0, p_out: u.output_tokens || 0 });
 
   const claude = new Anthropic({ apiKey: cfg.apiKey, maxRetries: 0, timeout });
-  const send = (q) => claude.messages.create({ model: cfg.model, ...q });
+  const send = (q) => claude.messages.create({ model: cfg.model, ...q }), kind = ask.tools ? "tools" : "answer";
   let msg;
   try {
-    try { msg = await send(ask); } catch (e) {
+    try { msg = await send(refused.has(kind) ? relaxed(ask) : ask); } catch (e) {
       // Claude couldn't use our shapes (nothing is charged for that). Ask without them: the app
       // checks everything itself anyway.
       if (!(e instanceof Anthropic.APIError) || e.status !== 400 || !/schema|strict|compil|format/i.test(e.message) || /credit|billing/i.test(e.message)) throw e;
       console.error("Claude refused the strict shapes, asking without them.");
+      refused.add(kind);
       msg = await send(relaxed(ask));
     }
   } catch (e) {

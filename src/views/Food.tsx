@@ -1,10 +1,10 @@
 /* The Food tab: a day's food against your targets, and the screen for adding to it. */
 import { useMemo, useState } from "react";
 import * as Store from "../data/store";
-import { addWater, allFoods, drinkMl, findFood, foodOn, lastAmounts, lastMeal, targetsOn, useFoodList, usesSince } from "../data/foodList";
+import { addWater, allFoods, drinkMl, findFood, foodOn, lastAmounts, lastMeal, logFood, logItems, targetsOn, useFoodList, usesSince } from "../data/foodList";
 import { lookUp, searchBrands } from "../data/openFoodFacts";
 import { MEALS, mealName, type Food, type FoodEntry, type Meal, type SavedMeal } from "../data/tables";
-import { AmountSheet, EntrySheet, logFood, logItems, MealSheet, OwnFoodSheet, PhotoSheet, QuickAddSheet, SavedMealSheet } from "../components/FoodSheets";
+import { AmountSheet, EntrySheet, MealSheet, OwnFoodSheet, PhotoSheet, QuickAddSheet, SavedMealSheet } from "../components/FoodSheets";
 import { ICONS, toast, useStore } from "../components/common";
 import { MfpSheet } from "../components/MfpSheet";
 import { Scanner } from "../components/Scanner";

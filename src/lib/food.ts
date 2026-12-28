@@ -22,7 +22,9 @@ export function portion(p: FoodPick, amount: number, unit: string): Nutrition {
   return scale(p, (unit !== p.unit && p.serving?.name === unit ? amount * p.serving.amount : amount) / p.per);
 }
 /** The same food in a different amount: everything goes up or down with it. */
-export function resize(e: FoodEntry, amount: number): FoodEntry { return e.amount ? { ...e, ...scale(e, amount / e.amount), amount } : e; }
+export function resize<T extends MealItem>(e: T, amount: number): T { return e.amount ? { ...e, ...scale(e, amount / e.amount), amount } : e; }
+/** Twice as much, or half: for a saved meal you had more or less of. */
+export function timesOver<T extends MealItem>(e: T, by: number): T { return by === 1 ? e : e.amount ? resize(e, e.amount * by) : { ...e, ...scale(e, by) }; }
 
 export const nice = (n: number) => String(Math.round(n * 100) / 100);
 /** Servings like "half a tin" or "7 strawberries" can't be counted in the ordinary way. */

@@ -787,7 +787,7 @@ async function theCoach() {
     coach.state.spent = 249000;
     await page.getByTestId("coach-input").fill("How's my week?");
     await page.getByTestId("coach-send").click();
-    await page.getByText(/today's chat limit reached/).waitFor();
+    await page.getByText(/today's coach limit reached/).waitFor();
     assert.equal(coach.state.requests.length, calls, "Claude isn't called once the limit is hit");
     coach.state.spent = 0; coach.state.httpError = 529;
     await page.getByRole("button", { name: "Ask again" }).click();
