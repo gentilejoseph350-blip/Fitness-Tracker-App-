@@ -2,7 +2,9 @@
 
 What is done, what is not, and what could not be checked. Updated at the end of each stage.
 
-## Stage 1: fix what exists (built, waiting for a phone test, not live)
+## Stage 1: fix what exists (put live 28 December 2026)
+
+It went live without a test copy first, at the owner's request. The test copy is still to be switched on.
 
 Done:
 
@@ -31,7 +33,7 @@ How some of it works, so it isn't a surprise:
 Could not be checked from here:
 
 - **On a real iPhone:** losing and regaining signal in the home-screen app, whether the timer's beep is heard with the silent switch on, and how the date pickers look. All of it was tested in a desktop browser at iPhone size.
-- **On Supabase itself:** the database file was run twice on a normal Postgres database with all the security checks. It hasn't been run on Supabase yet.
+- **On Supabase itself:** the owner ran the stage 1 file on the real project and reported that it worked. It was tested here on a normal Postgres database.
 - **On Vercel:** the TEST COPY strip was tested by imitating a Vercel preview, not on a real one.
 - **Blood pressure limits:** the NHS website can't be opened from here, so this was checked from a search summary of it. That gives 135/85 for home readings, the same as the app. The 180/120 limit comes from other NHS pages and NICE. Compare the app's wording with <https://www.nhs.uk/conditions/high-blood-pressure/>.
 
