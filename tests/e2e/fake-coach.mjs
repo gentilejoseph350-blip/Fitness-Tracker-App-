@@ -5,17 +5,20 @@ import http from "node:http";
 import { randomUUID } from "node:crypto";
 
 export function startFakeCoach(port, user) {
-  const state = { spent: 0, holds: new Map(), requests: [], reply: null, httpError: null, reads: [], readReply: null, scans: [], scanReply: null, looks: [], photosReply: "" };
+  const state = { spent: 0, holds: new Map(), requests: [], reply: null, httpError: null, reads: [], readReply: null, scans: [], scanReply: null, looks: [], photosReply: "", loginSays: null };
   const server = http.createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const body = chunks.length ? JSON.parse(Buffer.concat(chunks)) : {};
     const send = (status, o) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(o)); };
-    const signedIn = /^Bearer eyJ/.test(req.headers.authorization || "");
+    // As strict as the real Supabase: "Bearer", one token, nothing after it.
+    const signedIn = /^Bearer eyJ[^\s,]*$/.test(req.headers.authorization || "");
     const path = new URL(req.url, "http://x").pathname;
     const total = () => state.spent + [...state.holds.values()].reduce((a, b) => a + b, 0);
 
-    if (path === "/auth/v1/user") return signedIn ? send(200, { ...user, aud: "authenticated" }) : send(401, { code: 401, msg: "invalid JWT" });
+    if (path === "/auth/v1/user" && state.loginSays) return send(...state.loginSays);
+    if (path === "/auth/v1/user" && /^Bearer [^\s,]+$/.test(req.headers.authorization || "") && !signedIn) return send(403, { code: 403, error_code: "bad_jwt", msg: "invalid JWT" });
+    if (path === "/auth/v1/user") return signedIn ? send(200, { ...user, aud: "authenticated" }) : send(401, { code: 401, error_code: "no_authorization", msg: "This endpoint requires a valid Bearer token" });
     if (path.startsWith("/rest/v1/rpc/") && !signedIn) return send(401, { code: "42501", message: "no" });
     if (path === "/rest/v1/rpc/chat_spent_today") return send(200, total());
     if (path === "/rest/v1/rpc/chat_reserve") {

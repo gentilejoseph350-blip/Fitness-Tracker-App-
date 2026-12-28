@@ -49,6 +49,12 @@ and dashboards, sharing and polish. All four use one database file,
 `supabase/migrations/20261229000000_stage2.sql`. Until that's been run, the app keeps working
 as before and the Today screen shows what to do.
 
+### Fixed after going live
+
+- [x] The coach said "Your login has expired" to a good login. The server sent the login to Supabase twice in one header, and Supabase refuses that. Photo reading and Garmin had the same fault. The tests missed it because their pretend Supabase accepted the doubled header. It's now as strict as the real one.
+- [x] When a login check fails, the message says what really went wrong, and Vercel's log has Supabase's own status and code (search for "Supabase login check failed"). Never the login or a key.
+- Still to confirm on the live app: the coach's first real reply.
+
 ### Part 1: coach and food
 
 Done:
