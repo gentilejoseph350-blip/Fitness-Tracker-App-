@@ -5,30 +5,15 @@ vi.mock("../src/lib/supabase", async () => (await import("./fixtures/memory-db")
 vi.mock("../src/data/phone", async () => (await import("./fixtures/memory-db")).phone);
 vi.mock("../src/data/db", async () => (await import("./fixtures/memory-db")).database);
 import { db } from "./fixtures/memory-db";
-import { exampleData } from "./fixtures/example-data.mjs";
+import { settled, start } from "./fixtures/start";
 import * as F from "../src/data/figures";
 import * as Garmin from "../src/data/garmin";
 import * as Review from "../src/data/review";
 import * as Store from "../src/data/store";
 import { buildContext } from "../src/coach/context";
 import { addDays } from "../src/lib/dates";
-// @ts-expect-error the server is plain JavaScript on purpose
-import * as server from "../server/garmin.js";
 
 const THURSDAY = "2027-03-25", SUNDAY = "2027-03-28", MONDAY = "2027-03-22";
-const settled = async () => { for (let i = 0; i < 200 && (Store.queue.busy() || Store.queue.unsavedCount()); i++) await new Promise((r) => setTimeout(r, 5)); expect(Store.queue.unsavedCount()).toBe(0); };
-const figuresFor = (x: Record<string, Record<string, unknown>>) => ({ ...(x.summary && server.dayFigures(x.summary)), ...(x.sleep && server.sleepFigures(x.sleep)), ...(x.hrv && server.hrvFigures(x.hrv)) });
-/** Sign in on that day, with that data already in the database. */
-async function start(today: string, options: Parameters<typeof exampleData>[2] = {}, change?: (d: ReturnType<typeof exampleData>) => void) {
-  vi.setSystemTime(new Date(today + "T14:00:00"));
-  const d = exampleData("me", today, options); change?.(d);
-  db.tables = { ...structuredClone(d.rows), user_settings: [{ user_id: "me", coach_notes: "", prefs: options.watch === false ? {} : { garmin: { lastSyncAt: new Date(today + "T09:00:00").toISOString(), keyEnds: null } } }],
-    garmin_days: options.watch === false ? [] : [...d.days].map(([day, x], i) => ({ id: "00000000-0000-4000-8000-" + String(i).padStart(12, "0"), user_id: "me", day, data: figuresFor(x), created_at: day + "T09:00:00Z" })),
-    garmin_activities: options.watch === false ? [] : d.activities.map((a, i) => { const x = server.activity(a); return { id: "11111111-0000-4000-8000-" + String(i).padStart(12, "0"), user_id: "me", garmin_id: x.garminId, day: x.date, data: x.data, workout_id: null, link_by: "", created_at: x.date + "T21:00:00Z" }; }) };
-  await Store.load({ id: "me" });
-  expect(Store.getLoadError()).toBeFalsy();
-  return d;
-}
 vi.useFakeTimers({ toFake: ["Date"] });
 afterAll(() => { vi.useRealTimers(); });
 const week = () => F.periodOf("week", THURSDAY), titles = (from: string, to: string) => F.sessionsIn(from, to).map((w) => w.title);

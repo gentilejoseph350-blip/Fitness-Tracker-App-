@@ -10,8 +10,9 @@ import { ReviewCard } from "../components/ReviewCard";
 import { UpdateNeeded } from "../components/UpdateNeeded";
 import { KeyNotice, useGarmin, WatchFound } from "../components/Watch";
 import { WeighForm } from "../components/WeighForm";
-import { metric, sleepOn, usual } from "../data/figures";
+import { metric, personalBests, sleepOn, usual } from "../data/figures";
 import { homeParts, type HomeId } from "../data/home";
+import { bestHref, setWords, shareHref } from "../data/share";
 import { TodayNumbers } from "./Food";
 import { NoPlan } from "./Plan";
 import { addDays, dayDate, daysBetween, longDate, relativeDate, todayDate } from "../lib/dates";
@@ -60,8 +61,17 @@ function todays(today: string) {
   const mine = Store.workoutsNewestFirst().filter((w) => w.date === today && !w.legacy && w.snapshot && w.sessionKey && Store.hasContent(w));
   return { open: mine.find((w) => !w.completed), finished: mine.filter((w) => w.completed) };
 }
+/** What you've finished today, ready to share, and any personal best you set. */
 function DoneRows({ list }: { list: Store.Workout[] }) {
-  return <>{list.map((w) => { const m = Garmin.minutesFor(w); return <a key={w.key} className="donerow" href={hrefOf(w)}><span className="tick">{ICONS.check()}</span>{w.title} done{m && ", " + m.n + " min"}</a>; })}</>;
+  const bests = list.length ? personalBests().filter((b) => b.date === list[0].date) : [], b = bests[0];
+  return <>
+    {list.map((w) => { const m = Garmin.minutesFor(w); return (
+      <div key={w.key} className="donerow"><a href={hrefOf(w)}><span className="tick">{ICONS.check()}</span>{w.title} done{m && ", " + m.n + " min"}</a>
+        <a className="iconbtn" aria-label={"Share " + w.title} data-testid="to-share" href={shareHref("session", w.key)}>{ICONS.share()}</a></div>
+    ); })}
+    {b && <div className="donerow"><a href={bestHref(b)} data-testid="todays-best"><span className="tick">PB</span><span>{bests.length > 1 ? bests.length + " personal bests: " + bests.map((x) => x.name).join(", ") : "Personal best: " + b.name + " " + setWords(b.set, b.load)}</span></a>
+      <a className="iconbtn" aria-label="Share your personal best" href={bestHref(b)}>{ICONS.share()}</a></div>}
+  </>;
 }
 function NoPlanSession({ today, onExtra }: { today: string; onExtra: () => void }) {
   const { open, finished } = todays(today);

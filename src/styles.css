@@ -127,8 +127,10 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 .preview li span:last-child { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .hero .why { color: var(--muted); }
 .hero .btn.primary { flex-grow: 2; }
-.donerow { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; text-decoration: none; }
-.donerow .tick { width: 26px; height: 26px; border-radius: 50%; background: var(--good); color: var(--bg); display: grid; place-items: center; }
+.donerow { display: flex; align-items: center; min-height: 44px; font-weight: 600; }
+.donerow > a:first-child { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 10px; text-decoration: none; }
+.donerow .iconbtn { margin-right: -10px; }
+.donerow .tick { width: 26px; height: 26px; flex: none; border-radius: 50%; background: var(--good); color: var(--bg); display: grid; place-items: center; font-size: 12px; font-weight: 800; }
 .donerow .tick svg { width: 17px; height: 17px; }
 .days { display: grid; gap: 6px; }
 .day { height: 34px; display: grid; place-items: center; border-radius: 8px; background: var(--surface); color: var(--muted); font-size: 13px; font-weight: 600; }
@@ -158,6 +160,8 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 .listrow.past { opacity: .6; }
 .listrow.now b { color: var(--accent); }
 .list.tight .listrow { min-height: 42px; padding: 6px 0; }
+.listrow > .dim:last-child:has(> svg) { display: inline-flex; align-items: center; gap: 8px; }
+.listrow > .dim:last-child > svg { width: 18px; height: 18px; }
 .chev { color: var(--muted); }
 .chev svg { width: 20px; height: 20px; }
 .did { font-size: 14px; color: var(--muted); display: flex; flex-direction: column; }

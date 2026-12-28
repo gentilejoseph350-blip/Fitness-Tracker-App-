@@ -5,7 +5,7 @@ import * as Store from "../data/store";
 import { deliverFile } from "../data/exportImport";
 import { picture } from "../data/files";
 import { poseName } from "../data/photos";
-import { KINDS, optionsFor, posterFor, type ShareKind } from "../data/share";
+import { KINDS, optionsFor, posterFor, readShare, type ShareKind } from "../data/share";
 import { Choice, goBack, ICONS, Sheet, toast } from "../components/common";
 import { useGarmin } from "../components/Watch";
 import { shortDate } from "../lib/dates";
@@ -21,8 +21,7 @@ interface Pictured { of: string; file: File; url: string; says: string }
 
 export function ShareView({ arg }: { arg: string }) {
   useGarmin();
-  const cutAt = arg.indexOf("@"), asked = cutAt < 0 ? arg : arg.slice(0, cutAt);
-  const [kind, setKind] = useState<ShareKind>(KINDS.find((k) => k.v === asked)?.v || "session"), [id, setId] = useState(cutAt < 0 ? "" : arg.slice(cutAt + 1));
+  const [{ kind, id }, setWhich] = useState(() => readShare(arg));
   const [shape, setShape] = useState<Shape>("story"), [picked, setLook] = useState<Look | null>(null), [photo, setPhoto] = useState<HTMLImageElement | null>(null), [at, setAt] = useState(50);
   const [added, setAdded] = useState<string[]>([]), [words, setWords] = useState("");   // both start empty for every picture
   const [choosing, setChoosing] = useState(false), [pic, setPic] = useState<Pictured | null>(null), [error, setError] = useState("");
@@ -50,7 +49,7 @@ export function ShareView({ arg }: { arg: string }) {
   }, [wanted]);
   useEffect(() => () => { if (pic) URL.revokeObjectURL(pic.url); }, [pic]);
 
-  const other = (k: ShareKind, i: string) => { setKind(k); setId(i); setAdded([]); setWords(""); if (k !== kind && picked !== "photo") setLook(null); };
+  const other = (k: ShareKind, i: string) => { setWhich({ kind: k, id: i }); setAdded([]); setWords(""); if (k !== kind && picked !== "photo") setLook(null); };
   const share = async () => { const how = await deliverFile(pic!.file, true); if (how === "downloaded") toast("Picture saved"); };
   const usePhoto = (img: HTMLImageElement) => { setPhoto(img); setAt(50); setLook("photo"); setChoosing(false); };
   const ready = !!pic && pic.of === wanted;

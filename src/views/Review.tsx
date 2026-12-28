@@ -5,6 +5,8 @@ import * as Store from "../data/store";
 import { goBack, ICONS, tie, toast } from "../components/common";
 import { UpdateNeeded } from "../components/UpdateNeeded";
 import { useGarmin } from "../components/Watch";
+import { sessionsIn } from "../data/figures";
+import { shareHref } from "../data/share";
 import { dayDate } from "../lib/dates";
 import type { Choice } from "../lib/review";
 
@@ -18,7 +20,8 @@ export function ReviewView() {
   const undo = () => { done?.undo?.(); setDone(null); toast("Put back as it was"); };
   return (
     <div className="view">
-      <header className="top"><button className="iconbtn" aria-label="Back" onClick={goBack}>{ICONS.back()}</button><div className="grow"><h1>Weekly check-in</h1><p className="dim">{dayDate(week)} to {r.over ? dayDate(r.to) : "today"}</p></div></header>
+      <header className="top"><button className="iconbtn" aria-label="Back" onClick={goBack}>{ICONS.back()}</button><div className="grow"><h1>Weekly check-in</h1><p className="dim">{dayDate(week)} to {r.over ? dayDate(r.to) : "today"}</p></div>
+        {sessionsIn(week, r.to).length > 0 && <a className="iconbtn" aria-label="Share this week" data-testid="to-share" href={shareHref("week", week)}>{ICONS.share()}</a>}</header>
       {Store.needsStage1() ? <UpdateNeeded /> : <>
         <section><h2>What you did</h2><Lines list={r.did} /></section>
         <section><h2>What changed</h2>{r.changed.length ? <Lines list={r.changed} /> : <p className="dim">Nothing to compare yet. Weigh in, and log a lift you did the week before.</p>}</section>

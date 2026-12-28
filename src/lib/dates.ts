@@ -21,6 +21,13 @@ function fmt(d: string, o: Intl.DateTimeFormatOptions): string {
 export function longDate(d: string): string { return fmt(d, { weekday: "long", day: "numeric", month: "long" }); }
 export function shortDate(d: string): string { return fmt(d, { day: "numeric", month: "short" }); }
 export function dayDate(d: string): string { return fmt(d, { weekday: "short", day: "numeric", month: "short" }); }
+/** "4 Jan", with the year once it's nearly a year ago. */
+export function yearDate(d: string, today: string): string { return shortDate(d) + (daysBetween(d, today) > 330 ? " " + d.slice(0, 4) : ""); }
+/** Which day a moment was, on this phone's clock. */
+export function localDay(iso: string): string {
+  const d = new Date(iso);
+  return isNaN(+d) ? iso.slice(0, 10) : d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
 /** "today", "yesterday", "Mon 4 Jan" */
 export function relativeDate(d: string, today: string): string {
   const n = daysBetween(d, today);

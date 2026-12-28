@@ -8,7 +8,7 @@ import { foodOn, targetsOn } from "../data/foodList";
 import { homeParts } from "../data/home";
 import { mealName, type FoodEntry } from "../data/tables";
 import { CHECKS, KINDS, pressureAverage, pressureNote, resultText } from "../lib/checkins";
-import { addDays, dayDate, daysBetween, longDate, todayDate } from "../lib/dates";
+import { addDays, dayDate, daysBetween, longDate, todayDate, localDay } from "../lib/dates";
 import { amountText, foodKey, nice, pickOf, totals, WATER } from "../lib/food";
 import { blockOn, daysText, phaseOn, schemeText, snapshotOf, stageIndex, weekOn } from "../lib/plan";
 import { bestBy, num, setsText, weekAverage } from "../lib/training";
@@ -99,7 +99,7 @@ function theBody(L: string[], today: string) {
   if (bp) L.push("Blood pressure average this week: " + bp.systolic + "/" + bp.diastolic + " over " + bp.n + " readings");
   const photos = Array.from(new Set(Store.rows("photos").map((p) => p.date))).sort();
   if (photos.length) L.push("Progress photos: taken on " + photos.length + (photos.length === 1 ? " day" : " days") + ", last on " + photos[photos.length - 1] + ". You can't see them. The Photos screen has a button that asks for a comment on two of them.");
-  const best = Store.bestLifts(), lifts = Store.LIFTS.filter((l) => best[l.key]).map((l) => l.name + " " + num(best[l.key]!.kg) + " kg (" + best[l.key]!.recordedAt.slice(0, 10) + ")");
+  const best = Store.bestLifts(), lifts = Store.LIFTS.filter((l) => best[l.key]).map((l) => l.name + " " + num(best[l.key]!.kg) + " kg (" + localDay(best[l.key]!.recordedAt) + ")");
   if (lifts.length) L.push("Tested one-rep maxes: " + lifts.join(", "));
 }
 

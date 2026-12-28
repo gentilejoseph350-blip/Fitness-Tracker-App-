@@ -3,7 +3,7 @@
    so they always agree. Averages only ever use days there are figures for, and say how many. */
 import * as Garmin from "./garmin";
 import * as Store from "./store";
-import { addDays, dayDate, daysBetween, mondayOf, shortDate, todayDate } from "../lib/dates";
+import { addDays, dayDate, daysBetween, mondayOf, shortDate, todayDate, localDay } from "../lib/dates";
 import { hoursText } from "../lib/checkins";
 import { totals, type Totals } from "../lib/food";
 import { phaseOn, type Load, type Phase, type PlanItem } from "../lib/plan";
@@ -78,10 +78,10 @@ export function liftsIn(from: string, to: string): LiftWas[] {
     return [{ name: x.name, load: x.load, date: best.date, best: best.set, change: last ? best.value / last.value - 1 : null, record: won.has(x.name.toLowerCase()), main: main.has(x.name.toLowerCase()) }];
   }).sort((a, b) => Number(b.main) - Number(a.main));
 }
-/** `before` is the best until then, or null for the first one-rep max you tested. */
-export interface Best { name: string; load: Load; date: string; set: LoggedSet; before: { date: string; set: LoggedSet } | null; tested: boolean }
-/** Every personal best, newest first: sets that beat every day before them, and one-rep maxes
-    you tested. The first time you do a lift isn't one. It takes your whole history to know, so
+/** `before` is what it beat. `tested` is a one-rep max you typed in, not a logged set. */
+export interface Best { name: string; load: Load; date: string; set: LoggedSet; before: { date: string; set: LoggedSet }; tested: boolean }
+/** Every personal best, newest first: sets that beat every day before them, and tested one-rep
+    maxes that beat the last ones. The first time you do or test a lift isn't one. It takes your whole history to know, so
     there are none while only the phone's own copy is open. */
 export function personalBests(): Best[] {
   if (Store.isPartial()) return [];
@@ -95,18 +95,27 @@ export function personalBests(): Best[] {
       if (!top || d.value > top.value) top = d;
     }
   }
+  const named = (l: (typeof Store.LIFTS)[number]) => l.name.replace(/ \(.*/, "");
   for (const l of Store.LIFTS) {
-    let top: Best | null = null;
+    let top: { date: string; set: LoggedSet } | null = null;
     for (const r of Store.oneRepMaxHistory().filter((h) => h.lift === l.key).sort((a, b) => (a.recordedAt < b.recordedAt ? -1 : 1))) {
       if (top && r.kg <= top.set.weight!) continue;
-      const b: Best = { name: l.name.replace(/ \(.*/, ""), load: l.key === "pullup" ? "added" : "kg", date: r.recordedAt.slice(0, 10), set: { weight: r.kg, amount: 1, effort: null }, before: top && { date: top.date, set: top.set }, tested: true };
-      out.push(b); top = b;
+      const now = { date: localDay(r.recordedAt), set: { weight: r.kg, amount: 1, effort: null } };
+      const last = out[out.length - 1], again = !!top && last?.tested && last.date === now.date && last.name === named(l);   // a second go the same day
+      if (top && !again) out.push({ name: named(l), load: l.key === "pullup" ? "added" : "kg", ...now, before: top, tested: true }); else if (again) last.set = now.set;
+      top = now;
     }
   }
-  bests = { tick: Store.getTick(), all: out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)) };
+  bests = { tick: Store.getTick(), all: out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : Number(b.tested) - Number(a.tested))) };
   return bests.all;
 }
 let bests: { tick: number; all: Best[] } | null = null;
+/** The personal bests in those days, each lift once: tested maxes, then your plan's main lifts, then the rest. */
+export function bestsIn(from: string, to: string): Best[] {
+  const order = liftsIn(from, to).map((l) => l.name), won = new Map<string, Best>(), rank = (b: Best) => (b.tested ? -1 : order.indexOf(b.name));
+  for (const b of personalBests()) if (b.date >= from && b.date <= to && !won.has(b.name)) won.set(b.name, b);
+  return [...won.values()].sort((a, b) => rank(a) - rank(b));
+}
 /** What you moved in those sessions, in kg: weight times reps, both hands counted. Your own
     weight is never part of it, not even on pull-ups. */
 export function liftedIn(ws: Store.Workout[]): number {

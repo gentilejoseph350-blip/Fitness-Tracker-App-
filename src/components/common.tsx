@@ -63,6 +63,7 @@ export const ICONS = {
   body: () => svg('<circle cx="12" cy="5.4" r="2.4"/><path d="M5 11c2.2-.9 4.6-1.4 7-1.4s4.8.5 7 1.4M12 9.6v5.2M12 14.8l-2.6 5.7M12 14.8l2.6 5.7"/>'),
   watch: () => svg('<circle cx="12" cy="12" r="5.6"/><path d="M9 7.1l.7-3.6h4.6l.7 3.6M9 16.9l.7 3.6h4.6l.7-3.6M12 9.6V12l1.7 1.1"/>'),
   close: () => svg('<path d="M6 6l12 12M18 6L6 18"/>', { sw: "2.2" }),
+  share: () => svg('<path d="M12 15V3.8M8.2 7.2L12 3.5l3.8 3.7M8.5 10.5H6v10h12v-10h-2.5"/>'),
 };
 
 /* iPhones slide the keyboard over the page without telling it. --kb is how much of the bottom

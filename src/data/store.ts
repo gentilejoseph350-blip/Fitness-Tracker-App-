@@ -18,7 +18,7 @@ import * as phone from "./phone";
 import { forgetPictures, removeFiles } from "./files";
 import { deleteUpTo, deleteWhere, fetchAll, fetchIfThere, findId, isClash, isOrphan, upsertMany, upsertOne } from "./db";
 import { noRows, ROW_KINDS, ROWS, toItem, toRow, type RowKind, type Rows, type RowTypes } from "./tables";
-import { addDays, dayDate, todayDate } from "../lib/dates";
+import { addDays, dayDate, todayDate, localDay } from "../lib/dates";
 import { LEGACY_VERSION, legacyName } from "../lib/programme";
 import { changeProblem, describeChange, isLive, numbered, planAt, pushedBack, snapshotOf, type ChangeBody, type Load, type Plan, type PlanChange, type PlanItem, type SessionType, type Snapshot, type Unit } from "../lib/plan";
 import { LIGHTER, nextTarget, shorten, suggest, type Done, type Effort, type LoggedSet, type Move, type NextTarget, type Suggestion, type WeighIn } from "../lib/training";
@@ -977,7 +977,6 @@ export function newChatMessage(role: ChatMessage["role"], text: string, actions:
 /* Clearing practice data. Unlike everything else this isn't queued: it needs signal, happens
    while you watch, and what's on screen is then read again from the database. */
 interface Clear { id: string; name: string; one: string; many: string; on: boolean; days: () => string[]; go: (upTo: string) => Promise<void> }
-const localDay = (iso: string) => { const d = new Date(iso); return isNaN(+d) ? iso.slice(0, 10) : d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 /** The last moment of that day where you are, for things that carry a time. */
 const endOf = (day: string) => new Date(day + "T23:59:59.999").toISOString();
 const inLevel = (n: number, c: Clear) => (s.level >= n ? [c] : []);

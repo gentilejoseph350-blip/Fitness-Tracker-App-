@@ -2,7 +2,7 @@
    the facts and carries out what you choose. The rules themselves are in lib/review.ts. */
 import * as Garmin from "./garmin";
 import * as Store from "./store";
-import { aimIn, averageOf, foodIn, hoursAndMinutes, liftsIn, metric, METRICS, minutesIn, sessionsIn, sleepOn, stuckLifts, usual, weightIn } from "./figures";
+import { aimIn, averageOf, bestsIn, foodIn, hoursAndMinutes, liftsIn, metric, METRICS, minutesIn, sessionsIn, sleepOn, stuckLifts, usual, weightIn } from "./figures";
 import { figureText, hoursText, pressureAverage, pressureLevel } from "../lib/checkins";
 import { addDays, daysBetween, longDate, mondayOf, relativeDate, todayDate } from "../lib/dates";
 import { goalWeight, phaseOn, schemeText } from "../lib/plan";
@@ -41,9 +41,9 @@ export interface Line { name: string; text: string; href: string }
 export interface Review { week: string; to: string; over: boolean; did: Line[]; changed: Line[]; sore: Line[]; advice: Advice; /** What you chose, once you have. */ chosen: string | null; seen: boolean }
 export function reviewFor(week: string): Review {
   const today = todayDate(), to = addDays(week, 6), upTo = to < today ? to : today, before = addDays(week, -7), did: Line[] = [], changed: Line[] = [];
-  const mine = sessionsIn(week, to), aim = aimIn(week, to), minutes = minutesIn(mine), lifts = liftsIn(week, upTo), records = lifts.filter((l) => l.record);
+  const mine = sessionsIn(week, to), aim = aimIn(week, to), minutes = minutesIn(mine), lifts = liftsIn(week, upTo), records = bestsIn(week, upTo);
   did.push({ name: "Training", text: (mine.length ? plural(mine.length, "session") : "no sessions") + (aim ? " of about " + aimText(aim) + " planned" : "") + (minutes ? ", " + hoursAndMinutes(minutes) + " in all" : ""), href: "#/history" });
-  if (records.length) did.push({ name: records.length > 1 ? "Personal bests" : "Personal best", text: list(records.slice(0, 4).map((l) => l.name.toLowerCase() + " " + setsText([l.best], l.load))), href: "#/lifts" });
+  if (records.length) did.push({ name: records.length > 1 ? "Personal bests" : "Personal best", text: list(records.slice(0, 4).map((l) => l.name.toLowerCase() + " " + setsText([l.set], l.load))), href: "#/lifts" });
   const food = foodIn(week, upTo);
   if (food?.days) did.push({ name: "Food", text: n0(food.kcal) + " kcal and " + n0(food.protein) + " g of protein a day" + (food.target ? ", with targets of " + n0(food.target.kcal) + " and " + n0(food.target.protein) + " g" : "") + ". From " + plural(food.days, "full day"), href: "#/food" });
   const steps = averageOf(metric("steps"), week, upTo), phase = Store.planOn(upTo) && phaseOn(Store.planOn(upTo)!, upTo);

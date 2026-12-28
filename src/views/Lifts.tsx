@@ -2,9 +2,10 @@
 import { useState } from "react";
 import * as Store from "../data/store";
 import { stuckLifts } from "../data/figures";
+import { bestHref, bestOf } from "../data/share";
 import { Chart } from "../components/Chart";
 import { Choice, ICONS, NumInput, toast, useStore } from "../components/common";
-import { dayDate, relativeDate, todayDate } from "../lib/dates";
+import { dayDate, localDay, relativeDate, todayDate, yearDate } from "../lib/dates";
 import { unitWord } from "../lib/plan";
 import { bestBy, num, setsText, type LoggedSet, type Metric } from "../lib/training";
 
@@ -42,7 +43,7 @@ function Lifts() {
   const unit = metric === "amount" ? " " + unitWord(x.unit) : " kg", plus = x.load === "added" && metric !== "amount" ? "+" : "";
   const setIs = (p: (typeof points)[number]) => metric === "amount" ? (p.set.weight ? " at " + plus + num(p.set.weight) + " kg" : "") : metric === "e1rm" ? ", from " + plus + num(p.set.weight) + " kg × " + p.set.amount : p.set.amount ? " × " + p.set.amount : "";
   const diff = Math.round((last.value - first.value) * 10) / 10;
-  const stuck = stuckLifts(todayDate()).find((l) => l.item.name.toLowerCase() === x.name.toLowerCase());
+  const stuck = stuckLifts(todayDate()).find((l) => l.item.name.toLowerCase() === x.name.toLowerCase()), topped = bestOf(x.name);
   return (
     <section data-testid="lifts"><h2>Exercises</h2>
       <select className="field" value={x.name} aria-label="Exercise" onChange={(e) => setPick(e.target.value)}>{series.map((s) => <option key={s.name}>{s.name}</option>)}</select>
@@ -50,6 +51,7 @@ function Lifts() {
       <p>Best {plus}{one(best.value)}{unit}{setIs(best)} on {dayDate(best.date)}.{points.length > 1 && " " + (diff === 0 ? "Level with" : one(Math.abs(diff)) + unit + (diff > 0 ? " up on" : " below")) + " your first entry."}</p>
       <Chart label={x.name + ", " + options.find((o) => o.v === metric)?.text.toLowerCase() + " by date"} lines={[{ name: options.find((o) => o.v === metric)?.text || x.name, points }]} text={(v) => plus + one(v) + unit} list
         say={(d) => { const p = points.find((q) => q.date === d)!; return [plus + one(p.value) + unit + (metric === "weight" && p.set.amount ? " × " + p.set.amount : ""), relativeDate(d, todayDate()) + (metric === "weight" ? "" : setIs(p))]; }} />
+      {topped && <a className="btn withicon center" href={bestHref(topped)} data-testid="to-share">{ICONS.share()}Share your best</a>}
       {stuck && <div className="outcome"><p>No better than {setsText([stuck.best], stuck.load)} for {stuck.weeks} weeks. Your weekly check-in suggests what to change, or <a href="#/coach">ask the coach</a>.</p></div>}
       {metric === "e1rm" && <p className="dim">An estimate of the most you could lift once, worked out from sets of 12 or fewer.{x.load === "added" && " It counts your own weight, then shows the added part."} It isn't a tested max.</p>}
     </section>
@@ -71,7 +73,7 @@ function BestLifts() {
   };
   return (
     <section className="panel"><h2>Best lifts</h2><p className="dim">Your tested one-rep max, for check-in days.</p>
-      {Store.LIFTS.map((l) => <label className="inline" key={l.key}><span>{l.name}{best[l.key] && <span className="dim">{best[l.key]!.recordedAt.slice(0, 10)}</span>}</span>
+      {Store.LIFTS.map((l) => <label className="inline" key={l.key}><span>{l.name}{best[l.key] && <span className="dim">{yearDate(localDay(best[l.key]!.recordedAt), todayDate())}</span>}</span>
         <NumInput className="field num" value={t[l.key] ?? ""} placeholder={best[l.key] ? num(best[l.key]!.kg) : "kg"} onChange={(v) => setT({ ...t, [l.key]: v })} testId={"best-" + l.key} /></label>)}
       <button className="btn wide" onClick={save} disabled={!Object.values(t).some((v) => v.trim())}>Save best lifts</button>
     </section>

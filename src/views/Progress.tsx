@@ -8,6 +8,7 @@ import { burnedOn, eatenOn, foodIn, FULL_DAY_KCAL, hoursAndMinutes, liftsIn, MET
 import { Chart } from "../components/Chart";
 import { Choice, ICONS } from "../components/common";
 import { ReviewCard } from "../components/ReviewCard";
+import { bestHref, bestOf, shareHref } from "../data/share";
 import { sessionHref, useGarmin } from "../components/Watch";
 import { figureText, hoursText, tileText } from "../lib/checkins";
 import { addDays, dayDate, isDate, mondayOf, relativeDate, shortDate, todayDate, weekday } from "../lib/dates";
@@ -26,7 +27,7 @@ export function ProgressView({ arg }: { arg: string }) {
   const go = (to: SpanKind, day?: string) => location.replace("#/progress/" + to + (day && day < today ? "@" + day : ""));
   return (
     <div className="view dash">
-      <header className="top"><h1>Progress</h1></header>
+      <header className="top"><h1>Progress</h1>{kind !== "plan" && sessionsIn(p.from, p.upTo).length > 0 && <a className="iconbtn" aria-label={"Share this " + kind} data-testid="to-share" href={shareHref(kind, p.from)}>{ICONS.share()}</a>}</header>
       <nav className="hub" aria-label="Look back at">{HUB.map(([to, name, icon]) => <a key={to} className="btn" href={"#/" + to} data-testid={"to-" + to}>{icon()}{name}</a>)}</nav>
       {due && <ReviewCard />}
       <section className="when">
@@ -93,7 +94,10 @@ function Strength({ p, today }: { p: Period; today: string }) {
   return (
     <Part id="strength" title="Strength" href="#/lifts" more="All lifts">
       {!all.length ? <p className="dim">No lifts logged {inThis(p)}.</p> : <>
-        <div className="list tight">{[...all].sort((a, b) => Number(b.record) - Number(a.record)).slice(0, SHOW).map((l) => <div key={l.name} className="listrow"><span>{l.name}<span className="dim">{setsText([l.best], l.load)}{p.kind !== "week" && ", " + shortDate(l.date)}</span></span><span className="dim">{said(l)}</span></div>)}</div>
+        <div className="list tight">{[...all].sort((a, b) => Number(b.record) - Number(a.record)).slice(0, SHOW).map((l) => {
+          const best = l.record && bestOf(l.name, p.from, p.upTo), words = <><span>{l.name}<span className="dim">{setsText([l.best], l.load)}{p.kind !== "week" && ", " + shortDate(l.date)}</span></span><span className="dim">{said(l)}{best && ICONS.share()}</span></>;
+          return best ? <a key={l.name} className="listrow" href={bestHref(best)} aria-label={"Share your personal best on " + l.name}>{words}</a> : <div key={l.name} className="listrow">{words}</div>;
+        })}</div>
         <p className="dim">{all.length > SHOW && "And " + (all.length - SHOW) + " more. "}{records > SHOW ? records + " personal bests. " : ""}Compares your best set with the time before, for weight and reps together.</p></>}
     </Part>
   );

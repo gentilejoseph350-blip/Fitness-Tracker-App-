@@ -7,6 +7,7 @@ import { ShortSheet } from "../components/PlanSheets";
 import { EFFORTS, SetSheet } from "../components/SetSheet";
 import { RestTimer } from "../components/RestTimer";
 import { WatchLines } from "../components/Watch";
+import { shareHref } from "../data/share";
 import * as Rest from "../lib/rest";
 import { dayDate, relativeDate, todayDate } from "../lib/dates";
 import { schemeText, unitWord, type PlanItem } from "../lib/plan";
@@ -74,7 +75,8 @@ export function SessionView({ id }: { id: string }) {
         <textarea id="notes" className={"field" + (Store.queue.keyState(Store.workoutSaveKey(w))?.state === "failed" ? " fail" : "")} rows={3} placeholder="Anything worth remembering" value={w.notes} data-testid="notes" onChange={(e) => Store.editWorkout(w, { notes: e.target.value }, TYPE_DELAY)} />
       </section>
       {Store.workout(w.key) && <button className="btn danger wide" data-testid="delete-session" onClick={() => { if (askToDelete(w)) { Rest.stop(); goBack(); } }}>Delete this session</button>}
-      <div className="finish"><RestTimer /><button className={"btn wide big" + (w.completed ? "" : " primary")} data-testid="toggle-done" onClick={w.completed ? () => Store.setFinished(w, false) : finish}>{w.completed ? "Reopen session" : "Finish session"}</button></div>
+      <div className="finish"><RestTimer />{!w.completed ? <button className="btn primary wide big" data-testid="toggle-done" onClick={finish}>Finish session</button>
+        : <div className="row"><button className="btn big" data-testid="toggle-done" onClick={() => Store.setFinished(w, false)}>Reopen</button><a className="btn primary big withicon center" data-testid="to-share" href={shareHref("session", w.key)}>{ICONS.share()}Share</a></div>}</div>
       {swap && <SwapSheet session={snap.key} item={swap === "add" ? undefined : swap} add={swap === "add"} into={extra ? w : undefined} onClose={() => setSwap(null)} />}
       {short && <ShortSheet session={snap.key} date={w.date} onClose={() => setShort(false)} />}
     </div>
