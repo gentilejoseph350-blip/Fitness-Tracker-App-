@@ -1,5 +1,9 @@
 /* image.ts — makes a photo small enough to send. Redrawing it also removes what the camera
    hides inside the file, such as where it was taken. */
+export async function openImage(file: Blob): Promise<HTMLImageElement> {
+  const url = URL.createObjectURL(file), img = new Image();
+  try { img.src = url; await img.decode(); return img; } catch { throw new Error("That photo couldn't be opened. Try another one."); } finally { URL.revokeObjectURL(url); }
+}
 export async function shrink(file: Blob, longest: number, quality = 0.82): Promise<{ blob: Blob; width: number; height: number }> {
   const url = URL.createObjectURL(file), img = new Image();
   try {

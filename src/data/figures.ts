@@ -67,16 +67,50 @@ function maxes(x: Store.Series) {
   });
 }
 /** Every weighted lift you did between those days: your best set, how it compares with the time
-    before, and whether it beats everything you've ever logged. Main lifts in your plan first. */
+    before, and whether it was a personal best. Main lifts in your plan first. */
 export function liftsIn(from: string, to: string): LiftWas[] {
-  const main = new Set(planLifts(to < todayDate() ? to : todayDate()).map((x) => x.item.name.toLowerCase()));
+  const main = new Set(planLifts(to < todayDate() ? to : todayDate()).map((x) => x.item.name.toLowerCase())), won = new Set(personalBests().filter((b) => !b.tested && b.date >= from && b.date <= to).map((b) => b.name.toLowerCase()));
   return Store.exerciseSeries().flatMap((x): LiftWas[] => {
     if (x.unit !== "reps" || x.load === "none") return [];
     const all = maxes(x), mine = all.filter((d) => d.date >= from && d.date <= to && !d.old), hard = mine.filter((d) => !d.easy), use = hard.length ? hard : mine;
     if (!use.length) return [];
     const best = use.reduce((a, b) => (b.value > a.value ? b : a)), earlier = all.filter((d) => d.date < from), last = earlier.filter((d) => !d.easy && !d.old).pop() || (use.length > 1 && use[0] !== best ? use[0] : undefined);
-    return [{ name: x.name, load: x.load, date: best.date, best: best.set, change: last ? best.value / last.value - 1 : null, record: !best.easy && earlier.length > 0 && earlier.every((d) => d.value < best.value * 0.999), main: main.has(x.name.toLowerCase()) }];
+    return [{ name: x.name, load: x.load, date: best.date, best: best.set, change: last ? best.value / last.value - 1 : null, record: won.has(x.name.toLowerCase()), main: main.has(x.name.toLowerCase()) }];
   }).sort((a, b) => Number(b.main) - Number(a.main));
+}
+/** `before` is the best until then, or null for the first one-rep max you tested. */
+export interface Best { name: string; load: Load; date: string; set: LoggedSet; before: { date: string; set: LoggedSet } | null; tested: boolean }
+/** Every personal best, newest first: sets that beat every day before them, and one-rep maxes
+    you tested. The first time you do a lift isn't one. It takes your whole history to know, so
+    there are none while only the phone's own copy is open. */
+export function personalBests(): Best[] {
+  if (Store.isPartial()) return [];
+  if (bests?.tick === Store.getTick()) return bests.all;
+  const out: Best[] = [];
+  for (const x of Store.exerciseSeries()) {
+    if (x.unit !== "reps" || x.load === "none") continue;
+    let top: ReturnType<typeof maxes>[number] | null = null;
+    for (const d of maxes(x)) {
+      if (top && !d.easy && !d.old && top.value < d.value * 0.999) out.push({ name: x.name, load: x.load, date: d.date, set: d.set, before: { date: top.date, set: top.set }, tested: false });
+      if (!top || d.value > top.value) top = d;
+    }
+  }
+  for (const l of Store.LIFTS) {
+    let top: Best | null = null;
+    for (const r of Store.oneRepMaxHistory().filter((h) => h.lift === l.key).sort((a, b) => (a.recordedAt < b.recordedAt ? -1 : 1))) {
+      if (top && r.kg <= top.set.weight!) continue;
+      const b: Best = { name: l.name.replace(/ \(.*/, ""), load: l.key === "pullup" ? "added" : "kg", date: r.recordedAt.slice(0, 10), set: { weight: r.kg, amount: 1, effort: null }, before: top && { date: top.date, set: top.set }, tested: true };
+      out.push(b); top = b;
+    }
+  }
+  bests = { tick: Store.getTick(), all: out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)) };
+  return bests.all;
+}
+let bests: { tick: number; all: Best[] } | null = null;
+/** What you moved in those sessions, in kg: weight times reps, both hands counted. Your own
+    weight is never part of it, not even on pull-ups. */
+export function liftedIn(ws: Store.Workout[]): number {
+  return ws.reduce((sum, w) => sum + Store.workoutSets(w.key).reduce((n, e) => n + (e.done && e.unit === "reps" ? Number(e.weight.replace(",", ".")) * Number(e.amount) * (Store.loadOf(w, e.exercise) === "per_hand" ? 2 : 1) || 0 : 0), 0), 0);
 }
 /** The main lifts in the plan, and which session each is in. */
 export function planLifts(date: string): { session: string; sessionName: string; item: PlanItem }[] {

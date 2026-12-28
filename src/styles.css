@@ -403,6 +403,20 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 .view > .nights { grid-template-columns: 1fr 1.3fr .7fr; }
 .view > .targets > p { grid-column: 1 / -1; margin-top: -6px; }
 
+/* ---- share ---- */
+.sharing { gap: 14px; }
+.sharing > section { padding-top: 6px; }
+.posterbox { display: flex; justify-content: center; height: min(50dvh, 460px); }
+.poster { height: 100%; width: auto; border-radius: var(--r-s); box-shadow: 0 0 0 1px var(--line); transition: opacity .15s; }
+.poster.old { opacity: .6; }
+.adds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.adds button { display: flex; flex-direction: column; min-height: 58px; padding: 9px 12px; border: 0; border-radius: var(--r-s); background: var(--raised); text-align: left; }
+.adds b { font-weight: 600; }
+.adds span { font-size: 14px; color: var(--muted); }
+.adds button[aria-pressed=true] { background: var(--text); color: var(--bg); }
+.adds button[aria-pressed=true] span { color: inherit; }
+.slide input { flex: 1; max-width: 220px; height: 44px; accent-color: var(--accent); }
+
 /* ---- login ---- */
 .login { min-height: 82vh; justify-content: center; }
 .login .wordmark { font-size: 64px; }

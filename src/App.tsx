@@ -17,6 +17,7 @@ import { BodyView } from "./views/Body";
 import { PhotosView } from "./views/Photos";
 import { SettingsView, signOutAfterAsking } from "./views/Settings";
 import { FreshView } from "./views/Fresh";
+import { ShareView } from "./views/Share";
 import { APP_VERSION } from "./pwa";
 
 const TABS = [
@@ -101,6 +102,7 @@ function Main() {
     case "review": content = <ReviewView />; tab = "progress"; break;
     case "garmin": content = <GarminView />; tab = "progress"; break;
     case "progress": case "charts": content = <ProgressView arg={r.arg} />; tab = "progress"; break;
+    case "share": content = <ShareView key={r.arg} arg={r.arg} />; tab = undefined; break;
     case "settings": content = <SettingsView />; break;
     case "fresh": content = <FreshView />; tab = "settings"; break;
     default: content = <TodayView />; tab = "today";

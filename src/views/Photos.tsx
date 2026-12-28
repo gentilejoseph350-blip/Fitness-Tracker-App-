@@ -42,7 +42,7 @@ export function PhotosView() {
 }
 
 /** A picture from the private folder. It's fetched when it's about to come on screen. */
-function Pic({ path, alt, whole }: { path: string; alt: string; whole?: boolean }) {
+export function Pic({ path, alt, whole }: { path: string; alt: string; whole?: boolean }) {
   const box = useRef<HTMLDivElement>(null), [near, setNear] = useState(false), [url, setUrl] = useState(""), [bad, setBad] = useState(false), [go, setGo] = useState(0);
   useEffect(() => {
     const w = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) { setNear(true); w.disconnect(); } }, { rootMargin: "400px" });
