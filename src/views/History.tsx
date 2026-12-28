@@ -26,9 +26,10 @@ export function HistoryView() {
   const all = Store.workoutsNewestFirst().filter(Store.hasContent);
   const now = all.filter((w) => !w.legacy), old = all.filter((w) => w.legacy);
   const active = Store.basePlan()?.id;
+  // A session that isn't in any plan can always be opened and changed.
 
   const row = (w: Store.Workout) => {
-    const here = w.planVersion === "plan:" + active && w.sessionKey;
+    const here = (w.planVersion === "plan:" + active || Store.isExtra(w)) && w.sessionKey;
     return (
       <a key={w.key} className="listrow" href={here ? "#/session/" + encodeURIComponent(w.sessionKey!) : "#/log/" + encodeURIComponent(w.key)}>
         <span><b>{w.title}</b><span className="dim">{dayDate(w.date)}{w.minutes && ", " + w.minutes + " min"}{w.effort && ", " + FELT[w.effort]}{!w.completed && ", not finished"}{Store.isWaiting(w) && <b className="waits">, waiting to send</b>}</span>
@@ -44,7 +45,7 @@ export function HistoryView() {
   const weeks = Array.from({ length: Math.min(shown, total) }, (_, i) => addDays(newest, -7 * i));
   return (
     <div className="view">
-      <header className="top"><h1>History</h1></header>
+      <header className="top"><a className="iconbtn" href="#/progress" aria-label="Back to Progress">{ICONS.back()}</a><h1>History</h1></header>
       {!now.length && <p className="dim">Finished sessions show up here.</p>}
       {now.length > 0 && weeks.map((mon) => {
         const sun = addDays(mon, 6), mine = now.filter((w) => w.date >= mon && w.date <= sun), done = mine.filter((w) => w.completed);

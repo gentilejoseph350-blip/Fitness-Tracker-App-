@@ -2,6 +2,7 @@ import { useState } from "react";
 import * as Store from "../data/store";
 import { Choice, ICONS, NumInput, toast, useStore } from "../components/common";
 import { SwapSheet } from "../components/SwapSheet";
+import { ShortSheet } from "../components/PlanSheets";
 import { EFFORTS, SetSheet } from "../components/SetSheet";
 import { RestTimer } from "../components/RestTimer";
 import * as Rest from "../lib/rest";
@@ -23,15 +24,15 @@ const back = () => { if (history.length > 1) history.back(); else location.hash 
 
 export function SessionView({ id }: { id: string }) {
   useStore();
-  const [swap, setSwap] = useState<PlanItem | "add" | null>(null);
+  const [swap, setSwap] = useState<PlanItem | "add" | null>(null), [short, setShort] = useState(false);
   const w = Store.sessionByKey(id);
   if (!w || !w.snapshot) return <div className="view"><header className="top"><button className="iconbtn" aria-label="Back" onClick={back}>{ICONS.back()}</button></header><p>That session isn't in your plan. <a href="#/today">Back to Today</a></p></div>;
-  const today = todayDate(), snap = w.snapshot;
+  const today = todayDate(), snap = w.snapshot, extra = Store.isExtra(w);
   // The plan can only be changed from an unfinished session, today or later.
   const canSwap = !w.completed && w.date >= today;
   const planItems = Store.planOn(w.date)?.sessions.find((x) => x.key === snap.key);
   const inPlan = (i: PlanItem) => !!planItems && [planItems.items, ...(planItems.stages || []).map((x) => x.items)].some((l) => l.some((p) => p.id === i.id));
-  const drills = snap.type === "swim";
+  const drills = snap.type === "swim", canShorten = canSwap && !!planItems && (snap.items.length > 0 || snap.cut);
 
   const finish = () => {
     // Numbers you typed but didn't tick still count as sets you did.
@@ -40,7 +41,7 @@ export function SessionView({ id }: { id: string }) {
       if (item && !e.done && e.amount.trim()) Store.editSet(w, item, e.index, { done: true });
     }
     // A class, swim or walk went for its usual time unless you say otherwise.
-    if (w.minutes.trim() === "" && snap.type !== "weights") Store.editWorkout(w, { minutes: String(snap.minutes) });
+    if (w.minutes.trim() === "" && snap.type !== "weights" && snap.minutes) Store.editWorkout(w, { minutes: String(snap.minutes) });
     Store.setFinished(w, true);
     Rest.stop();
     toast("Session finished");
@@ -51,27 +52,30 @@ export function SessionView({ id }: { id: string }) {
     <div className="view session">
       <header className="top">
         <button className="iconbtn" aria-label="Back" onClick={back}>{ICONS.back()}</button>
-        <div className="grow"><h1>{w.title}</h1><p className="dim">{relativeDate(w.date, today)}{snap.stage && ", " + snap.stage}{w.completed && ", finished"}</p></div>
+        <div className="grow"><h1>{w.title}</h1><p className="dim">{relativeDate(w.date, today)}{extra && ", not in your plan"}{snap.stage && ", " + snap.stage}{snap.cut && ", changed for today"}{w.completed && ", finished"}</p></div>
+        <a className="iconbtn" href="#/coach" aria-label="Ask the coach" data-testid="ask-coach">{ICONS.coach()}</a>
       </header>
+      {canShorten && <button className="btn small quiet lead" data-testid="short" onClick={() => setShort(true)}>{snap.cut ? "Change today's version" : "Short on time, or not feeling it?"}</button>}
 
       {snap.items.map((i, n) => drills
         ? <Drill key={i.id} w={w} item={i} />
         : <ExerciseBlock key={i.id} w={w} item={i} tip={n === 0} onSwap={canSwap && inPlan(i) ? () => setSwap(i) : undefined} />)}
-      {canSwap && !drills && snap.type === "weights" && <button className="btn quiet wide" onClick={() => setSwap("add")}>Add an exercise</button>}
+      {(canSwap || extra) && !drills && snap.type === "weights" && <button className="btn quiet wide" onClick={() => setSwap("add")}>Add an exercise</button>}
 
       <section className="panel wrap-up">
         <h2>How was it?</h2>
         <Choice label="How it felt" value={w.effort} options={EFFORTS} onChange={(v) => Store.editWorkout(w, { effort: w.effort === v ? null : v })} />
         <label className="inline" htmlFor="minutes"><span>Minutes</span>
-          <NumInput id="minutes" className="field num" decimal={false} value={w.minutes} placeholder={String(snap.minutes)} saveKeys={[Store.workoutSaveKey(w)]} testId="minutes" onChange={(v) => Store.editWorkout(w, { minutes: v }, TYPE_DELAY)} /></label>
+          <NumInput id="minutes" className="field num" decimal={false} value={w.minutes} placeholder={snap.minutes ? String(snap.minutes) : "–"} saveKeys={[Store.workoutSaveKey(w)]} testId="minutes" onChange={(v) => Store.editWorkout(w, { minutes: v }, TYPE_DELAY)} /></label>
         {Store.hasContent(w) && <label className="inline"><span>Date</span>
-          <input type="date" className="field date" value={w.date} min={Store.basePlan()?.startsOn} max={w.date > today ? w.date : today} data-testid="session-date" onChange={(e) => { if (e.target.value) Store.editWorkout(w, { date: e.target.value }, TYPE_DELAY); }} /></label>}
+          <input type="date" className="field date" value={w.date} min={extra || w.date < (Store.currentPlan()?.plan.startsOn || "") ? undefined : Store.currentPlan()?.plan.startsOn} max={w.date > today ? w.date : today} data-testid="session-date" onChange={(e) => { if (e.target.value) Store.editWorkout(w, { date: e.target.value }, TYPE_DELAY); }} /></label>}
         <label className="label" htmlFor="notes">Notes</label>
         <textarea id="notes" className={"field" + (Store.queue.keyState(Store.workoutSaveKey(w))?.state === "failed" ? " fail" : "")} rows={3} placeholder="Anything worth remembering" value={w.notes} data-testid="notes" onChange={(e) => Store.editWorkout(w, { notes: e.target.value }, TYPE_DELAY)} />
       </section>
       {Store.workout(w.key) && <button className="btn danger wide" data-testid="delete-session" onClick={() => { if (askToDelete(w)) { Rest.stop(); back(); } }}>Delete this session</button>}
       <div className="finish"><RestTimer /><button className={"btn wide big" + (w.completed ? "" : " primary")} data-testid="toggle-done" onClick={w.completed ? () => Store.setFinished(w, false) : finish}>{w.completed ? "Reopen session" : "Finish session"}</button></div>
-      {swap && <SwapSheet session={snap.key} item={swap === "add" ? undefined : swap} add={swap === "add"} onClose={() => setSwap(null)} />}
+      {swap && <SwapSheet session={snap.key} item={swap === "add" ? undefined : swap} add={swap === "add"} into={extra ? w : undefined} onClose={() => setSwap(null)} />}
+      {short && <ShortSheet session={snap.key} date={w.date} onClose={() => setShort(false)} />}
     </div>
   );
 }

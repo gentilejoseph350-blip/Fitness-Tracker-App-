@@ -7,7 +7,7 @@ import { buildCatalogue, buildContext, recentDecisions } from "../coach/context"
 export type CoachStatus = { state: "checking" } | { state: "off" } | { state: "ready"; spent: number; limit: number } | { state: "problem"; message: string };
 
 let status: CoachStatus = { state: "checking" };
-let sending = false;
+let sending = false, building = false;
 let problem: string | null = null;
 const listeners = new Set<() => void>();
 let tick = 0;
@@ -16,6 +16,8 @@ export const subscribe = (fn: () => void) => { listeners.add(fn); return () => {
 export const getTick = () => tick;
 export const getStatus = () => status;
 export const isSending = () => sending;
+/** Writing a whole plan, which takes a while. */
+export const isBuilding = () => sending && building;
 export const getProblem = () => problem;
 
 interface Reply { text?: string; actions?: ChatAction[] }
@@ -40,11 +42,11 @@ export async function ask(): Promise<void> {
   const messages = Store.chatMessages();
   if (messages[messages.length - 1]?.role !== "user") return;
   const who = Store.getUserId();
-  sending = true; problem = null; emit();
+  sending = true; building = isDeep(messages); problem = null; emit();
   try {
     const { ok, json } = await callServer<Reply>("/api/chat", "POST", {
       messages: messages.slice(-14).map((m) => ({ role: m.role, text: m.text })),
-      context: buildContext().slice(0, 48000) + recentDecisions(messages).slice(0, 12000), catalogue: buildCatalogue(), deep: isDeep(messages),
+      context: buildContext().slice(0, 48000) + recentDecisions(messages).slice(0, 12000), catalogue: buildCatalogue(), deep: building,
     });
     note(json);
     if (json && !ok && json.code !== "not_configured") problem = json.message || "The coach couldn't answer.";

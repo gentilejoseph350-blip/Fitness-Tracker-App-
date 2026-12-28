@@ -1,0 +1,53 @@
+/* voice.ts — talking to the coach, and having its replies read out. Both use what the phone's
+   browser provides, so the buttons only appear where it's there.
+
+   What you say goes into the message box for you to check, never straight to the coach. Some
+   iPhones offer speech in web apps but then never answer, so if it hasn't started after a
+   while it gives up, hides the button and points to the keyboard's own microphone. */
+interface Heard { results: ArrayLike<ArrayLike<{ transcript: string }>> }
+interface Recognition {
+  lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; abort(): void;
+  onstart: (() => void) | null; onresult: ((e: Heard) => void) | null; onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null;
+}
+const there = window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
+const Recogniser = there.SpeechRecognition || there.webkitSpeechRecognition;
+let broken = false;   // tried here, and it doesn't work
+export const canListen = () => !!Recogniser && !broken;
+
+const TO_START = 15000, TO_SPEAK = 8000, TO_STOP = 1500;   // the first allows for a permission question
+const USE_KEYS = " Tap the microphone on your keyboard instead.";
+/** Start listening. `onText` gets everything heard so far. Hands back a way to stop. */
+export function listen(onText: (heard: string) => void, onEnd: (problem: string | null) => void): () => void {
+  const r = new Recogniser!();
+  let heard = "", over = false, timer: ReturnType<typeof setTimeout>;
+  const end = (problem: string | null) => { if (over) return; over = true; clearTimeout(timer); try { r.abort(); } catch { /* already stopped */ } onEnd(heard ? null : problem); };
+  const wait = (ms: number, problem: string | null, dead = false) => { clearTimeout(timer); timer = setTimeout(() => { if (dead) broken = true; end(problem); }, ms); };
+  r.lang = "en-GB"; r.interimResults = true; r.continuous = false;
+  r.onstart = () => wait(TO_SPEAK, "I didn't hear anything.");
+  r.onresult = (e) => { heard = Array.from(e.results, (x) => x[0].transcript).join("").trim(); onText(heard); wait(TO_SPEAK, null); };
+  r.onerror = (e) => {
+    if (e.error === "aborted") return end(null);
+    if (e.error === "no-speech") return end("I didn't hear anything.");
+    if (e.error === "network") return end("Turning speech into text needs signal here." + USE_KEYS);
+    broken = true;
+    end("This phone won't let the app use the microphone." + USE_KEYS);
+  };
+  r.onend = () => end(null);
+  wait(TO_START, "The microphone isn't working in this app." + USE_KEYS, true);
+  try { r.start(); } catch { broken = true; setTimeout(() => end("The microphone isn't working in this app." + USE_KEYS), 0); }
+  return () => { try { r.stop(); } catch { /* not started */ } wait(TO_STOP, null); };
+}
+
+// ---------------- reading replies out ----------------
+export const canSpeak = typeof speechSynthesis !== "undefined" && typeof SpeechSynthesisUtterance !== "undefined";
+/** iPhones only let a page talk once a tap has set it going, so a silent word goes out when
+    you send your message. */
+export function wakeVoice() { if (!canSpeak || speechSynthesis.speaking) return; const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); }
+export function say(text: string) {
+  if (!canSpeak || !text.trim()) return;
+  if (speechSynthesis.speaking) speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "en-GB";
+  speechSynthesis.speak(u);
+}
+export function hush() { if (canSpeak) speechSynthesis.cancel(); }

@@ -53,6 +53,12 @@ export const ICONS = {
   scan: () => svg('<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M8 8.5v7M11 8.5v7M13.5 8.5v7M16 8.5v7"/>'),
   camera: () => svg('<path d="M4 8.5A1.5 1.5 0 0 1 5.5 7H8l1.4-2.2h5.2L16 7h2.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="12.8" r="3.3"/>'),
   bolt: () => svg('<path d="M13 3.5L5.5 13.5H11l-1 7 7.5-10H12z"/>'),
+  mic: () => svg('<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>'),
+  stop: () => svg('<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>'),
+  sound: () => svg('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>'),
+  mute: () => svg('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5"/>'),
+  up: () => svg('<path d="M5 15l7-7 7 7"/>', { sw: "2.2" }),
+  down: () => svg('<path d="M5 9l7 7 7-7"/>', { sw: "2.2" }),
   close: () => svg('<path d="M6 6l12 12M18 6L6 18"/>', { sw: "2.2" }),
 };
 

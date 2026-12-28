@@ -53,6 +53,16 @@ export async function buildExport(): Promise<ExportFile> {
   return { app: "training-ledger", format: EXPORT_FORMAT, exportedAt: new Date().toISOString(), appVersion: __APP_VERSION__, counts, tables };
 }
 
+const WORDS: [TableName, string, string][] = [
+  ["workouts", "session", "sessions"], ["sets", "set", "sets"], ["bodyweight", "weigh-in", "weigh-ins"], ["food_entries", "food entry", "food entries"], ["check_ins", "check-in result", "check-in results"],
+  ["foods", "saved food", "saved foods"], ["saved_meals", "saved meal", "saved meals"], ["plan_changes", "plan change", "plan changes"], ["chat_messages", "coach message", "coach messages"], ["garmin_days", "Garmin day", "Garmin days"],
+];
+/** What's in a file, in words: "14 sessions, 120 sets and 3 weigh-ins". */
+export function tally(n: Record<string, number>): string {
+  const parts = WORDS.filter(([k]) => n[k]).map(([k, one, many]) => n[k].toLocaleString("en-GB") + " " + (n[k] === 1 ? one : many));
+  return parts.length < 2 ? parts[0] || "nothing logged yet" : parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
+}
+
 export function exportFileName(): string {
   return "fat2fit-export-" + new Date().toISOString().slice(0, 10) + ".json";
 }

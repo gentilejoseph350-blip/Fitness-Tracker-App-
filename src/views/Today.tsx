@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import * as Store from "../data/store";
 import { ICONS, NumInput, Sheet, toast, useStore } from "../components/common";
 import { CheckInSheet, PressureAdvice } from "../components/CheckInSheet";
-import { MoveSheet } from "../components/PlanSheets";
+import { HomeSheet } from "../components/HomeSheet";
+import { ExtraSheet, MoveSheet, ShortSheet } from "../components/PlanSheets";
 import { UpdateNeeded } from "../components/UpdateNeeded";
-import { PlanLoader } from "../components/PlanLoader";
+import { homeParts, type HomeId } from "../data/home";
 import { TodayNumbers } from "./Food";
+import { NoPlan } from "./Plan";
 import { addDays, dayDate, daysBetween, longDate, relativeDate, todayDate } from "../lib/dates";
 import { blockOn, phaseOn, schemeText, snapshotOf, weekOn, type Block, type Phase, type Plan } from "../lib/plan";
 import { span, weekAverage, type Done } from "../lib/training";
@@ -15,77 +17,100 @@ export function openSession(planKey: string, date: string) { location.hash = "#/
 
 export function TodayView() {
   useStore();
-  const today = todayDate();
-  const base = Store.basePlan(), plan = Store.planOn(today);
-  const phase = plan && phaseOn(plan, today);
-  const block = plan && blockOn(plan, today);
+  const today = todayDate(), plan = Store.planOn(today), phase = plan && phaseOn(plan, today), block = plan && blockOn(plan, today);
+  const [arranging, setArranging] = useState(false), [extra, setExtra] = useState(false);
+  /** What each part shows, or nothing when there's nothing to say. The order is yours: see data/home.ts. */
+  const PARTS: Record<HomeId, () => React.ReactNode> = {
+    targets: () => phase && <TodayNumbers today={today} phase={phase} />,
+    session: () => (plan ? <TodaySession plan={plan} today={today} phase={phase} /> : null),
+    block: () => plan && block && <BlockStrip block={block} done={Store.finished()} today={today} />,
+    checkin: () => plan && <CheckIn plan={plan} today={today} />,
+    weight: () => <Weight phase={phase} />,
+  };
   return (
     <div className="view">
       <header className="top">
         <div><p className="wordmark">FAT2FIT</p><p className="dim">{longDate(today)}</p></div>
         <a className="iconbtn" href="#/settings" aria-label="Settings">{ICONS.settings()}</a>
       </header>
-      {phase && <TodayNumbers today={today} phase={phase} />}
       {Store.needsStage2() && <UpdateNeeded />}
-      {Store.needsUpdate() ? null : !base ? (
-        <section className="panel notice"><h2>Load your training plan</h2><p>Choose the plan file Claude gave you. It's kept in your private database, not in the app's public code.</p><PlanLoader /></section>
-      ) : null}
-      {plan && <TodaySession plan={plan} today={today} phase={phase} />}
-      {plan && block && <BlockStrip block={block} done={Store.finished()} today={today} />}
-      {plan && <CheckIn plan={plan} today={today} />}
-      <Weight phase={phase} />
+      {!plan && !Store.needsUpdate() && <NoPlan />}
+      {!plan && <NoPlanSession today={today} onExtra={() => setExtra(true)} />}
+      {homeParts().filter((p) => p.shown).map((p) => <Fragment key={p.id}>{PARTS[p.id]()}</Fragment>)}
       <ExportReminder today={today} />
+      <button className="btn quiet" data-testid="arrange" onClick={() => setArranging(true)}>Change this screen</button>
+      {arranging && <HomeSheet onClose={() => setArranging(false)} />}
+      {extra && <ExtraSheet date={today} onClose={() => setExtra(false)} />}
     </div>
   );
 }
 
+const hrefOf = (w: Store.Workout) => "#/session/" + encodeURIComponent(w.sessionKey!);
+/** Today's sessions so far: the one you're in the middle of, and any you've finished. */
+function todays(today: string) {
+  const mine = Store.workoutsNewestFirst().filter((w) => w.date === today && !w.legacy && w.snapshot && w.sessionKey && Store.hasContent(w));
+  return { open: mine.find((w) => !w.completed), finished: mine.filter((w) => w.completed) };
+}
+function DoneRows({ list }: { list: Store.Workout[] }) {
+  return <>{list.map((w) => <a key={w.key} className="donerow" href={hrefOf(w)}><span className="tick">{ICONS.check()}</span>{w.title} done{w.minutes && ", " + w.minutes + " min"}</a>)}</>;
+}
+function NoPlanSession({ today, onExtra }: { today: string; onExtra: () => void }) {
+  const { open, finished } = todays(today);
+  return (
+    <section>
+      <DoneRows list={finished} />
+      {open && <a className="btn primary big wide" href={hrefOf(open)}>Carry on with {open.title}</a>}
+      <button className="btn big wide" data-testid="log-extra" onClick={onExtra}>Log a session</button>
+    </section>
+  );
+}
+
 function TodaySession({ plan, today, phase }: { plan: Plan; today: string; phase: Phase | null | undefined }) {
-  const [picking, setPicking] = useState(false);
-  const [moving, setMoving] = useState(false);
+  const [picking, setPicking] = useState(false), [moving, setMoving] = useState(false), [short, setShort] = useState(false);
   const moved = Store.moves(today).filter((m) => m.day > today);
-  const suggestion = Store.suggestion(today);
-  const mine = Store.workoutsNewestFirst().filter((w) => w.date === today && !w.legacy && w.snapshot && Store.hasContent(w));
-  const open = mine.find((w) => !w.completed);
-  const finished = mine.filter((w) => w.completed);
-  const session = plan.sessions.find((s) => s.key === (open ? open.snapshot!.key : suggestion?.key));
-  const snap = open ? open.snapshot : session && snapshotOf(plan, session.key, today);
+  const suggestion = Store.suggestion(today), { open, finished } = todays(today);
+  const session = open ? undefined : plan.sessions.find((s) => s.key === suggestion?.key);
+  const snap = open ? open.snapshot : session && snapshotOf(plan, session.key, today), name = open?.title || session?.name;
+  const why = open ? "You've started this one." : suggestion?.reason || "Your plan runs " + dayDate(plan.startsOn) + " to " + dayDate(plan.endsOn) + ".";
 
   return (
     <section className="hero">
       <p className="kicker">{phase ? phase.name + ", week " + weekOn(plan, today) : today < plan.startsOn ? "Starts " + dayDate(plan.startsOn) : "Plan finished"}</p>
-      {finished.map((w) => (
-        <a key={w.key} className="donerow" href={"#/session/" + encodeURIComponent(w.sessionKey!)}><span className="tick">{ICONS.check()}</span>{w.title} done{w.minutes && ", " + w.minutes + " min"}</a>
-      ))}
-      <h1>{session ? session.name : finished.length ? "Done for today" : suggestion ? "Rest day" : "Pick a session"}</h1>
+      <DoneRows list={finished} />
+      <h1>{name || (finished.length ? "Done for today" : suggestion ? "Rest day" : "Pick a session")}</h1>
       {snap && snap.items.length > 0 && (
         <ul className="preview">{snap.items.slice(0, 4).map((i) => <li key={i.id}><span>{i.name}</span><span>{schemeText(i)}</span></li>)}
           {snap.items.length > 4 && <li className="dim">and {snap.items.length - 4} more</li>}</ul>
       )}
-      <p className="why">{open ? "You've started this one." : suggestion?.reason || "Your plan runs " + dayDate(plan.startsOn) + " to " + dayDate(plan.endsOn) + "."}{session && !open && " About " + session.minutes + " minutes."}</p>
+      <p className="why">{why}{session && (session.cut ? " Changed for today: about " : " About ") + session.minutes + " minutes" + (session.ease ? ", lighter weights." : ".")}</p>
       <div className="row">
-        {session && <button className="btn primary big" data-testid="start" onClick={() => { if (open) location.hash = "#/session/" + encodeURIComponent(open.sessionKey!); else openSession(session.key, today); }}>{open ? "Carry on" : "Start"}</button>}
-        <button className={"btn big" + (session ? "" : " primary")} data-testid="pick" onClick={() => setPicking(true)}>{session ? "Something else" : "Pick a session"}</button>
+        {name && <button className="btn primary big" data-testid="start" onClick={() => { if (open) location.hash = hrefOf(open); else openSession(session!.key, today); }}>{open ? "Carry on" : "Start"}</button>}
+        <button className={"btn big" + (name ? "" : " primary")} data-testid="pick" onClick={() => setPicking(true)}>{name ? "Something else" : "Pick a session"}</button>
       </div>
-      {session && !open && today >= plan.startsOn && today < plan.endsOn && <button className="btn quiet small" data-testid="move" onClick={() => setMoving(true)}>Do this one another day</button>}
+      {session && today >= plan.startsOn && <div className="row lead">
+        {(session.items.length > 0 || session.stages || session.cut) && <button className="btn quiet small" data-testid="short" onClick={() => setShort(true)}>{session.cut ? "Change today's version" : "Short on time?"}</button>}
+        {today < plan.endsOn && <button className="btn quiet small" data-testid="move" onClick={() => setMoving(true)}>Do it another day</button>}</div>}
       {moved.map((m) => (
         <p key={m.id} className="movedrow"><span>{plan.sessions.find((x) => x.key === m.key)?.name} is on {dayDate(m.day)}</span>
           <button className="link" onClick={() => { Store.undoChange(m.id); toast("Move undone"); }}>Undo</button></p>
       ))}
       {moving && session && <MoveSheet session={session} onClose={() => setMoving(false)} />}
+      {short && session && <ShortSheet session={session.key} date={today} onClose={() => setShort(false)} />}
       {picking && <PickSheet today={today} onClose={() => setPicking(false)} />}
     </section>
   );
 }
 
 function PickSheet({ today, onClose }: { today: string; onClose: () => void }) {
-  const base = Store.basePlan()!;
-  const [date, setDate] = useState(today);
+  const start = Store.currentPlan()!.plan.startsOn;
+  const [date, setDate] = useState(today), [extra, setExtra] = useState(false);
   const plan = Store.planOn(date)!;
   const block = blockOn(plan, date), done = Store.finished();
+  if (extra) return <ExtraSheet date={date} onClose={onClose} />;
   return (
     <Sheet title="Pick a session" onClose={onClose}>
       <label className="label" htmlFor="pick-date">When was it?</label>
-      <input id="pick-date" type="date" className="field" value={date} max={today} min={base.startsOn} data-testid="pick-date" onChange={(e) => setDate(e.target.value || today)} />
+      <input id="pick-date" type="date" className="field" value={date} max={today} min={start < today ? start : undefined} data-testid="pick-date" onChange={(e) => setDate(e.target.value || today)} />
       <div className="list">
         {plan.sessions.map((s) => {
           const n = block ? done.filter((d) => d.key === s.key && d.date >= block.from && d.date <= block.to).length : 0;
@@ -96,6 +121,7 @@ function PickSheet({ today, onClose }: { today: string; onClose: () => void }) {
             </button>
           );
         })}
+        <button className="listrow" data-testid="pick-extra" onClick={() => setExtra(true)}><span><b>Something not in your plan</b><span className="dim">A game, a run, a class with a friend</span></span><span className="chev">{ICONS.right()}</span></button>
       </div>
     </Sheet>
   );

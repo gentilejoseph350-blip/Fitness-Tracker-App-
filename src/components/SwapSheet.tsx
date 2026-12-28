@@ -3,23 +3,24 @@
 import { useState } from "react";
 import * as Store from "../data/store";
 import { Choice, Sheet, toast } from "./common";
-import { describeChange, schemeText, type ChangeBody, type Exercise, type PlanItem } from "../lib/plan";
+import { describeChange, exerciseProblem, schemeText, type ChangeBody, type Exercise, type PlanItem } from "../lib/plan";
 import { dayDate, todayDate } from "../lib/dates";
 
 type When = "day" | "onwards";
 const plain = ({ name, sets, min, max, unit, load, inc, perSide, scheme, note }: Exercise): Exercise =>
   ({ name, sets, min, max, unit, load, inc, ...(perSide ? { perSide } : {}), ...(scheme ? { scheme } : {}), ...(note ? { note } : {}) });
 
-export function SwapSheet({ session, item, add, onClose }: { session: string; item?: PlanItem; add?: boolean; onClose: () => void }) {
+/** `into` = a session that isn't in the plan: the exercise goes in that one and nowhere else. */
+export function SwapSheet({ session, item, add, into, onClose }: { session: string; item?: PlanItem; add?: boolean; into?: Store.Workout; onClose: () => void }) {
   const today = todayDate();
-  const plan = Store.basePlan()!;
-  const legs = plan.sessions.find((s) => s.key === session)?.legs;
+  const plan = Store.currentPlan()?.plan;
+  const legs = plan?.sessions.find((s) => s.key === session)?.legs;
   const blank: Exercise = { name: "", sets: 3, min: 8, max: 12, unit: "reps", load: "kg", inc: legs ? 5 : 2.5 };
   const [e, setE] = useState<Exercise>(item ? plain(item) : blank);
   const [text, setText] = useState({ sets: String(e.sets), min: e.min == null ? "" : String(e.min), max: e.max == null ? "" : String(e.max) });
   const [when, setWhen] = useState<When>("onwards");
   const [error, setError] = useState<string | null>(null);
-  const [from, setFrom] = useState(today < plan.startsOn ? plan.startsOn : today);
+  const [from, setFrom] = useState(plan && today < plan.startsOn ? plan.startsOn : today);
   const [id] = useState(() => "added-" + crypto.randomUUID().slice(0, 8));
 
   const pick = (x: Exercise) => { setE(plain(x)); setText({ sets: String(x.sets), min: x.min == null ? "" : String(x.min), max: x.max == null ? "" : String(x.max) }); };
@@ -29,7 +30,8 @@ export function SwapSheet({ session, item, add, onClose }: { session: string; it
   const full: Exercise = { ...e, name: e.name.trim(), sets: whole(text.sets) ?? NaN, min, max, ...(custom ? { scheme: undefined } : {}) };
   const body: ChangeBody = add || !item ? { kind: "add_exercise", payload: { session, id, exercise: plain(full) } } : { kind: "set_exercise", payload: { session, item: item.id, exercise: plain(full) } };
   const same = !!item && JSON.stringify(plain(item)) === JSON.stringify(plain(full));
-  const problem = same ? null : Store.changeBlocked(body, from);
+  const twice = into?.snapshot?.items.some((i) => i.name.toLowerCase() === full.name.toLowerCase()) ? full.name + " is already in this session." : null;
+  const problem = same ? null : into ? exerciseProblem(plain(full)) || twice : Store.changeBlocked(body, from);
   const planThen = Store.planOn(from);
 
   const go = (b: ChangeBody) => {
@@ -65,14 +67,14 @@ export function SwapSheet({ session, item, add, onClose }: { session: string; it
       <p className="label">Weight</p>
       <Choice label="Weight type" value={e.load} onChange={(load) => setE({ ...e, load, inc: load === "none" ? 0 : legs && load === "kg" ? 5 : 2.5 })}
         options={[{ v: "kg", text: "Total kg" }, { v: "per_hand", text: "Per hand" }, { v: "added", text: "Added" }, { v: "none", text: "None" }]} />
-      <p className="label">When</p>
+      {into ? null : <><p className="label">When</p>
       <Choice label="When" value={when} onChange={setWhen} options={[{ v: "onwards", text: "From a date on" }, { v: "day", text: "Just one day" }]} />
-      <input type="date" className="field" aria-label={when === "day" ? "Which day" : "Starting from"} value={from} min={today} max={plan.endsOn} onChange={(v) => setFrom(v.target.value || today)} data-testid="swap-from" />
+      <input type="date" className="field" aria-label={when === "day" ? "Which day" : "Starting from"} value={from} min={today} max={plan?.endsOn} onChange={(v) => setFrom(v.target.value || today)} data-testid="swap-from" /></>}
       <p className={"outcome" + (problem ? " bad" : "")} role="status">
-        {same ? "Pick a swap, or change the sets or reps." : problem || (planThen ? describeChange(planThen, body) + ". " : "") + (when === "day" ? "Only on " + dayDate(from) + "." : "From " + dayDate(from) + " onwards. Past sessions stay as they are.")}
+        {same ? "Pick a swap, or change the sets or reps." : problem || (into ? "Goes in this session only." : (planThen ? describeChange(planThen, body) + ". " : "") + (when === "day" ? "Only on " + dayDate(from) + "." : "From " + dayDate(from) + " onwards. Past sessions stay as they are."))}
       </p>
       {error && <p className="outcome bad" role="alert">{error}</p>}
-      <button className="btn primary wide" disabled={same || !!problem} onClick={() => go(body)} data-testid="swap-confirm">{item ? "Make the change" : "Add it"}</button>
+      <button className="btn primary wide" disabled={same || !!problem} onClick={() => { if (into) { Store.addToSession(into, plain(full)); onClose(); } else go(body); }} data-testid="swap-confirm">{item ? "Make the change" : "Add it"}</button>
       {item && <button className="btn quiet wide" onClick={remove}>Take it out of the session</button>}
     </Sheet>
   );

@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import * as Store from "../data/store";
 import * as Api from "../data/coachApi";
-import { buildExport, deliverFile, exportFileName, parseImport, runImport, type ExportFile } from "../data/exportImport";
+import { Backup } from "../components/Backup";
 import { Choice, ICONS, toast, useStore } from "../components/common";
+import { MfpSheet } from "../components/MfpSheet";
+import { NewPlanSheet } from "../components/PlanSheets";
 import { PlanLoader } from "../components/PlanLoader";
-import { friendlyError, isNoConnection } from "../lib/supabase";
 import { HERE } from "../data/phone";
 import { clockText } from "../lib/rest";
 import { buildContext } from "../coach/context";
+import { canSpeak } from "../coach/voice";
 import { APP_VERSION, BUILD_TIME, checkForUpdate } from "../pwa";
 
 const time = (t: number | null) => (t ? new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : null);
@@ -20,11 +22,33 @@ export function SettingsView() {
       <RestSettings />
       {!Store.needsUpdate() && <AboutYou />}
       <Backup />
-      {!Store.needsUpdate() && <section className="panel"><h2>Training plan</h2><p>{Store.basePlan() ? "Using " + Store.basePlan()!.name + "." : "No plan loaded yet."}</p><PlanLoader /></section>}
+      {!Store.needsUpdate() && <YourPlan />}
+      {!Store.needsStage2() && <FoodSettings />}
       <Coach />
       <Account />
       <About />
     </div>
+  );
+}
+
+function YourPlan() {
+  const [picking, setPicking] = useState(false), plan = Store.currentPlan()?.plan;
+  return (
+    <section className="panel"><h2>Training plan</h2><p>{plan ? "Using " + plan.name + "." : "No plan loaded yet."}</p>
+      {plan ? <button className="btn wide" onClick={() => setPicking(true)}>Start a new plan</button> : <PlanLoader />}
+      <a className="btn wide" href="#/fresh" data-testid="start-fresh">Clear practice data</a>
+      {picking && <NewPlanSheet onClose={() => setPicking(false)} />}
+    </section>
+  );
+}
+function FoodSettings() {
+  const [mfp, setMfp] = useState(false);
+  return (
+    <section className="panel"><h2>Food</h2>
+      <p className="dim">Bring in what you've logged in MyFitnessPal from its export file.</p>
+      <button className="btn wide" onClick={() => setMfp(true)}>Import from MyFitnessPal</button>
+      {mfp && <MfpSheet onClose={() => setMfp(false)} />}
+    </section>
   );
 }
 
@@ -71,6 +95,7 @@ function Coach() {
   return (
     <section className="panel"><h2>Coach</h2>
       <p>{Store.needsUpdate() ? "Waiting for the database update." : s.state === "ready" ? "On. $" + s.spent.toFixed(3) + " used of today's $" + s.limit.toFixed(2) + " limit." : s.state === "off" ? "Not set up yet. The rest of the app works without it." : s.state === "problem" ? s.message : "Checking…"}</p>
+      {canSpeak && !Store.needsStage1() && <><p className="label">Read replies out loud</p><Choice label="Read replies out loud" value={Store.prefs().speak ? "on" : "off"} options={[{ v: "on", text: "On" }, { v: "off", text: "Off" }]} onChange={(v) => Store.setPrefs({ speak: v === "on" })} /></>}
       <button className="btn wide" onClick={copy}>Copy progress for Claude</button>
     </section>
   );
@@ -95,60 +120,6 @@ function Account() {
   );
 }
 
-function Backup() {
-  const [busy, setBusy] = useState(false);
-  const [ready, setReady] = useState<{ json: string; file: ExportFile } | null>(null);
-  const [importMsg, setImportMsg] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
-
-  const prepare = async () => {
-    setBusy(true); setReady(null);
-    try { const file = await buildExport(); setReady({ json: JSON.stringify(file, null, 2), file }); }
-    catch (e) { toast("Export failed: " + friendlyError(e)); }
-    finally { setBusy(false); }
-  };
-  const save = async () => {
-    if (!ready) return;
-    const how = await deliverFile(ready.json, exportFileName());
-    if (how === "cancelled") return;
-    toast(how === "shared" ? "Export shared" : "Export downloaded");
-    Store.setPrefs({ lastExportAt: ready.file.exportedAt, exportLaterUntil: null });
-  };
-  const onImport = async (f: File | undefined) => {
-    if (!f) return;
-    let parsed: ExportFile;
-    try { parsed = parseImport(await f.text()); } catch (err) { setImportMsg((err as Error).message); return; }
-    const t = parsed.tables;
-    if (!confirm("Import " + t.workouts.length + " sessions, " + t.sets.length + " sets, " + t.bodyweight.length + " weigh-ins and " + t.check_ins.length + " check-in results? Matching entries are overwritten with the file's version. Nothing is deleted.")) return;
-    setImportMsg("Importing…");
-    Store.queue.save("import:" + Date.now(), "Import from " + f.name, async () => {
-      try {
-        const n = await runImport(parsed);
-        setImportMsg("Imported " + n.workouts + " sessions, " + n.sets + " sets and " + n.bodyweight + " weigh-ins.");
-        // Reload once this save has finished, so its confirmation isn't lost.
-        setTimeout(() => void Store.refresh(), 0);
-        toast("Import confirmed by the database");
-      } catch (err) { setImportMsg("Import failed: " + friendlyError(err) + " Tap Retry at the top.");
-        // An import isn't kept on the phone like an entry is, so it must not say "waiting".
-        throw isNoConnection(err) ? new Error("The import didn't finish. Keep the app open and retry when you have signal.") : err; }
-    });
-  };
-
-  return (
-    <section className="panel"><h2>Backup</h2>
-      <p className="dim">Export saves everything as one file. Do it now and then, because the free database has no backups you can restore.{Store.prefs().lastExportAt && " Last export: " + new Date(Store.prefs().lastExportAt!).toLocaleDateString("en-GB", { day: "numeric", month: "long" }) + "."}</p>
-      {Store.queue.unsavedCount() > 0 && <p className="outcome">Entries that haven't been sent yet won't be in the file. Wait until the top of the screen says Saved.</p>}
-      <div className="row">
-        <button className={"btn" + (ready ? "" : " primary")} data-testid="export" onClick={prepare} disabled={busy}>{busy ? "Reading…" : "Export my data"}</button>
-        <button className="btn" onClick={() => fileRef.current?.click()}>Import a file</button>
-      </div>
-      {ready && <div className="outcome" data-testid="export-ready"><p>Ready: {ready.file.counts.workouts} sessions, {ready.file.counts.sets} sets, {ready.file.counts.bodyweight} weigh-ins{ready.file.counts.check_ins ? ", " + ready.file.counts.check_ins + " check-in results" : ""}{ready.file.counts.plan_changes ? ", " + ready.file.counts.plan_changes + " plan changes" : ""}.</p><button className="btn primary" data-testid="export-save" onClick={save}>Save file</button></div>}
-      {importMsg && <p className="outcome" role="status" data-testid="import-msg">{importMsg}</p>}
-      <input ref={fileRef} type="file" accept="application/json,.json" hidden data-testid="import-file" onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = ""; }} />
-    </section>
-  );
-}
-
 function About() {
   const [msg, setMsg] = useState<string | null>(null);
   const check = async () => {
@@ -159,6 +130,7 @@ function About() {
   return (
     <section className="panel"><h2>This app</h2>
       <p className="dim">Version <span data-testid="app-version">{APP_VERSION}</span>, built {new Date(BUILD_TIME).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}. It should match the latest deployment in Vercel.</p>
+      <p className="dim">Food data: UK food table (CoFID 2021), which contains public sector information licensed under the Open Government Licence v3.0, and Open Food Facts, under the Open Database Licence.</p>
       <button className="btn wide" onClick={check}>Check for update</button>
       {msg && <p className="outcome" role="status">{msg}</p>}
     </section>

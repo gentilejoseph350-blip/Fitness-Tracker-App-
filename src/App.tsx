@@ -11,6 +11,7 @@ import { CoachView } from "./views/Coach";
 import { HistoryView, LogView } from "./views/History";
 import { ProgressView } from "./views/Progress";
 import { SettingsView, signOutAfterAsking } from "./views/Settings";
+import { FreshView } from "./views/Fresh";
 import { APP_VERSION } from "./pwa";
 
 const TABS = [
@@ -87,10 +88,11 @@ function Main() {
     case "add": content = <AddView key={r.arg} arg={r.arg} />; tab = undefined; break;
     case "log": content = <LogView id={r.arg} />; tab = "progress"; break;
     case "plan": content = <PlanView id={r.arg} />; break;
-    case "coach": content = <CoachView />; break;
+    case "coach": content = <CoachView key={r.arg} start={r.arg} />; break;
     case "history": content = <HistoryView />; tab = "progress"; break;
     case "progress": case "charts": content = <ProgressView />; tab = "progress"; break;
     case "settings": content = <SettingsView />; break;
+    case "fresh": content = <FreshView />; tab = "settings"; break;
     default: content = <TodayView />; tab = "today";
   }
   return <Shell tab={tab}><SaveStatus /><FailedBanner /><OfflineNote />{content}</Shell>;

@@ -41,6 +41,15 @@ export async function deleteWhere(table: string, match: Record<string, string | 
   const { error } = await q.select("id");
   if (error) throw dbError(error);
 }
+/** Delete everything dated on or before `until`. Row Level Security keeps it to your own rows. */
+export async function deleteUpTo(table: string, column: string, until: string, where: { only?: Record<string, string>; not?: Record<string, string> } = {}): Promise<void> {
+  await needLogin();
+  let q = supabase.from(table).delete().lte(column, until);
+  for (const [k, v] of Object.entries(where.only || {})) q = q.eq(k, v);
+  for (const [k, v] of Object.entries(where.not || {})) q = q.neq(k, v);
+  const { error } = await q;
+  if (error) throw dbError(error);
+}
 export async function findId(table: string, match: Record<string, string | number>): Promise<string | null> {
   let q = supabase.from(table).select("id");
   for (const [k, v] of Object.entries(match)) q = q.eq(k, v);

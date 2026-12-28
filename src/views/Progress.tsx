@@ -1,6 +1,6 @@
 import { useState } from "react";
 import * as Store from "../data/store";
-import { Choice, NumInput, toast, useStore } from "../components/common";
+import { Choice, ICONS, NumInput, toast, useStore } from "../components/common";
 import { CheckInSheet } from "../components/CheckInSheet";
 import { lineChart } from "../lib/charts";
 import { CHECKS, KINDS, pressureAverage, pressureNote, resultText } from "../lib/checkins";
@@ -12,7 +12,7 @@ export function ProgressView() {
   useStore();
   return (
     <div className="view">
-      <header className="top"><h1>Progress</h1></header>
+      <header className="top"><h1>Progress</h1><a className="btn small withicon" href="#/history" data-testid="to-history">{ICONS.history()}History</a></header>
       <WeightChart />
       <Lifts />
       <CheckIns />
@@ -56,7 +56,7 @@ function Lifts() {
 }
 
 function WeightChart() {
-  const w = Store.weighIns(), today = todayDate(), plan = Store.planOn(today) || Store.basePlan();
+  const w = Store.weighIns(), today = todayDate(), plan = Store.planOn(today);
   const [show, setShow] = useState(false);
   const goal = plan && goalWeight(plan);
   const weeks = new Map<string, number[]>();

@@ -1,87 +1,254 @@
-/* Small forms that edit the plan: put a session on another day, the goal, and the
-   check-in dates. Each says what it will do first, and each can be undone on the Plan screen. */
+/* Small forms that edit the plan. Each says what it will do first, and each can be undone on
+   the Plan screen. The coach makes the same changes through coach/actions.ts. */
 import { useState } from "react";
 import * as Store from "../data/store";
-import { NumInput, Sheet, toast } from "./common";
+import { Choice, NumInput, Sheet, toast } from "./common";
+import { PlanLoader } from "./PlanLoader";
 import { UpdateNeeded } from "./UpdateNeeded";
-import { addDays, dayDate, todayDate } from "../lib/dates";
-import { goalWeight, type ChangeBody, type PlannedCheckIn, type PlanSession } from "../lib/plan";
+import { addDays, dayDate, daysBetween, relativeDate, todayDate } from "../lib/dates";
+import { foodTargets } from "../lib/food";
+import { goalWeight, schemeText, snapshotOf, type ChangeBody, type Phase, type PlannedCheckIn, type PlanSession, type SessionFields, type SessionType } from "../lib/plan";
+import { slug } from "../lib/planBuild";
 import { num } from "../lib/training";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const planNow = () => Store.currentPlan()!.plan;
 
+/** Make a change, close the panel and say so, or say what's wrong and stay open. */
+function useChange(onClose: () => void) {
+  const [error, setError] = useState<string | null>(null);
+  const act = (go: () => void, done: string) => { try { go(); toast(done); onClose(); } catch (e) { setError((e as Error).message); } };
+  return { error: error && <p className="outcome bad" role="alert">{error}</p>, act, change: (body: ChangeBody, done: string) => act(() => Store.changePlan(body, todayDate(), null), done) };
+}
+/** Every one of these needs the stage 1 database update. */
+function PlanSheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  return <Sheet title={title} onClose={onClose}>{Store.needsStage1() ? <UpdateNeeded /> : children}</Sheet>;
+}
+
+// ---------------- one session, one day ----------------
 export function MoveSheet({ session, onClose }: { session: PlanSession; onClose: () => void }) {
-  const today = todayDate(), plan = Store.basePlan()!;
-  const first = plan.startsOn > today ? plan.startsOn : today;
+  const today = todayDate(), plan = planNow(), first = plan.startsOn > today ? plan.startsOn : today;
   const already = Store.moves(today).find((m) => m.key === session.key);
   const [day, setDay] = useState(already?.day || addDays(first, 1));
-  const [error, setError] = useState<string | null>(null);
-  const problem = Store.changeBlocked({ kind: "move_session", payload: { session: session.key, day } }, first);
-  if (Store.needsStage1()) return <Sheet title={"Move " + session.name} onClose={onClose}><UpdateNeeded /></Sheet>;
-  const go = () => {
-    try { Store.moveSession(session.key, day); toast(session.name + " is now on " + dayDate(day)); onClose(); }
-    catch (e) { setError((e as Error).message); }
-  };
+  const { error, act } = useChange(onClose);
+  const problem = Store.changeBlocked({ kind: "move_session", payload: { session: session.key, day } }, today);
   return (
-    <Sheet title={"Move " + session.name} onClose={onClose}>
+    <PlanSheet title={"Move " + session.name} onClose={onClose}>
       <label className="label" htmlFor="move-day">Do it on</label>
       <input id="move-day" type="date" className="field" value={day} min={first} max={plan.endsOn} data-testid="move-day" onChange={(e) => setDay(e.target.value || day)} />
       {session.days && session.days.length < 7 && <p className="dim">{session.name} runs on {session.days.map((d) => DAYS[d - 1]).join(", ")}.</p>}
-      <p className={"outcome" + (problem || error ? " bad" : "")} role="status">{error || problem || "The app will suggest it on " + dayDate(day) + ". The rest of your plan stays where it is."}</p>
-      <button className="btn primary wide" disabled={!!problem} onClick={go} data-testid="move-confirm">Move it</button>
-      {already && <button className="btn quiet wide" onClick={() => { Store.undoChange(already.id); toast("Move undone"); onClose(); }}>Undo the move to {dayDate(already.day)}</button>}
+      <p className={"outcome" + (problem ? " bad" : "")} role="status">{problem || "The app will suggest it on " + dayDate(day) + ". The rest of your plan stays where it is."}</p>
+      {error}
+      <button className="btn primary wide" disabled={!!problem} onClick={() => act(() => Store.moveSession(session.key, day), session.name + " is now on " + dayDate(day))} data-testid="move-confirm">Move it</button>
+      {already && <button className="btn quiet wide" onClick={() => act(() => Store.undoChange(already.id), "Move undone")}>Undo the move to {dayDate(already.day)}</button>}
+    </PlanSheet>
+  );
+}
+
+const SHORT = [20, 30, 45, 60];
+/** Less time, or not up to much: what to keep and how heavy, for one session on one day. */
+export function ShortSheet({ session, date, onClose }: { session: string; date: string; onClose: () => void }) {
+  const was = Store.adjusted(session, date), before = was?.kind === "adjust_session" ? was.payload : null;
+  const plan = Store.uncut(date)!, full = plan.sessions.find((x) => x.key === session)!, usual = full.minutes;
+  const [mins, setMins] = useState(before && before.minutes < usual ? before.minutes : SHORT.filter((n) => n < usual)[1] || 0), [light, setLight] = useState(!!before && before.ease < 1);
+  const { error, act } = useChange(onClose);
+  const body = Store.adjustment(session, date, mins, light), keep = body?.kind === "adjust_session" ? new Map(body.payload.keep.map((k) => [k.item, k.sets])) : new Map<string, number>();
+  const all = snapshotOf(plan, session, date)?.items || [], out = all.filter((i) => !keep.has(i.id)), same = !light && (!mins || mins >= usual);
+  return (
+    <PlanSheet title={"Change " + full.name + " " + (date === todayDate() ? "for today" : "on " + dayDate(date))} onClose={onClose}>
+      <p className="label">How long have you got?</p>
+      <Choice label="How long have you got?" value={String(mins && mins < usual ? mins : 0)} options={[...SHORT.filter((n) => n < usual).slice(0, 3).map((n) => ({ v: String(n), text: n + " min" })), { v: "0", text: "All " + usual }]} onChange={(v) => setMins(Number(v))} />
+      <p className="label">How heavy?</p>
+      <Choice label="How heavy?" value={light ? "light" : "usual"} options={[{ v: "usual", text: "As planned" }, { v: "light", text: "Lighter" }]} onChange={(v) => setLight(v === "light")} />
+      {light && <p className="dim">About 10% off the weights and a set fewer. Good after a bad night or when you're run down.</p>}
+      {all.length > 0 && !same && <div className="outcome" data-testid="short-preview"><p>{all.filter((i) => keep.has(i.id)).map((i) => i.name + ", " + schemeText({ ...i, sets: keep.get(i.id)! })).join("; ")}.</p>{out.length > 0 && <p className="dim">Leaves out {out.map((i) => i.name).join(", ")}.</p>}</div>}
+      {error}
+      <button className="btn primary wide" disabled={same} data-testid="short-confirm" onClick={() => act(() => Store.adjustSession(session, date, mins, light), "Changed for that day only")}>Use this version</button>
+      {was && <button className="btn quiet wide" onClick={() => act(() => Store.undoChange(was.id), "Back to the full session")}>Put it back to normal</button>}
+    </PlanSheet>
+  );
+}
+
+const TYPES: { v: SessionType; text: string }[] = [{ v: "weights", text: "Weights" }, { v: "cardio", text: "Cardio" }, { v: "class", text: "Class or sport" }, { v: "swim", text: "Swim" }];
+/** Something that isn't in the plan. */
+export function ExtraSheet({ date, onClose }: { date: string; onClose: () => void }) {
+  const [name, setName] = useState(""), [type, setType] = useState<SessionType>("weights");
+  const go = () => { const w = Store.addExtra(name, type, date); onClose(); location.hash = "#/session/" + encodeURIComponent(w.sessionKey!); };
+  return (
+    <Sheet title="Something not in your plan" onClose={onClose}>
+      <label className="label" htmlFor="extra-name">What is it?</label>
+      <input id="extra-name" className="field" value={name} maxLength={60} autoComplete="off" placeholder="5-a-side, a run, arms" data-testid="extra-name" onChange={(e) => setName(e.target.value)} />
+      <div className="two-by-two"><Choice label="Kind" value={type} options={TYPES} onChange={setType} /></div>
+      <p className="dim">{date === todayDate() ? "It" : "It's for " + dayDate(date) + ". It"} goes in your history and doesn't count towards the plan's sessions.</p>
+      <button className="btn primary wide" disabled={!name.trim()} onClick={go} data-testid="extra-go">Open it</button>
     </Sheet>
   );
 }
 
+// ---------------- goal, check-ins, rules ----------------
 export function GoalSheet({ onClose }: { onClose: () => void }) {
-  const today = todayDate(), base = Store.basePlan()!, from = base.startsOn > today ? base.startsOn : today;
-  const plan = Store.planOn(from)!, kg0 = goalWeight(plan);
+  const plan = planNow(), kg0 = goalWeight(plan);
   const [goal, setGoal] = useState(plan.goal);
   const [kg, setKg] = useState(kg0 == null ? "" : num(kg0));
-  const [error, setError] = useState<string | null>(null);
-  if (Store.needsStage1()) return <Sheet title="Your goal" onClose={onClose}><UpdateNeeded /></Sheet>;
+  const { error, change } = useChange(onClose);
   const save = () => {
     const n = kg.trim() ? Number(kg.replace(",", ".")) : null;
-    if (goal.trim() === plan.goal && n === kg0) { onClose(); return; }
-    try { Store.changePlan({ kind: "set_goal", payload: { goal: goal.trim(), kg: n } }, from, null); toast("Goal changed"); onClose(); }
-    catch (e) { setError((e as Error).message); }
+    if (goal.trim() === plan.goal && n === kg0) onClose(); else change({ kind: "set_goal", payload: { goal: goal.trim(), kg: n } }, "Goal changed");
   };
   return (
-    <Sheet title="Your goal" onClose={onClose}>
+    <PlanSheet title="Your goal" onClose={onClose}>
       <label className="label" htmlFor="goal-text">In your own words</label>
       <textarea id="goal-text" className="field" rows={3} maxLength={400} value={goal} data-testid="goal-text" onChange={(e) => setGoal(e.target.value)} />
       <label className="inline"><span>Goal weight<span className="dim">kg, drawn on your weight chart</span></span><NumInput className="field num" value={kg} onChange={setKg} testId="goal-kg" /></label>
-      {error && <p className="outcome bad" role="alert">{error}</p>}
+      {error}
       <button className="btn primary wide" onClick={save} data-testid="goal-save">Save goal</button>
-    </Sheet>
+    </PlanSheet>
   );
 }
 
 export function CheckInEditor({ checkin, onClose }: { checkin?: PlannedCheckIn; onClose: () => void }) {
-  const today = todayDate(), base = Store.basePlan()!, from = base.startsOn > today ? base.startsOn : today;
+  const today = todayDate(), plan = planNow(), from = plan.startsOn > today ? plan.startsOn : today;
   const [date, setDate] = useState(checkin?.date || addDays(from, 7));
   const [text, setText] = useState(checkin?.items.join("\n") || "");
   const [id] = useState(() => checkin?.id || "c-" + crypto.randomUUID().slice(0, 8));
-  const [error, setError] = useState<string | null>(null);
-  if (Store.needsStage1()) return <Sheet title="Check-in" onClose={onClose}><UpdateNeeded /></Sheet>;
-  const change = (body: ChangeBody, done: string) => {
-    try { Store.changePlan(body, from, null); toast(done); onClose(); } catch (e) { setError((e as Error).message); }
-  };
+  const { error, change } = useChange(onClose);
   const save = () => {
-    const items = text.split("\n").map((x) => x.trim()).filter(Boolean);
-    if (checkin && checkin.date === date && checkin.items.join("\n") === items.join("\n")) { onClose(); return; }
-    change({ kind: "set_checkin", payload: { id, date, items } }, checkin ? "Check-in changed" : "Check-in added");
+    const items = lines(text);
+    if (checkin && checkin.date === date && checkin.items.join("\n") === items.join("\n")) onClose(); else change({ kind: "set_checkin", payload: { id, date, items } }, checkin ? "Check-in changed" : "Check-in added");
   };
   return (
-    <Sheet title={checkin ? "Check-in on " + dayDate(checkin.date) : "Add a check-in"} onClose={onClose}>
+    <PlanSheet title={checkin ? "Check-in on " + dayDate(checkin.date) : "Add a check-in"} onClose={onClose}>
       <label className="label" htmlFor="ci-date">Date</label>
-      <input id="ci-date" type="date" className="field" value={date} min={base.startsOn} max={base.endsOn} data-testid="ci-date" onChange={(e) => setDate(e.target.value || date)} />
+      <input id="ci-date" type="date" className="field" value={date} min={plan.startsOn} max={plan.endsOn} data-testid="ci-date" onChange={(e) => setDate(e.target.value || date)} />
       <label className="label" htmlFor="ci-items">What to check, one per line</label>
       <textarea id="ci-items" className="field" rows={5} value={text} placeholder={"InBody\n2 km row\nBlood pressure"} data-testid="ci-items" onChange={(e) => setText(e.target.value)} />
-      {error && <p className="outcome bad" role="alert">{error}</p>}
+      {error}
       <button className="btn primary wide" onClick={save} data-testid="ci-save">{checkin ? "Save check-in" : "Add it"}</button>
       {checkin && <button className="btn danger wide" onClick={() => { if (confirm("Take the check-in on " + dayDate(checkin.date) + " out of your plan? Results you've filled in stay. You can undo this.")) change({ kind: "remove_checkin", payload: { id } }, "Check-in removed"); }}>Remove this check-in</button>}
+    </PlanSheet>
+  );
+}
+const lines = (text: string) => text.split("\n").map((x) => x.trim()).filter(Boolean);
+
+export function RulesSheet({ onClose }: { onClose: () => void }) {
+  const was = planNow().rules, [text, setText] = useState(was.join("\n"));
+  const { error, change } = useChange(onClose);
+  return (
+    <PlanSheet title="Your rules" onClose={onClose}>
+      <label className="label" htmlFor="rules">One per line</label>
+      <textarea id="rules" className="field" rows={8} value={text} data-testid="rules-text" onChange={(e) => setText(e.target.value)} />
+      {error}
+      <button className="btn primary wide" data-testid="rules-save" onClick={() => { if (lines(text).join("\n") === was.join("\n")) onClose(); else change({ kind: "set_rules", payload: { rules: lines(text) } }, "Rules changed"); }}>Save rules</button>
+    </PlanSheet>
+  );
+}
+
+// ---------------- sessions ----------------
+/** Change a session's details, or add a new one. Its exercises are edited on its own page. */
+export function SessionSheet({ session, onClose }: { session?: PlanSession; onClose: () => void }) {
+  const [name, setName] = useState(session?.name || ""), [type, setType] = useState<SessionType>(session?.type || "weights");
+  const [mins, setMins] = useState(String(session?.minutes || 45)), [often, setOften] = useState(String(session?.perBlock ?? 2)), [days, setDays] = useState<number[]>(session?.days || []);
+  const [where, setWhere] = useState(session?.where || "");
+  const { error, change } = useChange(onClose);
+  const whole = (t: string) => (/^\d+$/.test(t.trim()) ? Number(t) : NaN);
+  const save = () => {
+    const on = days.length < 7 ? [...days].sort() : [];
+    if (!session) {
+      const key = slug(name, planNow().sessions.map((x) => x.key));
+      return change({ kind: "add_session", payload: { session: { key, name: name.trim(), type, minutes: whole(mins), perBlock: whole(often), ...(on.length ? { days: on } : {}), ...(where.trim() ? { where: where.trim() } : {}), items: [] } } }, type === "weights" ? "Added. Open it to add exercises." : "Added");
+    }
+    const f: SessionFields = {};
+    if (name.trim() !== session.name) f.name = name.trim();
+    if (whole(mins) !== session.minutes) f.minutes = whole(mins);
+    if (whole(often) !== session.perBlock) f.perBlock = whole(often);
+    if (on.join() !== (session.days || []).join()) f.days = on;
+    if (where.trim() !== (session.where || "")) f.where = where.trim();
+    if (Object.keys(f).length) change({ kind: "set_session", payload: { session: session.key, fields: f } }, "Session changed"); else onClose();
+  };
+  return (
+    <PlanSheet title={session ? "Edit " + session.name : "Add a session"} onClose={onClose}>
+      <label className="label" htmlFor="ss-name">Name</label>
+      <input id="ss-name" className="field" value={name} maxLength={60} autoComplete="off" data-testid="ss-name" onChange={(e) => setName(e.target.value)} />
+      {!session && <div className="two-by-two"><Choice label="Kind" value={type} options={TYPES} onChange={setType} /></div>}
+      <label className="inline"><span>Minutes</span><NumInput className="field num" decimal={false} value={mins} onChange={setMins} testId="ss-minutes" /></label>
+      <label className="inline"><span>Times a fortnight<span className="dim">0 = an optional extra</span></span><NumInput className="field num" decimal={false} value={often} onChange={setOften} testId="ss-often" /></label>
+      <p className="label">Only on these days</p>
+      <div className="week" role="group" aria-label="Only on these days">{DAYS.map((d, i) => <button type="button" key={d} aria-pressed={days.includes(i + 1)} onClick={() => setDays(days.includes(i + 1) ? days.filter((x) => x !== i + 1) : [...days, i + 1])}>{d}</button>)}</div>
+      <p className="dim">{days.length && days.length < 7 ? "The app won't suggest it on any other day." : "None picked, so it can be any day."}</p>
+      <label className="label" htmlFor="ss-where">Where</label>
+      <input id="ss-where" className="field" value={where} maxLength={60} autoComplete="off" placeholder="Optional" onChange={(e) => setWhere(e.target.value)} />
+      {error}
+      <button className="btn primary wide" onClick={save} data-testid="ss-save">{session ? "Save session" : "Add it"}</button>
+      {session && <button className="btn danger wide" data-testid="ss-remove" onClick={() => { if (confirm("Take " + session.name + " out of your plan from today? Everything you've logged stays, and you can undo it.")) { change({ kind: "remove_session", payload: { session: session.key } }, "Session taken out"); location.hash = "#/plan"; } }}>Take it out of the plan</button>}
+    </PlanSheet>
+  );
+}
+
+// ---------------- phases ----------------
+const NUMBERS = [["kcal", "Calories"], ["protein", "Protein (g)"], ["fat", "Fat (g)"], ["steps", "Steps"], ["target", "Sessions a fortnight"], ["floor", "Minimum sessions"]] as const;
+/** A phase's targets, name and last day. Later phases keep their length and move with it. */
+export function PhaseSheet({ phase, onClose }: { phase?: Phase; onClose: () => void }) {
+  const today = todayDate(), plan = planNow(), at = phase ? plan.phases.findIndex((f) => f.id === phase.id) : plan.phases.length, last = plan.phases[plan.phases.length - 1];
+  const base: Phase = phase || { ...last, id: slug("phase", plan.phases.map((f) => f.id)), name: "", from: addDays(last.to, 1), to: addDays(last.to, 28), aim: "" };
+  const [t, setT] = useState<Record<string, string>>(() => Object.fromEntries(NUMBERS.map(([k]) => [k, base[k] == null ? "" : String(base[k])])));
+  const [name, setName] = useState(base.name), [aim, setAim] = useState(base.aim), [to, setTo] = useState(base.to);
+  const { error, act, change } = useChange(onClose);
+  const over = base.to < today, shift = daysBetween(base.to, to), later = plan.phases.slice(at + 1);
+  const n = (k: string) => (t[k].trim() === "" ? NaN : Number(t[k].replace(/[,\s]/g, "")));
+  /** The whole list again, with everything after this one moved along. */
+  const relaid = (mine: Phase[], by: number): Phase[] => [...plan.phases.slice(0, at), ...mine, ...later.map((f) => ({ ...f, from: addDays(f.from, by), to: addDays(f.to, by) }))];
+  const save = () => {
+    const numbers = Object.fromEntries(NUMBERS.filter(([k]) => k !== "fat" || t.fat.trim()).map(([k]) => [k, n(k)])), changed = Object.fromEntries(Object.entries(numbers).filter(([k, v]) => v !== base[k as keyof Phase]));
+    const same = phase && name.trim() === base.name && aim.trim() === base.aim && !shift && (t.fat.trim() !== "" || base.fat == null);
+    if (same && !Object.keys(changed).length) return onClose();
+    if (same) return change({ kind: "set_phase", payload: { phase: base.id, fields: changed } }, "Targets changed. Undo it any time below.");
+    act(() => {
+      if (!name.trim()) throw new Error("Give the phase a name.");
+      if (Object.values(numbers).some((v) => !Number.isInteger(v))) throw new Error("Targets must be whole numbers.");
+      if (to < base.from) throw new Error("It has to end on or after " + dayDate(base.from) + ".");
+      const { fat: _fat, ...rest } = base, mine: Phase = { ...rest, ...numbers, name: name.trim(), aim: aim.trim().replace(/\.$/, "") || "Keep going", to };
+      Store.changePlan({ kind: "set_phases", payload: { phases: relaid([mine], shift) } }, today, null);
+    }, phase ? "Phase changed. Undo it any time below." : "Phase added");
+  };
+  const remove = () => {
+    const days = daysBetween(base.from, base.to) + 1;
+    if (!confirm("Take " + base.name + " out of your plan?" + (later.length ? " The phases after it move up." : "") + " You can undo it.")) return;
+    // A phase you're part-way through ends yesterday instead of vanishing from the past.
+    const part = base.from < today ? [{ ...base, to: addDays(today, -1) }] : [];
+    act(() => Store.changePlan({ kind: "set_phases", payload: { phases: relaid(part, -(part.length ? daysBetween(today, base.to) + 1 : days)) } }, today, null), "Phase removed");
+  };
+  const guess = foodTargets({ kcal: n("kcal") || 0, protein: n("protein") || 0 }).fat;
+  return (
+    <PlanSheet title={phase ? phase.name : "Add a phase"} onClose={onClose}>
+      {over ? <p className="dim">{dayDate(base.from)} to {dayDate(base.to)}. {base.aim}. This phase is over.</p> : <>
+        <label className="label" htmlFor="ph-name">Name</label>
+        <input id="ph-name" className="field" value={name} maxLength={40} autoComplete="off" data-testid="phase-name" onChange={(e) => setName(e.target.value)} />
+        <label className="label" htmlFor="ph-aim">What it's for</label>
+        <input id="ph-aim" className="field" value={aim} maxLength={120} autoComplete="off" onChange={(e) => setAim(e.target.value)} />
+        <label className="inline"><span>Last day<span className="dim">starts {relativeDate(base.from, today)}</span></span><input type="date" className="field date" value={to} min={base.from > today ? base.from : today} data-testid="phase-to" onChange={(e) => setTo(e.target.value || to)} /></label>
+        {phase && shift !== 0 && <p className="outcome" role="status">{later.length ? "The phases after it keep their length and move too. " : ""}Your plan would end on {dayDate(addDays(plan.endsOn, shift))}.</p>}
+      </>}
+      {NUMBERS.map(([k, label]) => <label className="inline" key={k}><span>{label}</span><NumInput className="field num" decimal={false} value={t[k]} placeholder={k === "fat" ? String(guess) : ""} onChange={(v) => setT({ ...t, [k]: v })} testId={"phase-" + k} /></label>)}
+      {error}
+      <button className="btn primary wide" onClick={save} disabled={over} data-testid="phase-save">{over ? "This phase is over" : phase ? "Save phase" : "Add it"}</button>
+      {phase && !over && plan.phases.length > 1 && <button className="btn danger wide" onClick={remove}>Remove this phase</button>}
+    </PlanSheet>
+  );
+}
+
+// ---------------- a different plan ----------------
+export function NewPlanSheet({ onClose }: { onClose: () => void }) {
+  const before = Store.earlierPlans();
+  return (
+    <Sheet title="Start a new plan" onClose={onClose}>
+      <p>Your current plan stays, so you can go back to it. Everything you've logged stays in History.</p>
+      <a className="btn primary wide" href="#/coach/plan" data-testid="plan-with-coach">Build one with the coach</a>
+      <PlanLoader />
+      <a className="btn quiet wide" href="#/fresh">Clear practice data first</a>
+      {before.length > 0 && <><h3>Earlier plans</h3><div className="list">{before.map((p) => (
+        <div className="listrow" key={p.id}><span><b>{p.name}</b><span className="dim">{dayDate(p.startsOn)} to {dayDate(p.endsOn)}</span></span>
+          <button className="btn small" onClick={() => { if (confirm("Go back to " + p.name + "? " + Store.basePlan()!.name + " stays in this list.")) { Store.loadPlan(p); toast("Back on " + p.name); onClose(); } }}>Use it</button></div>
+      ))}</div></>}
     </Sheet>
   );
 }

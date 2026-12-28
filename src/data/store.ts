@@ -15,7 +15,7 @@
 import { forgetLogin, friendlyError, isNoConnection, needLogin } from "../lib/supabase";
 import { SaveQueue } from "./saveQueue";
 import * as phone from "./phone";
-import { deleteWhere, fetchAll, fetchIfThere, findId, isClash, isOrphan, upsertMany, upsertOne } from "./db";
+import { deleteUpTo, deleteWhere, fetchAll, fetchIfThere, findId, isClash, isOrphan, upsertMany, upsertOne } from "./db";
 import { noRows, ROW_KINDS, ROWS, toItem, toRow, type RowKind, type Rows, type RowTypes } from "./tables";
 import { addDays, dayDate, todayDate } from "../lib/dates";
 import { LEGACY_VERSION, legacyName } from "../lib/programme";
@@ -386,6 +386,14 @@ export function setPrefs(patch: Partial<Prefs>, delayMs = 0) {
 // ---------------- the plan ----------------
 export function basePlan(): Plan | null { return s.plan; }
 export function planOn(date: string): Plan | null { return s.plan && planAt(s.plan, s.changes, date); }
+/** Your plan as it stands, and the day to show it for: today, or its first or last day when
+    today is outside it. */
+export function currentPlan(): { plan: Plan; when: string } | null {
+  const today = todayDate(), p = planOn(today);
+  if (!p) return null;
+  const when = today < p.startsOn ? p.startsOn : today > p.endsOn ? p.endsOn : today;
+  return { plan: planOn(when)!, when };
+}
 /** Newest first, this plan only. */
 export function planChanges(): PlanChange[] {
   const id = s.plan?.id;
@@ -420,7 +428,7 @@ function saveChange(c: PlanChange) {
 const FIRST_KINDS = ["set_exercise", "add_exercise", "remove_exercise", "set_stage", "set_phase"];   // all the first database file allows
 const IN_SESSION = ["set_exercise", "add_exercise", "remove_exercise", "set_stage", "adjust_session"];   // these change what's in a session
 /** The plan that day without any "short on time" or "lighter" changes, so a new one replaces the old. */
-function uncut(date: string): Plan | null { return s.plan && planAt(s.plan, s.changes.filter((c) => c.kind !== "adjust_session"), date); }
+export function uncut(date: string): Plan | null { return s.plan && planAt(s.plan, s.changes.filter((c) => c.kind !== "adjust_session"), date); }
 /** Why this change can't be made, or null. Changes only ever apply from today onwards. */
 export function changeBlocked(body: ChangeBody, from: string): string | null {
   const p = body.kind === "adjust_session" ? uncut(from) : planOn(from);
@@ -489,9 +497,9 @@ function refreshOpenWorkouts(because: PlanChange) {
     if (w.completed || w.legacy || w.date < today || w.planVersion !== planVersion() || !w.snapshot) continue;
     const plan = planOn(w.date), fresh = plan && snapshotOf(plan, w.snapshot.key, w.date);
     if (!fresh) continue;
-    const kept = w.snapshot.items.filter((i) => !fresh.items.some((f) => f.name === i.name) && setsOf(w.key, i.name).length > 0);
+    const kept = w.snapshot.items.filter((i) => !fresh.items.some((f) => f.name === i.name) && (i.id.startsWith("extra-") || setsOf(w.key, i.name).length > 0));
     // Keep ids unique: a logged exercise that was swapped out sits next to its replacement.
-    w.snapshot = { ...fresh, items: [...kept.map((i) => ({ ...i, id: i.id.startsWith("kept-") ? i.id : "kept-" + i.id })), ...fresh.items] };
+    w.snapshot = { ...fresh, items: [...kept.map((i) => ({ ...i, id: /^(kept|extra)-/.test(i.id) ? i.id : "kept-" + i.id })), ...fresh.items] };
     saveWorkout(w);
   }
 }
@@ -772,11 +780,13 @@ export function logFromChat(a: Extract<ChatAction, { type: "log_workout" }>): Lo
   saveWorkout(w);
   return { key: w.key, made, sets, before, after: told(w) };
 }
-/** Take that back. Anything you've changed since stays. */
+/** Take that back: the sets it added go, and anything it changed goes back to what it was,
+    unless you've changed it again since. A session that only exists because of it goes too. */
 export function undoLogged(u: LoggedUndo) {
   const w = s.workouts.get(u.key);
   if (!w) return;
-  if (u.made && workoutSets(w.key).every((e) => u.sets.some((x) => x.exercise === e.exercise && x.index === e.index)) && w.notes === u.after.notes) { deleteWorkout(w); return; }
+  const untouched = workoutSets(w.key).every((e) => u.sets.some((x) => x.exercise === e.exercise && x.index === e.index)) && JSON.stringify(told(w)) === JSON.stringify(u.after);
+  if (u.made && untouched) { deleteWorkout(w); return; }
   for (const x of [...u.sets].reverse()) {
     const e = setAt(w, x.exercise, x.index), item = w.snapshot?.items.find((i) => i.name === x.exercise);
     if (e && x.was && item) editSet(w, item, x.index, x.was); else if (e) deleteSet(w, x.exercise, x.index);
@@ -912,4 +922,43 @@ export function saveChatMessage(m: ChatMessage) {
 }
 export function newChatMessage(role: ChatMessage["role"], text: string, actions: ChatAction[] = []): ChatMessage {
   return { id: uuid(), role, text, actions, createdAt: new Date().toISOString() };
+}
+
+// ---------------- starting fresh ----------------
+/* Clearing practice data. Unlike everything else this isn't queued: it needs signal, happens
+   while you watch, and what's on screen is then read again from the database. */
+interface Clear { id: string; name: string; one: string; many: string; on: boolean; days: () => string[]; go: (upTo: string) => Promise<void> }
+const localDay = (iso: string) => { const d = new Date(iso); return isNaN(+d) ? iso.slice(0, 10) : d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+/** The last moment of that day where you are, for things that carry a time. */
+const endOf = (day: string) => new Date(day + "T23:59:59.999").toISOString();
+const inLevel = (n: number, c: Clear) => (s.level >= n ? [c] : []);
+export function clearable(): Clear[] {
+  const ws = Array.from(s.workouts.values()), rowDays = (k: RowKind) => rows(k).map((x) => (ROWS[k].day as ((y: unknown) => string) | undefined)?.(x) || localDay(x.createdAt));
+  return [
+    { id: "sessions", name: "Sessions and sets", one: "session", many: "sessions", on: true, days: () => ws.filter((w) => !w.legacy).map((w) => w.date), go: (d: string) => deleteUpTo("workouts", "performed_on", d, { not: { plan_version: LEGACY_VERSION } }) },
+    { id: "weight", name: "Weigh-ins", one: "weigh-in", many: "weigh-ins", on: true, days: () => bodyweightEntries().map((b) => b.measuredOn), go: (d: string) => deleteUpTo("bodyweight", "measured_on", d) },
+    ...inLevel(3, { id: "food", name: "Food diary", one: "food entry", many: "food entries", on: true, days: () => rowDays("food"), go: (d) => deleteUpTo("food_entries", "eaten_on", d) }),
+    ...inLevel(2, { id: "results", name: "Check-in results", one: "check-in result", many: "check-in results", on: true, days: () => s.checks.map((c) => c.date), go: (d) => deleteUpTo("check_ins", "measured_on", d) }),
+    { id: "best", name: "Best lifts you typed in", one: "best lift", many: "best lifts", on: false, days: () => s.oneRepMaxes.map((b) => localDay(b.recordedAt)), go: (d: string) => deleteUpTo("one_rep_maxes", "recorded_at", endOf(d)) },
+    ...inLevel(1, { id: "chat", name: "Coach conversation", one: "coach message", many: "coach messages", on: true, days: () => s.chat.map((m) => localDay(m.createdAt)), go: (d) => deleteUpTo("chat_messages", "created_at", endOf(d)) }),
+    ...inLevel(3, { id: "foods", name: "Your saved foods", one: "saved food", many: "saved foods", on: false, days: () => rowDays("foods"), go: (d) => deleteUpTo("foods", "created_at", endOf(d)) }),
+    ...inLevel(3, { id: "meals", name: "Your saved meals", one: "saved meal", many: "saved meals", on: false, days: () => rowDays("meals"), go: (d) => deleteUpTo("saved_meals", "created_at", endOf(d)) }),
+    ...inLevel(1, { id: "changes", name: "Changes made to your plans", one: "plan change", many: "plan changes", on: false, days: () => s.changes.map((c) => localDay(c.createdAt)), go: (d) => deleteUpTo("plan_changes", "created_at", endOf(d)) }),
+    { id: "old", name: "Old 40-week programme", one: "old session", many: "old sessions", on: false, days: () => ws.filter((w) => w.legacy).map((w) => w.date), go: (d: string) => deleteUpTo("workouts", "performed_on", d, { only: { plan_version: LEGACY_VERSION } }) },
+  ];
+}
+/** Delete those kinds of thing, up to and including that day. Only ever called after a confirm
+    that names them. Stops at the first problem and says what had already gone. */
+export async function clearData(ids: string[], upTo: string): Promise<void> {
+  if (s.partial) throw new Error("Your older data hasn't loaded yet. Try again in a moment.");
+  if (queue.unsavedCount() || queue.busy()) throw new Error("Some entries haven't been saved yet. Wait until the top of the screen says Saved.");
+  const gone: string[] = [];
+  try {
+    for (const c of clearable()) if (ids.includes(c.id)) { version++; await c.go(upTo); gone.push(c.name.toLowerCase()); }
+  } catch (e) {
+    void refresh();
+    throw new Error(friendlyError(e) + (gone.length ? " Cleared so far: " + gone.join(", ") + "." : " Nothing was cleared."));
+  }
+  version++;
+  if (!(await refresh())) throw new Error("It's all cleared, but the screen couldn't reload. Close the app and open it again.");
 }
