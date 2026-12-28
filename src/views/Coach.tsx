@@ -91,7 +91,7 @@ export function CoachView({ start }: { start: string }) {
         <textarea ref={box} className="field" rows={Math.min(5, text.split("\n").length + Math.floor(text.length / 42))} value={text} maxLength={5000} placeholder={mic ? "Listening…" : "Message your coach"} aria-label="Message your coach" data-testid="coach-input"
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && matchMedia("(hover: hover)").matches) { e.preventDefault(); send(text); } }} />
         {/* The keys matter: without them React turns the one button into the other, and the tap that stops the mic also sends. */}
-        {showMic ? <button key="mic" type="button" className={"sendbtn" + (mic ? " hearing" : "")} aria-label={mic ? "Stop listening" : "Speak your message"} aria-pressed={!!mic} disabled={sending} data-testid="mic" onClick={talk}>{mic ? ICONS.stop() : ICONS.mic()}</button>
+        {showMic ? <button key="mic" type="button" className={"sendbtn " + (mic ? "hearing" : "mic")} aria-label={mic ? "Stop listening" : "Speak your message"} aria-pressed={!!mic} disabled={sending} data-testid="mic" onClick={talk}>{mic ? ICONS.stop() : ICONS.mic()}</button>
           : <button key="send" className="sendbtn" aria-label="Send" disabled={!text.trim() || sending} data-testid="coach-send">{ICONS.send()}</button>}
       </form>
     </div>

@@ -11,9 +11,10 @@ if (!location.hash) location.hash = "#/today";
 
 createRoot(document.getElementById("root") as HTMLElement).render(<StrictMode><App /></StrictMode>);
 
-// Going to the background: send anything waiting on a typing pause right away.
+// Going to the background: send anything waiting on a typing pause, and bring the phone's copy up to date.
+const leaving = () => { Store.queue.flush(); Store.copyNow(); };
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") Store.queue.flush();
+  if (document.visibilityState === "hidden") leaving();
   else { Store.nudge(); void Store.refresh(30000); Garmin.autoSync(); } // back on screen: send what's waiting, pick up changes from another device
 });
 // Signal is back. The timer is for when the phone doesn't say so.
@@ -22,7 +23,7 @@ setInterval(() => { if (document.visibilityState === "visible") Store.nudge(); }
 // Garmin: fetched when the app opens or comes back, if it's been a few hours.
 Store.subscribe(Garmin.autoSync);
 askToKeep();
-window.addEventListener("pagehide", () => Store.queue.flush());
+window.addEventListener("pagehide", leaving);
 // Desktop browsers: warn before closing the tab in the middle of a save (iOS ignores this).
 window.addEventListener("beforeunload", (e) => {
   Store.queue.flush();

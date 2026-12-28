@@ -303,6 +303,22 @@ async function training() {
     assert.deepEqual(await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name)), ["fat2fit"]);
     assert.equal((await onPhone(page)).held.length, 0, "nothing is held once it's confirmed");
   });
+
+  await step("a small or zoomed-in phone: a heavy weight is shown in full, never cut short", async () => {
+    await open(page, "push", TODAY);
+    for (const width of [320, 375, 390]) {
+      await page.setViewportSize({ width, height: 700 });
+      for (const [id, value] of [["weight-bench-1", "142.5"], ["amount-bench-1", "100"], ["weight-raise-0", "22.5"]]) {
+        await page.getByTestId(id).fill(value);
+        assert.ok(await page.getByTestId(id).evaluate((e) => {
+          const s = getComputedStyle(e), px = (k) => parseFloat(s[k]), b = e.getBoundingClientRect(), unit = e.nextElementSibling.getBoundingClientRect(), c = document.createElement("canvas").getContext("2d");
+          c.font = s.fontWeight + " " + s.fontSize + " " + s.fontFamily; const end = b.left + px("borderLeftWidth") + px("paddingLeft") + c.measureText(e.value).width;
+          return end <= b.right - px("borderRightWidth") - px("paddingRight") && (unit.top > b.top + 20 || end < unit.left);
+        }), value + " doesn't fit in " + id + " at " + width);
+      }
+    }
+    await expectSaved(page);
+  });
 }
 
 /** What the app has stored on the phone. */
@@ -386,6 +402,18 @@ async function noSignal() {
     await page.reload();
     await page.getByTestId("tick-bench-2").waitFor();
     assert.equal(db.sets.length, 5, "reopening sends nothing twice");
+  });
+
+  const copied = async (test) => { const c = (await onPhone(page)).copy[0]; return !!c && test(c.data); };
+  await step("locking the phone straight after a save: the copy has it, so it's there next time with no signal", async () => {
+    await until("the copy has the session", () => copied((d) => d.workouts.some((w) => w.sessionKey === "push@" + TODAY)));
+    // Timers stop while a phone's locked. Only what's written on the way out counts.
+    await page.evaluate(() => { const real = window.setTimeout; window.setTimeout = (f, ms, ...a) => real(f, ms === 1000 ? 1e8 : ms, ...a); });
+    await page.getByTestId("notes").fill("locked it straight away"); await expectSaved(page);
+    assert.equal(session("push", TODAY).notes, "locked it straight away"); assert.ok(!(await copied((d) => d.workouts.some((w) => w.notes === "locked it straight away"))));
+    await page.evaluate(() => { Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
+    await until("the copy has the note", () => copied((d) => d.workouts.some((w) => w.notes === "locked it straight away")));
+    await page.reload(); await page.getByTestId("notes").fill(""); await expectSaved(page); await until("the copy is up to date", () => copied((d) => d.workouts.some((w) => w.sessionKey === "push@" + TODAY && !w.notes)));
   });
 
   await step("deleting with no signal waits too, then really deletes", async () => {

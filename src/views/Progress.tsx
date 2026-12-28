@@ -90,7 +90,7 @@ function Weeks({ p, mine }: { p: Period; mine: Store.Workout[] }) {
 const SHOW = 6;
 function Strength({ p, today }: { p: Period; today: string }) {
   const all = liftsIn(p.from, p.upTo), stuck = new Map((p.now ? stuckLifts(today) : []).map((x) => [x.item.name.toLowerCase(), x.weeks])), records = all.filter((l) => l.record).length;
-  const said = (l: (typeof all)[number]) => { const n = stuck.get(l.name.toLowerCase()), by = l.change == null ? null : Math.round(l.change * 100); return l.record ? <b className="ok">Personal best</b> : n ? "stuck for " + n + " weeks" : by == null ? "first time" : !by ? "same as before" : (by > 0 ? "up " : "down ") + Math.abs(by) + "%"; };
+  const said = (l: (typeof all)[number]) => { const n = stuck.get(l.name.toLowerCase()), by = l.change == null ? null : Math.round(l.change * 100); return l.record && p.kind !== "plan" ? <b className="ok">Personal best</b> : n ? "stuck for " + n + " weeks" : by == null ? "first time" : !by ? "same as before" : (by > 0 ? "up " : "down ") + Math.abs(by) + "%"; };
   return (
     <Part id="strength" title="Strength" href="#/lifts" more="All lifts">
       {!all.length ? <p className="dim">No lifts logged {inThis(p)}.</p> : <>

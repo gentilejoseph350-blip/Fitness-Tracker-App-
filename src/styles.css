@@ -75,7 +75,6 @@ svg { width: 24px; height: 24px; display: block; stroke-linecap: round; stroke-l
 a.btn { display: inline-grid; place-items: center; text-decoration: none; }
 .btn:active { filter: brightness(.9); }
 .btn:disabled { background: var(--raised); color: var(--muted); opacity: .75; cursor: default; }
-.link.bad { color: var(--bad); font-weight: 400; }
 .link { background: none; border: 0; padding: 8px 4px; margin: -8px 0; text-decoration: underline; font-weight: 600; }
 .iconbtn { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--r-s); background: none; color: var(--muted); }
 .field { width: 100%; min-height: 48px; padding: 11px 12px; background: var(--bg); border: 1.5px solid var(--line); border-radius: var(--r-s); font-size: 17px; }
@@ -157,7 +156,7 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 .listrow > span:first-child { display: flex; flex-direction: column; min-width: 0; }
 .listrow > span:last-child:not(:first-child) { flex: none; }
 .listrow b { font-weight: 600; }
-.listrow.past { opacity: .6; }
+.listrow.past { opacity: .75; }
 .listrow.now b { color: var(--accent); }
 .list.tight .listrow { min-height: 42px; padding: 6px 0; }
 .listrow > .dim:last-child:has(> svg) { display: inline-flex; align-items: center; gap: 8px; }
@@ -169,7 +168,7 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 .days.week { grid-template-columns: repeat(7, 1fr); }
 .days.week .day { height: 26px; font-size: 12px; font-weight: 500; }
 .end { display: flex; align-items: center; gap: 10px; }
-.bignum { font-family: var(--display); font-size: 30px; line-height: 1.2; }
+.bignum { font-family: var(--display); font-weight: 400; font-size: 30px; line-height: 1.2; }
 .quote { color: var(--text); font-style: italic; font-size: 15px; white-space: pre-line; }
 .old summary { min-height: 48px; display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
 .old summary::before { content: "+"; width: 1em; font-size: 20px; color: var(--muted); }
@@ -197,9 +196,15 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 .set:not(:has(label + label)) { grid-template-columns: 18px minmax(0, 1fr) 52px; }
 .set .n { width: 32px; height: 52px; margin-left: -14px; padding: 0 0 0 14px; border: 0; background: none; text-align: left; color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; text-decoration: underline dotted; text-underline-offset: 4px; }
 .set label { position: relative; display: block; }
-.set label .field { min-height: 52px; font-size: 20px; font-weight: 600; padding: 8px 50px 8px 10px; text-align: left; }
+.set label .field { min-height: 52px; font-size: 20px; font-weight: 600; padding: 8px 42px 8px 10px; text-align: left; }
+.set label.long .field { padding-right: 56px; }
 .set label .field::placeholder { font-weight: 500; }
 .set label span { position: absolute; right: 10px; top: 0; line-height: 52px; font-size: 13px; color: var(--muted); pointer-events: none; }
+/* On a small phone, or one that's zoomed in, the unit goes under the number so it can't cut it short. */
+@media (max-width: 389px) {
+  .set label .field, .set label.long .field { padding: 3px 4px 19px 10px; }
+  .set label span { inset: auto auto 5px 11.5px; line-height: 14px; font-size: 12px; }
+}
 .set.done .field { border-color: transparent; background: var(--raised); }
 .tickbtn { width: 52px; height: 52px; display: grid; place-items: center; border: 2px solid var(--line); border-radius: var(--r-s); background: none; color: var(--muted); flex: none; transition: background-color .12s; }
 .set.done .tickbtn, .drill.done .tickbtn { background: var(--good); border-color: var(--good); color: var(--bg); }
@@ -245,7 +250,7 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 .bar { display: block; height: 10px; border-radius: 5px; background: var(--raised); overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 5px; background: var(--text); }
 .bar.hit i { background: var(--good); }
-.daysum .bignum { font-size: 46px; font-weight: 400; line-height: 1.1; }
+.daysum .bignum { font-size: 46px; line-height: 1.1; }
 .macros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; padding-top: 4px; }
 .macros > div { display: grid; gap: 4px; font-size: 14px; }
 .macros span:first-child { color: var(--muted); }
@@ -312,7 +317,7 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 .ideas p { margin-bottom: 4px; }
 .talk { display: flex; flex-direction: column; gap: 10px; }
 .bubble { max-width: 86%; padding: 10px 14px; border-radius: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.bubble.me { align-self: flex-end; background: var(--accent); color: var(--on-accent); border-bottom-right-radius: 5px; }
+.bubble.me { align-self: flex-end; background: var(--line); border-bottom-right-radius: 5px; }
 .bubble.them { align-self: flex-start; background: var(--surface); border-bottom-left-radius: 5px; }
 .thinking { color: var(--muted); }
 .proposal { align-self: stretch; border: 1.5px solid var(--accent); border-radius: var(--r); padding: 14px; display: grid; gap: 6px; }
@@ -328,6 +333,7 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 .composer > p { width: 100%; padding: 0 4px; }
 .composer .field { flex: 1; width: 0; resize: none; border-radius: 22px; padding: 11px 16px; background: var(--surface); max-height: 40vh; }
 .sendbtn { width: 48px; height: 48px; flex: none; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); }
+.sendbtn.mic { background: var(--raised); color: var(--text); }
 .sendbtn:disabled { background: var(--raised); color: var(--muted); }
 .sendbtn.hearing { background: var(--bad); color: #2A0B08; animation: hear 1.4s ease-in-out infinite; }
 @keyframes hear { 50% { box-shadow: 0 0 0 9px rgb(255 122 112 / .22); } }
@@ -340,13 +346,12 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 /* Three line colours, checked so they stay apart for colour-blind eyes on both backgrounds. */
 .chart { --c1: #4F97F5; --c2: #E76624; --c3: #00A888; margin: 0; display: grid; gap: 6px; }
 .chart figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-height: 38px; }
-.chart figcaption .bignum { font-weight: 400; }
 .keys { width: 100%; display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 14px; color: var(--muted); }
 .keys b { color: var(--text); font-variant-numeric: tabular-nums; }
 .keys i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; }
 .plot { touch-action: pan-y; cursor: crosshair; -webkit-user-select: none; user-select: none; border-radius: var(--r-s); }
 .plot svg { width: 100%; height: auto; }
-.plot text { fill: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.plot text { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .grid { stroke: var(--line); stroke-width: 1; opacity: .75; }
 .plot .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .plot .mark { stroke: var(--bg); stroke-width: 2; }

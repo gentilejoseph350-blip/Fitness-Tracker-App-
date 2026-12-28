@@ -2,7 +2,7 @@ import { Fragment, useState } from "react";
 import * as Garmin from "../data/garmin";
 import * as Review from "../data/review";
 import * as Store from "../data/store";
-import { ICONS, Sheet, toast } from "../components/common";
+import { ICONS, Sheet, tie, toast } from "../components/common";
 import { CheckInSheet, PressureAdvice } from "../components/CheckInSheet";
 import { HomeSheet } from "../components/HomeSheet";
 import { ExtraSheet, MoveSheet, ShortSheet } from "../components/PlanSheets";
@@ -22,6 +22,7 @@ import { CHECKS, hoursText, isCheckKind, pressureAverage, pressureLevel, pressur
 
 export function openSession(planKey: string, date: string) { location.hash = "#/session/" + encodeURIComponent(Store.sessionKeyFor(planKey, date)); }
 
+/* Only the session is yellow on this screen: it's the one thing to do next. */
 export function TodayView() {
   useGarmin();
   const today = todayDate(), plan = Store.planOn(today), phase = plan && phaseOn(plan, today), block = plan && blockOn(plan, today);
@@ -69,7 +70,7 @@ function DoneRows({ list }: { list: Store.Workout[] }) {
       <div key={w.key} className="donerow"><a href={hrefOf(w)}><span className="tick">{ICONS.check()}</span>{w.title} done{m && ", " + m.n + " min"}</a>
         <a className="iconbtn" aria-label={"Share " + w.title} data-testid="to-share" href={shareHref("session", w.key)}>{ICONS.share()}</a></div>
     ); })}
-    {b && <div className="donerow"><a href={bestHref(b)} data-testid="todays-best"><span className="tick">PB</span><span>{bests.length > 1 ? bests.length + " personal bests: " + bests.map((x) => x.name).join(", ") : "Personal best: " + b.name + " " + setWords(b.set, b.load)}</span></a>
+    {b && <div className="donerow"><a href={bestHref(b)} data-testid="todays-best"><span className="tick">PB</span><span>{bests.length > 1 ? bests.length + " personal bests: " + bests.map((x) => x.name).join(", ") : "Personal best: " + b.name + " " + tie(setWords(b.set, b.load))}</span></a>
       <a className="iconbtn" aria-label="Share your personal best" href={bestHref(b)}>{ICONS.share()}</a></div>}
   </>;
 }
@@ -105,7 +106,7 @@ function TodaySession({ plan, today, phase }: { plan: Plan; today: string; phase
       <p className="why">{why}{session && (session.cut ? " Changed for today: about " : " About ") + session.minutes + " minutes" + (session.ease ? ", lighter weights." : ".")}</p>
       <div className="row">
         {name && <button className="btn primary big" data-testid="start" onClick={() => { if (open) location.hash = hrefOf(open); else openSession(session!.key, today); }}>{open ? "Carry on" : "Start"}</button>}
-        <button className={"btn big" + (name ? "" : " primary")} data-testid="pick" onClick={() => setPicking(true)}>{name ? "Something else" : "Pick a session"}</button>
+        <button className={"btn big" + (name || finished.length || suggestion ? "" : " primary")} data-testid="pick" onClick={() => setPicking(true)}>{name ? "Something else" : "Pick a session"}</button>
       </div>
       {session && today >= plan.startsOn && <div className="row lead">
         {(session.items.length > 0 || session.stages || session.cut) && <button className="btn quiet small" data-testid="short" onClick={() => setShort(true)}>{session.cut ? "Change today's version" : "Short on time?"}</button>}
@@ -128,7 +129,7 @@ function PoorNight({ session, today }: { session: PlanSession; today: string }) 
   const ease = () => { try { Store.adjustSession(session.key, today, 0, true); toast("Lighter, just for today"); } catch (e) { toast((e as Error).message); } };
   return (
     <div className="outcome" data-testid="poor-night"><p>{night.why} {night.ill && "If you feel ill, rest. "}{light ? "A lighter session might suit you better today." : "Take it easier than usual today."}</p>
-      <div className="row">{light && <button className="btn primary" onClick={ease}>Make it lighter</button>}<button className="btn" onClick={() => Store.setPrefs({ fineOn: today })}>{light ? "I'm fine" : "OK"}</button></div></div>
+      <div className="row">{light && <button className="btn" onClick={ease}>Make it lighter</button>}<button className="btn" onClick={() => Store.setPrefs({ fineOn: today })}>{light ? "I'm fine" : "OK"}</button></div></div>
   );
 }
 /** Last night, from the watch, and anything that's well off your usual. */
@@ -242,7 +243,7 @@ function ExportReminder({ today }: { today: string }) {
   return (
     <section className="panel" data-testid="export-reminder"><h2>Save a copy of your data</h2>
       <p>{last ? "Your last export was " + relativeDate(last, today) + "." : "You haven't exported yet."} The free database has no backups you can restore.</p>
-      <div className="row"><a className="btn primary" href="#/settings">Export</a><button className="btn" onClick={() => Store.setPrefs({ exportLaterUntil: addDays(today, 7) })}>Ask me next week</button></div>
+      <div className="row"><a className="btn" href="#/settings">Export</a><button className="btn quiet" onClick={() => Store.setPrefs({ exportLaterUntil: addDays(today, 7) })}>Ask me next week</button></div>
     </section>
   );
 }

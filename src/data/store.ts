@@ -210,7 +210,9 @@ function writeCopy() {
   void phone.keepCopy(userId, copy);
 }
 let copyTimer: ReturnType<typeof setTimeout> | undefined;
-function copySoon() { clearTimeout(copyTimer); copyTimer = setTimeout(writeCopy, 1000); }
+function copySoon() { clearTimeout(copyTimer); copyTimer = setTimeout(copyNow, 1000); }
+/** Write it now, if it's due. Timers stop when the phone's locked, so leaving the app can't wait for one. */
+export function copyNow() { if (copyTimer == null) return; clearTimeout(copyTimer); copyTimer = undefined; writeCopy(); }
 function fromCopy(c: Copy): Loaded {
   const rows = noRows();
   for (const k of ROW_KINDS) for (const x of c.rows[k] || []) (rows[k] as Map<string, unknown>).set(x.id, x);

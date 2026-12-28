@@ -63,7 +63,7 @@ function Weight({ from, today, goal }: { from: string; today: string; goal: numb
       </>}
       <WeighForm />
       {shown.length > 0 && <button className="btn quiet small lead" data-testid="show-weighins" onClick={() => setOpen(!open)}>{open ? "Hide weigh-ins" : "Show every weigh-in (" + shown.length + ")"}</button>}
-      {open && <div className="list tight">{shown.map((x) => <div className="listrow" key={x.date}><span>{dayDate(x.date)}</span><span className="end">{num(x.kg)} kg <button className="link bad" aria-label={"Delete the weigh-in for " + dayDate(x.date)} onClick={() => remove(x.date, x.kg)}>Delete</button></span></div>)}</div>}
+      {open && <div className="list tight">{shown.map((x) => <div className="listrow" key={x.date}><span>{dayDate(x.date)}</span><span className="end">{num(x.kg)} kg <button className="iconbtn" aria-label={"Delete the weigh-in for " + dayDate(x.date)} onClick={() => remove(x.date, x.kg)}>{ICONS.bin()}</button></span></div>)}</div>}
     </section>
   );
 }
@@ -79,7 +79,7 @@ function Results({ mine, today }: { mine: CheckResult[]; today: string }) {
     <div className="list tight">{(open ? mine : mine.slice(0, RECENT)).map((c) => (
       <div className="listrow" key={c.id}><span>{c.kind === "body_scan" ? <><b>{relativeDate(c.date, today).replace(/^./, (x) => x.toUpperCase())}</b><span className="dim">{resultText(c)}{c.note && ". " + c.note}</span></> : <><b>{resultText(c)}</b><span className="dim">{relativeDate(c.date, today)}{c.note && ". " + c.note}{pressureNote(c)}</span></>}
         {c.kind === "body_scan" && CHECKS.body_scan.fields.some((f) => f.more && c.result[f.key] != null) && <details><summary className="dim">More from the sheet</summary><span className="dim">{CHECKS.body_scan.fields.filter((f) => f.more && c.result[f.key] != null).map((f) => f.label + " " + figureText(f.key, c.result[f.key])).join(", ")}</span></details>}</span>
-        <button className="link bad" aria-label={"Delete the " + CHECKS[c.kind].name.toLowerCase() + " result from " + dayDate(c.date)} onClick={() => deleteResult(c)}>Delete</button></div>
+        <button className="iconbtn" aria-label={"Delete the " + CHECKS[c.kind].name.toLowerCase() + " result from " + dayDate(c.date)} onClick={() => deleteResult(c)}>{ICONS.bin()}</button></div>
     ))}</div>
     {mine.length > RECENT && <button className="btn quiet small lead" onClick={() => setOpen(!open)}>{open ? "Show fewer" : "Show all " + mine.length}</button>}
   </>;

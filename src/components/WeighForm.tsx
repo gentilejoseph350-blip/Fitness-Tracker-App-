@@ -15,7 +15,7 @@ export function WeighForm() {
     <form className="weigh" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { Store.logBodyweight(date, text); setSubmitted(key); } }}>
       <input className="field" type="date" value={date} max={today} aria-label="Date" onChange={(e) => setDate(e.target.value || today)} />
       <NumInput className="field num" value={text} onChange={setText} placeholder="kg" ariaLabel="Weight in kg" testId="bodyweight-input" saveKeys={submitted ? [submitted] : []} />
-      <button className="btn primary" data-testid="bodyweight-log" disabled={busy}>{busy ? "Saving…" : "Log"}</button>
+      <button className={"btn" + (text.trim() ? " primary" : "")} data-testid="bodyweight-log" disabled={busy}>{busy ? "Saving…" : "Log"}</button>
     </form>
   );
 }

@@ -37,7 +37,7 @@ export function WatchFound({ today }: { today: string }) {
     return (
       <section className="panel" key={a.id} data-testid="watch-found">
         <h2>Your watch recorded {typeName(f.type).toLowerCase()}</h2><p className="dim">{relativeDate(a.date, today).replace(/^./, (c) => c.toUpperCase())}{f.start && " at " + f.start}. {activityText(f)}</p>
-        <div className="row"><button className="btn primary" onClick={() => (choices ? setOpen(a.id) : log(a, null))}>Log it</button><button className="btn" onClick={() => Garmin.link(a, null)}>Leave it out</button></div>
+        <div className="row"><button className="btn" onClick={() => (choices ? setOpen(a.id) : log(a, null))}>Log it</button><button className="btn quiet" onClick={() => Garmin.link(a, null)}>Leave it out</button></div>
       </section>
     );
   })}
