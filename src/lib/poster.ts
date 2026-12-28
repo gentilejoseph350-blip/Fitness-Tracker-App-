@@ -48,7 +48,7 @@ function cut(c: Pen, t: string, width: number): string {
 function wrap(c: Pen, t: string, width: number, most: number): string[] {
   const out: string[] = [];
   let line = "";
-  for (const word of t.split(/\s+/)) { const next = line ? line + " " + word : word; if (line && c.measureText(next).width > width) { out.push(line); line = word; } else line = next; }
+  for (const word of t.split(/ +/)) { const next = line ? line + " " + word : word; if (line && c.measureText(next).width > width) { out.push(line); line = word; } else line = next; }
   if (line) out.push(line);
   return (out.length > most ? [...out.slice(0, most - 1), out.slice(most - 1).join(" ")] : out).map((l) => cut(c, l, width));
 }
@@ -105,74 +105,88 @@ export function drawPoster(canvas: HTMLCanvasElement, p: Poster, o: { shape: Sha
   c.font = textFont(34); text(p.when, W - SIDE, s.top + 48, soft, "right"); say(p.when);
 
   // ---- everything else sits at the bottom, one part under another. With a photo it's kept
-  // small, so you can see the photo.
-  const spans = !!(p.week || p.month), foot: Part[] = [];
+  // small, so you can see the photo. If it won't all fit, it's set again smaller, and then
+  // without the note.
+  const inks = { ...k, soft, block, rule, text };
+  let parts: Part[] = [];
+  for (const squeeze of [0, 1, 2]) { const l = layout(c, p, { words: o.words?.trim() || "", extras: o.extras || [], photo: !!photo, room, squeeze }, inks); parts = l.parts; said.splice(2, said.length, ...l.said); if (l.fits) break; }
+  let y = bottom - tall(parts) + parts[parts.length - 1].gap;
+  for (const x of parts) { x.draw(y); y += x.h + x.gap; }
+  return said.join(". ") + ".";
+}
+
+/** Work out every part, from the big words down to your own words, and whether it all fits. */
+function layout(c: Pen, p: Poster, o: { words: string; extras: Figure[]; photo: boolean; room: number; squeeze: number }, k: Inks): { parts: Part[]; said: string[]; fits: boolean } {
+  const { photo, room, squeeze } = o, { text } = k, spans = !!(p.week || p.month), foot: Part[] = [], said: string[] = [], say = (...t: string[]) => { said.push(t.filter(Boolean).join(" ").replace(/\.$/, "")); };
   const figures = (all: Figure[]) => {
     if (!all.length) return;
-    const each = WIDE / Math.max(3, all.length), px = Math.min(photo ? 76 : 96, ...all.map((f) => sizeFor(c, f.value, each - 46)));
-    c.font = bigFont(px); const cap = capHeight(c);
-    foot.push({ h: cap + 52, gap: 40, draw: (y) => all.forEach((f, i) => {
+    const each = WIDE / Math.max(3, all.length), px = Math.min(squeeze ? 64 : photo ? 76 : 96, ...all.map((f) => sizeFor(c, f.value, each - 46))), small = all.length > 3 || squeeze ? 28 : 31, step = Math.round(small * 1.15);
+    c.font = bigFont(px); const cap = capHeight(c); c.font = textFont(small, 500);
+    const labels = all.map((f) => wrap(c, f.label.replace(/(down|up) (?=\d)/, "$1\u00a0").replace("heart rate", "heart\u00a0rate"), each - 24, 2)), deep = Math.max(...labels.map((l) => l.length));
+    foot.push({ h: cap + 20 + step * deep, gap: squeeze ? 30 : 40, draw: (y) => all.forEach((f, i) => {
       const left = SIDE + each * i;
       c.font = bigFont(px); text(f.value, left + c.measureText(f.value).actualBoundingBoxLeft, y + cap, k.ink);
-      let small = 31; c.font = textFont(small, 500); while (small > 22 && c.measureText(f.label).width > each - 34) c.font = textFont(--small, 500);
-      text(f.label, left, y + cap + 44, soft);
+      c.font = textFont(small, 500); labels[i].forEach((l, n) => text(l, left, y + cap + 13 + small + n * step, k.soft));
     }) });
   };
-  const all = [...p.figures, ...(o.extras || [])];
-  if (all.length > 4) { figures(p.figures); figures(o.extras || []); } else figures(all);
-  const words = (t: string | undefined, px: number, fill: string) => {
-    if (!t?.trim()) return;
-    c.font = textFont(px, 500); const lines = wrap(c, t.trim(), WIDE, 3), step = Math.round(px * 1.32);
+  const all = [...p.figures, ...o.extras];
+  if (all.length > 4) { figures(p.figures); figures(o.extras); } else figures(all);
+  const atFigures = foot.length;   // the list of lifts goes after the figures, before any words
+  /** `oneLine` lets it shrink a little rather than run on to a second line. */
+  const words = (t: string, px: number, fill: string, oneLine = false) => {
+    if (!t) return;
+    c.font = textFont(px, 500); if (oneLine) { const w = c.measureText(t).width; if (w > WIDE && w * 27 / px <= WIDE) px = Math.floor(px * WIDE / w); c.font = textFont(px, 500); }
+    const lines = wrap(c, t, WIDE, 3), step = Math.round(px * 1.32);
     foot.push({ h: lines.length * step - (step - px), gap: 36, draw: (y) => { c.font = textFont(px, 500); lines.forEach((l, i) => text(l, SIDE, y + px * 0.8 + i * step, fill)); } });
   };
-  const atFigures = foot.length;   // the list of lifts goes after the figures, before any words
-  words(p.note, 34, soft); words(o.words, 44, k.ink);
+  const note = (squeeze < 2 && p.note) || "";
+  words(note, squeeze ? 30 : 34, k.soft, true); words(o.words, squeeze ? 38 : 44, k.ink);
 
-  // How much the week or the month needs, and how many lifts that leaves room for.
-  const least = p.week ? 430 : p.month ? 48 + Math.ceil((p.month.gap + p.month.days.length) / 7) * 76 : 0, bigMost = photo ? 130 : 250;
-  let rows = p.lines, high = 78;
-  if (spans) { rows = photo ? [] : rows.slice(0, 3); while (rows.length && room - tall(foot) - bigMost - 52 - least - 48 < rows.length * high + 60) rows = rows.slice(0, -1); }
-  else { const most = photo ? 3 : 7; if (rows.length > most) { const chosen = [...rows].sort((a, b) => Number(!!b.best) - Number(!!a.best)).slice(0, most - 1); rows = rows.filter((l) => chosen.includes(l)); } }
+  // How many of the lifts there's room for. A week or a month needs its chart first.
+  const wide = photo ? WIDE * (p.lines.length && !spans ? 0.8 : 0.6) : WIDE, below = tall(foot), ROW = 74;
+  const monthRows = p.month ? Math.ceil((p.month.gap + p.month.days.length) / 7) : 0, chart = p.week ? 430 : p.month ? 48 + monthRows * 76 : 0, bigMost = photo || squeeze ? 130 : 250, bigLeast = photo ? 230 : 200;
+  let rows = p.lines;
+  const fewer = (n: number) => { const chosen = [...p.lines].sort((x, y) => Number(!!y.best) - Number(!!x.best)).slice(0, n); rows = p.lines.filter((l) => chosen.includes(l)); };
+  const deep = () => (rows.length ? (rows.length + (p.lines.length > rows.length ? 0.7 : 0)) * (spans ? 78 : ROW) + 36 : 0);
+  const most = spans ? (photo ? 0 : 3) : photo ? 3 : 7; if (rows.length > most) fewer(spans ? most : most - 1);
+  while (rows.length > (spans ? 0 : 1) && room - below - deep() - 52 < (spans ? bigMost + chart + 72 : bigLeast)) fewer(rows.length - 1);
   const left = p.lines.length - rows.length, more = rows.length && left ? 0.7 : 0;
 
   // ---- the big words: as big as the space allows
   const head: Part[] = [];
   let banner = 0;
-  const wide = photo ? WIDE * (p.lines.length && !spans ? 0.8 : 0.6) : WIDE;
   if (p.banner) {
     const t = p.banner.toUpperCase(), px = sizeFor(c, t, wide - 56); c.font = bigFont(px); const cap = capHeight(c); banner = cap + 44; say(p.banner);
     head.push({ h: banner, gap: GAP, draw: (y) => { box(c, SIDE, y, wide, banner, 12, k.hot); c.font = bigFont(px); text(t, SIDE + 28 + c.measureText(t).actualBoundingBoxLeft, y + 22 + cap, k.onHot); } });
   }
-  const spare = room - tall(foot) - (banner && banner + GAP) - 40, forWords = spans ? bigMost : photo ? (rows.length ? 230 : 560) : rows.length ? Math.max(200, Math.min(440, spare - 90 - (rows.length + more) * 76)) : spare - 44;
-  const t = stack(c, p.name, p.big, wide, forWords); for (const words of [p.name, ...p.big]) say(words);
+  const spare = room - below - (banner && banner + GAP) - 40, forWords = spans ? bigMost : photo ? (rows.length ? bigLeast : Math.min(560, spare - 44)) : rows.length ? Math.max(bigLeast, Math.min(440, spare - deep() - 54)) : spare - 44;
+  const t = stack(c, p.name, p.big, wide, forWords); for (const x of [p.name, ...p.big]) say(x);
   head.push({ h: t.h, gap: rows.length || spans ? 52 : 44, draw: (y) => { for (const l of t.lines) { c.font = bigFont(l.px); y += l.cap; text(l.t, SIDE + c.measureText(l.t).actualBoundingBoxLeft, y, k.ink); y += GAP; } } });
   for (const f of all) say(f.value, f.label);
 
   if (rows.length) {
-    if (!spans) high = photo ? 74 : Math.max(74, Math.min(104, (room - tall(foot) - tall(head) - 36 - 30) / (rows.length + more)));
-    const px = Math.round(high * 0.47);
+    const high = spans ? 78 : photo ? ROW : Math.max(ROW, Math.min(104, (room - below - tall(head) - 36 - 30) / (rows.length + more))), px = Math.round(high * 0.47);
     for (const l of rows) say(l.name, l.value, l.best ? "personal best" : ""); if (left) say("and " + left + " more");
+    const valueOf = (l: Line) => plain(l.value) + (l.best ? "  PB" : ""), padOf = (l: Line) => (l.best ? 24 : 0), spaceFor = (l: Line) => { c.font = bigFont(px); return WIDE - padOf(l) * 2 - c.measureText(valueOf(l)).width - 30; };
+    // Names a bit too long shrink together. Any longer and they're cut.
+    let small = Math.round(px * 0.92); for (const l of rows) { const space = spaceFor(l); c.font = textFont(small); small = Math.max(Math.round(px * 0.74), Math.min(small, Math.floor(small * space / c.measureText(l.name).width))); }
     foot.splice(atFigures, 0, { h: (rows.length + more) * high, gap: 36, draw: (y) => {
       rows.forEach((l, i) => {
-        const top = y + i * high, mid = top + high / 2, pad = l.best ? 24 : 0, ink = l.best ? k.onHot : k.ink;
-        if (l.best) box(c, SIDE, top + 4, WIDE, high - 8, 12, k.hot); else if (i && !rows[i - 1].best) { c.fillStyle = rule; c.fillRect(SIDE, top - 1, WIDE, 2); }
-        c.font = bigFont(px); const value = plain(l.value) + (l.best ? "  PB" : ""), w = c.measureText(value).width, base = mid + capHeight(c) / 2;
-        text(value, W - SIDE - pad, base, ink, "right");
-        c.font = textFont(Math.round(px * 0.92)); text(cut(c, l.name, WIDE - pad * 2 - w - 30), SIDE + pad, base, ink);
+        const top = y + i * high, mid = top + high / 2, pad = padOf(l), ink = l.best ? k.onHot : k.ink, space = spaceFor(l);
+        if (l.best) box(c, SIDE, top + 4, WIDE, high - 8, 12, k.hot); else if (i && !rows[i - 1].best) { c.fillStyle = k.rule; c.fillRect(SIDE, top - 1, WIDE, 2); }
+        c.font = bigFont(px); const base = mid + capHeight(c) / 2; text(valueOf(l), W - SIDE - pad, base, ink, "right");
+        c.font = textFont(small); text(cut(c, l.name, space), SIDE + pad, base, ink);
       });
-      if (more) { c.font = textFont(Math.round(px * 0.78), 500); text("and " + left + " more", SIDE, y + rows.length * high + high * 0.46, soft); }
+      if (more) { c.font = textFont(Math.round(px * 0.78), 500); text("and " + left + " more", SIDE, y + rows.length * high + high * 0.46, k.soft); }
     } });
   }
-  if (p.note) say(p.note); if (o.words?.trim()) say(o.words.trim());
+  for (const x of [note, o.words]) if (x) say(x);
 
-  const parts = [...head, ...foot], inks = { ...k, soft, block, rule, text };
-  if (p.week || p.month) {
-    const GAP_UNDER = 48, h = Math.min(photo ? (p.week ? 330 : 420) : p.week ? 660 : 780, room - tall(parts) + parts[parts.length - 1].gap - GAP_UNDER - 52);   // 52 = clear of the top line
-    parts.splice(head.length, 0, { gap: GAP_UNDER, ...(p.week ? weekPart(c, p.week, h, inks) : monthPart(c, p.month!, h, inks)) });
-  }
-  let y = bottom - tall(parts) + parts[parts.length - 1].gap;
-  for (const x of parts) { x.draw(y); y += x.h + x.gap; }
-  return said.join(". ") + ".";
+  const parts = [...head, ...foot], under = room - tall(parts) + parts[parts.length - 1].gap;   // what's left under the top line
+  if (!spans) return { parts, said, fits: under >= 0 };
+  const h = Math.min(photo ? (p.week ? 330 : 420) : p.week ? 660 : 780, under - 100);
+  parts.splice(head.length, 0, { gap: 48, ...(p.week ? weekPart(c, p.week, h, k) : monthPart(c, p.month!, h, k)) });
+  return { parts, said, fits: h >= (p.week ? 320 : 48 + monthRows * 58) };
 }
 
 type Inks = { ink: string; soft: string; hot: string; onHot: string; block: string; rule: string; text: (t: string, x: number, y: number, fill: string, align?: CanvasTextAlign) => void };
