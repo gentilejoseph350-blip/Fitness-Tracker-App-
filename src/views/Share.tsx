@@ -50,7 +50,11 @@ export function ShareView({ arg }: { arg: string }) {
   useEffect(() => () => { if (pic) URL.revokeObjectURL(pic.url); }, [pic]);
 
   const other = (k: ShareKind, i: string) => { setWhich({ kind: k, id: i }); setAdded([]); setWords(""); if (k !== kind && picked !== "photo") setLook(null); };
-  const share = async () => { const how = await deliverFile(pic!.file, true); if (how === "downloaded") toast("Picture saved"); };
+  const share = async () => {
+    const how = await deliverFile(pic!.file, true);
+    setError(how === "refused" ? "Your phone didn't open its share sheet. Hold your finger on the picture to save it instead." : "");
+    if (how === "downloaded") toast("Picture saved");
+  };
   const usePhoto = (img: HTMLImageElement) => { setPhoto(img); setAt(50); setLook("photo"); setChoosing(false); };
   const ready = !!pic && pic.of === wanted;
   return (

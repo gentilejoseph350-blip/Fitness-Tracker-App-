@@ -144,7 +144,7 @@ export function drawPoster(canvas: HTMLCanvasElement, p: Poster, o: { shape: Sha
     head.push({ h: banner, gap: GAP, draw: (y) => { box(c, SIDE, y, wide, banner, 12, k.hot); c.font = bigFont(px); text(t, SIDE + 28 + c.measureText(t).actualBoundingBoxLeft, y + 22 + cap, k.onHot); } });
   }
   const spare = room - tall(foot) - (banner && banner + GAP) - 40, forWords = spans ? bigMost : photo ? (rows.length ? 230 : 560) : rows.length ? Math.max(200, Math.min(440, spare - 90 - (rows.length + more) * 76)) : spare - 44;
-  const t = stack(c, p.name, p.big, wide, forWords); say(p.name, ...p.big);
+  const t = stack(c, p.name, p.big, wide, forWords); for (const words of [p.name, ...p.big]) say(words);
   head.push({ h: t.h, gap: rows.length || spans ? 52 : 44, draw: (y) => { for (const l of t.lines) { c.font = bigFont(l.px); y += l.cap; text(l.t, SIDE + c.measureText(l.t).actualBoundingBoxLeft, y, k.ink); y += GAP; } } });
   for (const f of all) say(f.value, f.label);
 

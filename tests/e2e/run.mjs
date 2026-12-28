@@ -20,7 +20,7 @@ import { serve } from "./serve.mjs";
 import { exampleData } from "../fixtures/example-data.mjs";
 import { planFile } from "../fixtures/example-plan.mjs";
 import { handle as chatApi } from "../../server/chat.js";
-import { handle as garminApi } from "../../server/garmin.js";
+import { activity, dayFigures, handle as garminApi, hrvFigures, sleepFigures } from "../../server/garmin.js";
 import { handle as readApi } from "../../server/read.js";
 
 // Playwright is installed machine-wide, not as a project dependency (keeps Vercel builds lean).
@@ -1499,7 +1499,7 @@ async function photos() {
 
 /** The app goes live before its database file has been run, so every screen has to open at every stage. */
 async function levels() {
-  const pages = ["today", "food", "coach", "plan", "progress", "progress/month", "progress/plan", "body", "photos", "lifts", "history", "review", "garmin", "settings", "fresh"];
+  const pages = ["today", "food", "coach", "plan", "progress", "progress/month", "progress/plan", "body", "photos", "lifts", "history", "review", "garmin", "settings", "fresh", "share/session", "share/best", "share/week", "share/month"];
   for (const [name, flag] of [["FAT2FIT", "oldDatabase"], ["stage 1", "noStage1"], ["stage 2", "noStage2"]]) {
     await step("before the " + name + " database file has been run, every screen still opens", async () => {
       const fake = createFakeSupabase(), db = fake.state.db, d = exampleData(USER.id, TODAY, { weeks: 3 }), old = oldData();
@@ -1606,6 +1606,82 @@ async function garmin() {
     await p.getByTestId("advice").getByRole("button", { name: "Undo" }).click(); await p.getByText("Rework the week you missed").waitFor(); await expectSaved(p); assert.ok(odb.plan_changes[0].undone_at);
     await c2.close();
   });
+}
+
+/** The pictures you share: the right size and shape, handed to the phone, and private things only
+    on them once you've added them. */
+async function sharing() {
+  const SUNDAY = "2027-03-21", MONDAY = add(SUNDAY, -6), d = exampleData(USER.id, SUNDAY), fake = createFakeSupabase(), db = fake.state.db, files = fake.state.files, now = new Date(SUNDAY + "T13:20:00Z");
+  for (const [t, rows] of Object.entries(d.rows)) db[t].push(...rows);
+  const uid = (n, i) => n + "0000000-0000-4000-8000-" + String(i).padStart(12, "0"), figures = (x) => ({ ...dayFigures(x.summary), ...sleepFigures(x.sleep), ...hrvFigures(x.hrv) });
+  [...d.days].forEach(([day, x], i) => db.garmin_days.push({ id: uid(5, i), user_id: USER.id, day, data: figures(x), created_at: day + "T09:00:00Z" }));
+  d.activities.forEach((a, i) => { const x = activity(a); db.garmin_activities.push({ id: uid(6, i), user_id: USER.id, garmin_id: x.garminId, day: x.date, data: x.data, workout_id: null, link_by: "", created_at: x.date + "T21:00:00Z" }); });
+  db.user_settings.push({ user_id: USER.id, coach_notes: "", prefs: { garmin: { lastSyncAt: now.toISOString(), keyEnds: null } }, updated_at: now.toISOString() });
+  db.workouts.find((w) => w.plan_session_key === "legs-a@" + MONDAY).notes = "Knee was sore";
+  const shotId = uid(7, 1); db.progress_photos.push({ id: shotId, user_id: USER.id, taken_on: add(SUNDAY, -3), pose: "front", path: USER.id + "/" + shotId + ".jpg", width: 960, height: 1280, bytes: 1000, created_at: add(SUNDAY, -3) + "T09:00:00Z" });
+  fake.state.clock = () => +now;
+  const { ctx, page } = await newPhone(fake);
+  // A stand-in for the iPhone's share sheet. It keeps what it was given, or behaves as told.
+  await page.addInitScript(() => { window.sheet = { got: [], refuse: "" }; navigator.canShare = (x) => !!x.files?.length; navigator.share = async (x) => { if (sheet.refuse) throw new DOMException("no", sheet.refuse); sheet.got.push(x); }; });
+  const go = async (to) => { await page.goto(BASE + "/#/" + to); await page.waitForTimeout(60); }, poster = page.getByTestId("poster"), ready = () => page.locator('[data-testid="share"]:not([disabled])').waitFor(), says = async () => { await ready(); return poster.getAttribute("alt"); };
+  /** Tap Share, and read the very file the phone was handed: its size, and the colour near the top, at the left edge and near the bottom. */
+  const send = async () => { await ready(); await page.getByTestId("share").click(); return page.evaluate(async () => { const x = sheet.got.pop(), f = x.files[0], b = await createImageBitmap(f), c = new OffscreenCanvas(b.width, b.height), g = c.getContext("2d"); g.drawImage(b, 0, 0); return { with: Object.keys(x), n: x.files.length, name: f.name, type: f.type, size: [b.width, b.height], bytes: f.size, at: [[0.5, 0.02], [0.03, 0.3], [0.5, 0.985]].map(([x, y]) => [...g.getImageData(b.width * x, b.height * y, 1, 1).data].slice(0, 3)) }; }); };
+  const near = (a, b, by = 6) => a.every((x, i) => Math.abs(x - b[i]) <= by), DARK = [13, 18, 32], YELLOW = [255, 225, 77];
+  await page.clock.setFixedTime(now); await login(page); await page.getByTestId("pick").waitFor(); files.set(USER.id + "/" + shotId + ".jpg", { bytes: await picture(page, "#30b060"), type: "image/jpeg", at: add(SUNDAY, -3) + "T10:00:00Z" });
+
+  await step("sharing: a finished session becomes a story picture, and goes to the share sheet as that picture alone", async () => {
+    await go("session/" + encodeURIComponent("legs-a@" + MONDAY)); await page.getByTestId("to-share").click(); await page.getByRole("heading", { name: "Share" }).waitFor();
+    assert.equal(await says(), "FAT2FIT. Mon 15 Mar. Legs A. 60 minutes. 3 sets. 1.7 tonnes lifted. Back squat 100 kg × 6 personal best.");
+    const x = await send(); assert.deepEqual([x.with, x.n, x.name, x.type, x.size], [["files"], 1, "fat2fit-legs-a-2027-03-15.png", "image/png", [1080, 1920]]); assert.ok(near(x.at[0], DARK) && near(x.at[2], DARK)); assert.ok(x.bytes < 1000000);
+    await shot(page, "80-share-session"); await noSidewaysScroll(page);
+  });
+
+  await step("sharing: heart rate and calories only go on once you tap them, and not on the next picture", async () => {
+    assert.doesNotMatch(await says(), /heart|kcal|knee/i); await page.getByTestId("add-hr").click(); assert.match(await says(), /128 average heart rate/); assert.doesNotMatch(await says(), /kcal/);
+    await page.getByTestId("share-words").fill("Nine weeks in"); assert.match(await says(), /Nine weeks in\.$/);
+    await page.getByTestId("share-which").selectOption({ index: 1 }); assert.match(await says(), /^FAT2FIT\. Tue 16 Mar\. Fitness class/); assert.doesNotMatch(await says(), /heart|Nine weeks/); assert.equal(await page.getByTestId("share-words").inputValue(), "");
+    await page.getByRole("button", { name: "Week", exact: true }).click(); assert.match(await says(), /15 to 21 Mar\. \d sessions/); assert.doesNotMatch(await says(), /weight|sleep|heart|steps|kcal/);
+    await page.getByTestId("add-weight").click(); assert.match(await says(), /8\d\.\d kg my weight/); await page.getByRole("button", { name: "Month", exact: true }).click(); assert.doesNotMatch(await says(), /my weight/);
+    assert.ok(!JSON.stringify(db.user_settings).includes("Nine weeks"), "none of it is kept");
+  });
+
+  await step("sharing: it can't be sent until the picture shows what you chose", async () => {
+    const early = await page.evaluate(() => { const i = document.querySelector('[data-testid="share-words"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, "New words"); i.dispatchEvent(new Event("input", { bubbles: true })); return new Promise((r) => requestAnimationFrame(() => r(document.querySelector('[data-testid="share"]').disabled))); });
+    assert.equal(early, true); assert.match(await says(), /New words\.$/);
+  });
+
+  await step("sharing: a personal best in yellow, a post in the right shape, and closing the share sheet is fine", async () => {
+    await go("lifts"); await page.getByTestId("to-share").click(); await page.waitForTimeout(60); assert.match(await says(), /Personal best\. .* Before: /); await shot(page, "81-share-best");
+    let x = await send(); assert.ok(near(x.at[0], YELLOW)); assert.deepEqual(x.size, [1080, 1920]);
+    await page.getByRole("button", { name: "Post", exact: true }).click(); await page.getByRole("button", { name: "Dark", exact: true }).click(); x = await send(); assert.deepEqual(x.size, [1080, 1350]); assert.ok(near(x.at[0], DARK));
+    await page.evaluate(() => { sheet.refuse = "AbortError"; }); await page.getByTestId("share").click(); await page.waitForTimeout(50); assert.equal(await page.getByRole("alert").count(), 0);
+    await page.evaluate(() => { sheet.refuse = "NotAllowedError"; }); await page.getByTestId("share").click(); await page.getByRole("alert").getByText(/Hold your finger on the picture to save it/).waitFor();
+    await page.evaluate(() => { sheet.refuse = ""; }); await send(); assert.equal(await page.getByRole("alert").count(), 0);
+  });
+
+  await step("sharing: your own photo behind it, from the phone or your progress photos, and no copy is kept", async () => {
+    const kept = files.size; await page.getByRole("button", { name: "Photo", exact: true }).click(); await pickPhoto(page, "share-photo", await picture(page, "#d04040", 1, 2400, 1800)); await page.getByTestId("photo-at").waitFor();
+    let x = await send(); assert.equal(x.type, "image/jpeg"); assert.match(x.name, /\.jpg$/); assert.deepEqual(x.size, [1080, 1350]); assert.ok(x.at[1][0] > 120 && x.at[1][0] > x.at[1][1] * 1.6, "the photo shows: " + x.at[1]); assert.ok(x.at[2].every((v) => v < 60), "dark behind the words: " + x.at[2]);
+    await page.getByRole("button", { name: "Story", exact: true }).click(); await page.getByRole("button", { name: "Photo", exact: true }).click(); await page.getByTestId("share-progress-photo").click(); await page.getByRole("dialog").waitFor({ state: "detached" });
+    x = await send(); assert.deepEqual(x.size, [1080, 1920]); await shot(page, "82-share-photo");
+    assert.equal(files.size, kept); assert.equal(db.progress_photos.length, 1); assert.ok(!(await onPhone(page)).copy.some((c) => JSON.stringify(c).includes("data:image")));
+    await page.getByRole("button", { name: "Dark", exact: true }).click(); assert.ok(near((await send()).at[0], DARK), "the photo comes off again");
+  });
+
+  await step("sharing: from Progress, the weekly check-in and Today, and every kind fits a small phone", async () => {
+    await go("progress/month"); await page.getByTestId("to-share").click(); assert.match(await says(), /March 2027\. \d+ sessions/); await shot(page, "83-share-month");
+    await go("review"); await page.getByTestId("to-share").click(); await page.waitForTimeout(60); assert.match(await says(), /15 to 21 Mar/); await shot(page, "84-share-week");
+    await go("progress/plan"); await page.getByTestId("period").waitFor(); assert.equal(await page.getByTestId("to-share").count(), 0);
+    await go("today"); await page.getByTestId("watch-found").getByRole("button", { name: "Log it" }).click(); await page.getByRole("button", { name: /^Log it as football/ }).click(); await page.getByText("Football done, 62 min").waitFor(); await page.getByRole("link", { name: "Share Football" }).click(); assert.match(await says(), /Football\. 62 min\. 5\.2 km\./);
+    await page.setViewportSize({ width: 320, height: 568 }); for (const kind of ["session", "best", "week", "month"]) { await go("share/" + kind); await page.reload(); await ready(); await noSidewaysScroll(page); }
+  });
+
+  await step("sharing: with no signal, no personal best is claimed from half the history", async () => {
+    await page.setViewportSize({ width: 390, height: 844 }); await go("today"); await expectSaved(page).catch(() => {}); await until("copy on the phone", async () => (await onPhone(page)).copy.length === 1);
+    fake.state.offline = true; await go("share/best"); await page.reload(); await page.getByText(/Personal bests need your whole history/).waitFor(); assert.equal(await page.getByTestId("share").count(), 0);
+    await page.getByRole("button", { name: "Session", exact: true }).click(); assert.doesNotMatch(await says(), /personal best/);
+  });
+  await ctx.close();
 }
 
 async function backup() {
@@ -1748,7 +1824,7 @@ async function redeploy() {
 }
 
 try {
-  const parts = { training, noSignal, fixing, planning, byHand, fresh, failures, theCoach, food, body, photos, levels, garmin, backup, redeploy };
+  const parts = { training, noSignal, fixing, planning, byHand, fresh, failures, theCoach, food, body, photos, levels, garmin, sharing, backup, redeploy };
   const only = process.env.PART?.split(",") || Object.keys(parts), odd = only.find((n) => !parts[n]);
   if (odd) throw new Error("No part called " + odd);
   const results = await Promise.allSettled(only.map((n) => parts[n]()));

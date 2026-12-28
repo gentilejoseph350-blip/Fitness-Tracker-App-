@@ -82,13 +82,14 @@ export async function packExport(data: ExportFile, progress: (words: string) => 
 
 /** Hand the file to the user. On iPhone the share sheet ("Save to Files") is the reliable
     route from a home-screen app; elsewhere a normal download. Must be called from a tap.
-    A picture goes without a title, because some apps post that instead of the picture. */
-export async function deliverFile(file: File, isPicture = false): Promise<"shared" | "downloaded" | "cancelled"> {
+    A picture goes without a title, because some apps post that instead of the picture. If the
+    phone won't open the sheet, a picture isn't downloaded either: it's on screen to be saved. */
+export async function deliverFile(file: File, isPicture = false): Promise<"shared" | "downloaded" | "cancelled" | "refused"> {
   const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
   if ((isApple || (isPicture && navigator.maxTouchPoints > 0)) && nav.canShare && nav.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], ...(isPicture ? {} : { title: file.name }) }); return "shared"; }
-    catch (e) { if ((e as Error).name === "AbortError") return "cancelled"; /* fall through to download */ }
+    catch (e) { if ((e as Error).name === "AbortError") return "cancelled"; if (isPicture) return "refused"; /* otherwise fall through to download */ }
   }
   const url = URL.createObjectURL(file);
   const a = document.createElement("a");
