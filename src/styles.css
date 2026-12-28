@@ -326,7 +326,7 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 .sendbtn:disabled { background: var(--raised); color: var(--muted); }
 .sendbtn.hearing { background: var(--bad); color: #2A0B08; animation: hear 1.4s ease-in-out infinite; }
 @keyframes hear { 50% { box-shadow: 0 0 0 9px rgb(255 122 112 / .22); } }
-.chips { flex-basis: 100%; min-width: 0; margin: 0 -16px; padding: 0 16px; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.chips { flex: 0 0 calc(100% + 32px); margin: 0 -16px; padding: 0 16px; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 .chips::-webkit-scrollbar { display: none; }
 .chips button { flex: none; min-height: 40px; padding: 8px 14px; border: 0; border-radius: 20px; background: var(--raised); font-size: 14px; white-space: nowrap; }
 .coach { padding-bottom: 108px; }

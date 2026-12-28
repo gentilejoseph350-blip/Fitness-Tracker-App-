@@ -35,7 +35,7 @@ export function TodayView() {
       </header>
       {Store.needsStage2() && <UpdateNeeded />}
       {!plan && !Store.needsUpdate() && <NoPlan />}
-      {!plan && <NoPlanSession today={today} onExtra={() => setExtra(true)} />}
+      {!plan && !Store.needsUpdate() && <NoPlanSession today={today} onExtra={() => setExtra(true)} />}
       {homeParts().filter((p) => p.shown).map((p) => <Fragment key={p.id}>{PARTS[p.id]()}</Fragment>)}
       <ExportReminder today={today} />
       <button className="btn quiet" data-testid="arrange" onClick={() => setArranging(true)}>Change this screen</button>

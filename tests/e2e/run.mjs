@@ -5,7 +5,7 @@
    made-up data. The chat's own server code (server/chat.js) runs for real.
 
    The parts don't depend on each other (each has its own database), so they run side by
-   side. SHOTS=<folder> also saves a picture of each screen. PART=<name> runs one part. */
+   side. SHOTS=<folder> also saves a picture of each screen. PART=<name>,<name> runs just those. */
 import { createRequire } from "node:module";
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
@@ -104,16 +104,16 @@ const pickFile = async (page, testId, name, text) => page.getByTestId(testId).se
 const noSidewaysScroll = async (page) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "page scrolls sideways");
 const open = async (page, key, date) => { await page.goto(BASE + "/#/session/" + encodeURIComponent(key + "@" + date)); };
 
-/** Its own database (with the old session in it), and a phone. `ready` = signed in, plan loaded. */
-async function world(ready = true) {
+/** Its own database (with the old session in it), and a phone. `ready` = signed in. */
+async function world(ready = true, withPlan = ready) {
   const fake = createFakeSupabase(), db = fake.state.db, old = oldData();
   db.workouts.push(...structuredClone(old.workouts)); db.sets.push(...structuredClone(old.sets));
-  if (ready) {
+  if (withPlan) {
     const { plan } = JSON.parse(planFile(PLAN_START));
     db.plans.push({ id: plan.id, user_id: USER.id, name: plan.name, starts_on: plan.startsOn, ends_on: plan.endsOn, doc: plan, activated_at: PLAN_START + "T08:00:00Z", created_at: PLAN_START + "T08:00:00Z" });
   }
   const { ctx: phone, page } = await newPhone(fake);
-  if (ready) { await login(page); await page.getByTestId("pick").waitFor(); }
+  if (ready) { await login(page); await page.getByTestId(withPlan ? "pick" : "log-extra").waitFor(); }
   return {
     fake, db, old, phone, page,
     session: (key, date) => db.workouts.find((w) => w.plan_session_key === key + "@" + date),
@@ -160,7 +160,7 @@ async function training() {
     fake.state.oldDatabase = false;
     await page.goto(BASE + "/#/today");
     await page.getByRole("button", { name: "Check again" }).click();
-    await page.getByText("Load your training plan").waitFor();
+    await page.getByText("You don't have a plan yet").waitFor();
     await pickFile(page, "plan-file", "x.json", "{}");
     await page.getByText("That isn't a FAT2FIT plan file.").waitFor();
     assert.equal(db.plans.length, 0);
@@ -680,6 +680,135 @@ async function planning() {
   });
 }
 
+/** Changing the plan and the Today screen by hand, and sessions that aren't in the plan. */
+async function byHand() {
+  const { db, page, session, setsIn } = await world();
+  const answers = []; page.on("dialog", (d) => { answers.push(d.message()); return d.accept(); });
+  const dialog = page.getByRole("dialog"), live = () => db.plan_changes.filter((c) => !c.undone_at).map((c) => c.kind);
+  const undoAll = async () => { await page.goto(BASE + "/#/plan"); for (;;) { const b = page.getByTestId("plan-changes").getByRole("button", { name: "Undo" }); if (!(await b.count())) break; await b.first().click(); await expectSaved(page); } assert.deepEqual(live(), []); };
+
+  await step("Today screen: move a part, hide a part, and it's remembered", async () => {
+    await page.getByTestId("arrange").click();
+    await page.getByRole("button", { name: "Move Weight up" }).click();
+    await page.getByRole("switch", { name: "Show This fortnight" }).click();
+    await shot(page, "55-arrange", false);
+    await dialog.getByRole("button", { name: "Done" }).click(); await expectSaved(page);
+    assert.deepEqual(db.user_settings[0].prefs.home, { order: ["targets", "session", "block", "weight", "checkin"], hidden: ["block"] });
+    await page.reload(); await page.getByTestId("pick").waitFor();
+    assert.equal(await page.getByText("of 10 sessions").count(), 0);
+    await page.getByTestId("arrange").click(); await page.getByRole("switch", { name: "Show This fortnight" }).click(); await dialog.getByRole("button", { name: "Done" }).click();
+    await page.getByText("of 10 sessions").waitFor(); await expectSaved(page);
+  });
+
+  await step("short on time: says what stays and what goes, changes today only, and can be put back", async () => {
+    await open(page, "push", TODAY);
+    await page.getByTestId("short").click();
+    await dialog.getByRole("button", { name: "20 min" }).click(); await dialog.getByRole("button", { name: "Lighter" }).click();
+    await page.getByTestId("short-preview").getByText(/Bench press, 2 × 6–8/).waitFor(); await page.getByTestId("short-preview").getByText(/Leaves out .*Lateral raise/).waitFor();
+    await shot(page, "56-short", false);
+    await page.getByTestId("short-confirm").click(); await page.getByText(/changed for today/).waitFor(); await expectSaved(page);
+    assert.equal(await page.getByTestId("ex-raise").count(), 0);
+    await open(page, "push", add(TODAY, 1)); await page.getByTestId("ex-raise").waitFor();
+    await open(page, "push", TODAY); await page.getByTestId("short").click(); await dialog.getByRole("button", { name: "Put it back to normal" }).click();
+    await page.getByTestId("ex-raise").waitFor(); await expectSaved(page); assert.deepEqual(live(), []);
+  });
+
+  await step("add a session, give it an exercise, change its details, take it out", async () => {
+    await page.goto(BASE + "/#/plan"); await page.getByTestId("add-session").click();
+    await page.getByTestId("ss-name").fill("Push"); await page.getByTestId("ss-save").click(); await dialog.getByText("There's already a session called Push.").waitFor();
+    await page.getByTestId("ss-name").fill("Arms"); await page.getByTestId("ss-minutes").fill("30"); await dialog.getByRole("button", { name: "Fri" }).click();
+    await shot(page, "57-add-session", false);
+    await page.getByTestId("ss-save").click(); await dialog.waitFor({ state: "detached" }); await expectSaved(page);
+    await page.goto(BASE + "/#/plan/arms"); await page.getByText("30 min, 1 a week, Fri").waitFor();
+    await page.getByTestId("add-exercise").click(); await page.getByTestId("swap-name").fill("Hammer curl"); await page.getByTestId("swap-confirm").click(); await page.getByText("Hammer curl").first().waitFor(); await expectSaved(page);
+    await page.getByTestId("edit-session").click(); await page.getByTestId("ss-often").fill("4"); await dialog.getByRole("button", { name: "Fri" }).click(); await page.getByTestId("ss-save").click();
+    await page.getByText("30 min, 2 a week, any day").waitFor(); await expectSaved(page);
+    assert.deepEqual(live(), ["add_session", "add_exercise", "set_session"]);
+    await page.getByTestId("edit-session").click(); await page.getByTestId("ss-remove").click();
+    assert.match(answers.at(-1), /Take Arms out of your plan from today\? Everything you've logged stays/);
+    await page.getByTestId("add-session").waitFor(); assert.equal(await page.getByText("Arms", { exact: true }).count(), 0);
+    await expectSaved(page); await undoAll();
+  });
+
+  await step("phases: make one longer and the rest move along; add one; remove one", async () => {
+    const plan = db.plans[0].doc;
+    await page.getByTestId("phase-one").click(); await page.getByTestId("phase-to").fill(add(plan.phases[0].to, 7));
+    await dialog.getByText(/keep their length and move too/).waitFor();
+    await page.getByTestId("phase-name").fill("Build"); await page.getByTestId("phase-kcal").fill("2450"); await page.getByTestId("phase-fat").fill("80");
+    await shot(page, "58-phase", false);
+    await page.getByTestId("phase-save").click(); await dialog.waitFor({ state: "detached" }); await expectSaved(page);
+    const now = () => db.plan_changes.at(-1).payload.phases;
+    assert.deepEqual(now().map((f) => [f.name, f.from, f.to]), [["Build", plan.phases[0].from, add(plan.phases[0].to, 7)], ["Short week", add(plan.phases[1].from, 7), add(plan.phases[1].to, 7)], ["Phase two", add(plan.phases[2].from, 7), add(plan.phases[2].to, 7)]]);
+    assert.deepEqual([now()[0].kcal, now()[0].fat], [2450, 80]);
+    await page.getByTestId("add-phase").click(); await page.getByTestId("phase-name").fill("Holiday"); await page.getByTestId("phase-kcal").fill("1200"); await page.getByTestId("phase-save").click();
+    await dialog.getByText(/speak to your GP or a dietitian/).waitFor(); await page.getByTestId("phase-kcal").fill("2700"); await page.getByTestId("phase-save").click(); await dialog.waitFor({ state: "detached" }); await expectSaved(page);
+    assert.deepEqual([now().length, now()[3].name, now()[3].from], [4, "Holiday", add(plan.endsOn, 8)]);
+    await page.getByTestId("phase-short").click(); await dialog.getByRole("button", { name: "Remove this phase" }).click(); await dialog.waitFor({ state: "detached" }); await expectSaved(page);
+    assert.deepEqual(now().map((f) => f.name), ["Build", "Phase two", "Holiday"]); assert.equal(now()[1].from, add(now()[0].to, 1));
+    await page.getByTestId("edit-rules").click(); await page.getByTestId("rules-text").fill("Sleep first.\nNo phones at the gym."); await page.getByTestId("rules-save").click(); await page.getByText("No phones at the gym.").waitFor(); await expectSaved(page);
+    await shot(page, "59-plan-edited"); await undoAll(); await page.getByText("Phase one").first().waitFor();
+  });
+
+  await step("something that isn't in the plan: logged, in History, and not counted towards the plan", async () => {
+    await page.goto(BASE + "/#/today"); await page.getByTestId("pick").click(); await page.getByTestId("pick-extra").click();
+    await page.getByTestId("extra-name").fill("5-a-side"); await dialog.getByRole("button", { name: "Class or sport" }).click(); await shot(page, "60-extra", false);
+    await page.getByTestId("extra-go").click(); await page.getByText(/not in your plan/).waitFor();
+    await page.getByTestId("minutes").fill("60"); await page.goto(BASE + "/#/today"); await page.getByRole("heading", { name: "5-a-side" }).waitFor(); await page.getByTestId("start").click();
+    await page.getByTestId("toggle-done").click(); await page.getByText("5-a-side done, 60 min").waitFor(); await expectSaved(page);
+    const w = db.workouts.find((x) => x.title === "5-a-side");
+    assert.deepEqual([w.plan_version, w.minutes, w.completed, w.session_type], ["extra", 60, true, "class"]);
+    await page.getByText("0 of 10 sessions").waitFor();
+    await page.goto(BASE + "/#/progress"); await page.getByTestId("to-history").click(); await page.getByRole("link", { name: /5-a-side/ }).click(); await page.getByText(/not in your plan/).waitFor();
+    // A weights session of your own: exercises go into it, and only it.
+    await page.goto(BASE + "/#/today"); await page.getByTestId("pick").click(); await page.getByTestId("pick-extra").click(); await page.getByTestId("extra-name").fill("Arms"); await page.getByTestId("extra-go").click();
+    await page.getByRole("button", { name: "Add an exercise" }).click(); await page.getByTestId("swap-name").fill("Curl"); await dialog.getByText("Goes in this session only.").waitFor(); await page.getByTestId("swap-confirm").click();
+    await page.getByRole("heading", { name: "Curl" }).waitFor();
+    await page.getByRole("textbox", { name: "Curl set 1 weight" }).fill("12"); await page.getByRole("textbox", { name: "Curl set 1 reps" }).fill("10"); await page.getByRole("button", { name: "Set 1 done" }).click(); await expectSaved(page);
+    const arms = db.workouts.find((x) => x.title === "Arms"); assert.equal(Number(setsIn(arms, "Curl")[0].weight_kg), 12); assert.deepEqual(live(), []); assert.equal(session("push", TODAY), undefined);
+    for (const name of ["plan", "plan/push", "today", "coach", "fresh"]) { await page.setViewportSize({ width: 320, height: 640 }); await page.goto(BASE + "/#/" + name); await page.waitForTimeout(80); await noSidewaysScroll(page); }
+  });
+}
+
+/** Using the app with no plan, clearing practice data, and going back to an earlier plan. */
+async function fresh() {
+  const { db, page, assertOldDataUntouched } = await world(true, false);
+  const answers = []; let accept = true; page.on("dialog", (d) => { answers.push(d.message()); return accept ? d.accept() : d.dismiss(); });
+
+  await step("no plan yet: says how to get one, and sessions, food and weight still work", async () => {
+    await page.getByText("You don't have a plan yet").waitFor(); await shot(page, "61-no-plan");
+    await page.getByTestId("log-extra").click(); await page.getByTestId("extra-name").fill("Practice run"); await page.getByTestId("extra-go").click();
+    await page.getByTestId("minutes").fill("25"); await page.getByTestId("toggle-done").click(); await page.getByText("Practice run done, 25 min").waitFor();
+    await page.getByTestId("bodyweight-input").fill("83"); await page.getByTestId("bodyweight-log").click(); await page.getByText(/last: 83 kg/).waitFor();
+    await page.goto(BASE + "/#/add/lunch@" + TODAY); await page.getByTestId("food-search").fill("banana"); await page.getByTestId("food-plus").first().click(); await expectSaved(page);
+    assert.deepEqual([db.workouts.length, db.bodyweight.length, db.food_entries.length], [2, 1, 1]);
+    for (const name of ["plan", "coach", "progress", "food", "history", "settings"]) { await page.goto(BASE + "/#/" + name); await page.waitForTimeout(80); await noSidewaysScroll(page); }
+    await page.goto(BASE + "/#/plan"); await pickFile(page, "plan-file", "plan.json", planFile(PLAN_START)); await page.getByTestId("plan-load").click(); await page.getByText("Get stronger.").waitFor(); await expectSaved(page);
+  });
+
+  await step("start fresh: names exactly what goes, asks, and leaves the rest alone", async () => {
+    db.bodyweight.push({ id: "66666666-0000-4000-8000-000000000001", user_id: USER.id, measured_on: YESTERDAY, weight_kg: 84 }); await page.reload();
+    await page.goto(BASE + "/#/settings"); await page.getByTestId("start-fresh").click();
+    await page.getByText("2 weigh-ins").waitFor(); await page.getByTestId("fresh-date").fill(YESTERDAY); await page.getByText("1 weigh-in").waitFor();
+    await page.getByTestId("fresh-date").fill(TODAY); await page.getByTestId("fresh-food").uncheck(); await shot(page, "62-fresh");
+    accept = false; await page.getByTestId("fresh-go").click();
+    assert.equal(answers.at(-1), "Delete 1 session and 2 weigh-ins? This can't be undone."); assert.equal(db.bodyweight.length, 2, "said no: nothing deleted");
+    accept = true; await page.getByTestId("fresh-go").click(); await page.getByTestId("fresh-says").getByText("Cleared. 1 session and 2 weigh-ins deleted.").waitFor();
+    assert.deepEqual([db.workouts.length, db.bodyweight.length, db.food_entries.length, db.plans.length], [1, 0, 1, 1]);
+    assertOldDataUntouched();
+    await page.goto(BASE + "/#/history"); await page.getByText("Finished sessions show up here.").waitFor();
+  });
+
+  await step("a second plan takes over, and you can go back to the first", async () => {
+    const file = JSON.parse(planFile(PLAN_START)); file.plan = { ...file.plan, id: "bbbbbbbb-0000-4000-8000-000000000002", name: "Real plan", goal: "The real one." };
+    await page.goto(BASE + "/#/plan"); await page.getByTestId("new-plan").click(); await shot(page, "63-new-plan-sheet", false);
+    await pickFile(page, "plan-file", "real.json", JSON.stringify(file)); await page.getByTestId("plan-load").click(); await expectSaved(page);
+    await page.getByRole("dialog").getByText("Example plan").first().waitFor(); await page.getByRole("button", { name: "Close" }).click(); await page.getByText("The real one.").waitFor();
+    await page.reload(); await page.getByText("The real one.").waitFor();
+    await page.getByTestId("new-plan").click(); await page.getByRole("dialog").getByRole("button", { name: "Use it" }).click(); await page.getByText("Get stronger.").waitFor(); await expectSaved(page);
+    assert.match(answers.at(-1), /Go back to Example plan\? Real plan stays in this list\./); assert.equal(db.plans.length, 2);
+  });
+}
+
 async function failures() {
   const { fake, page } = await world();
   await open(page, "legs-a", TODAY);
@@ -725,6 +854,9 @@ async function theCoach() {
   await page.getByTestId("weight-bench-0").fill("62.5");
   await page.getByTestId("tick-bench-0").click();
   await expectSaved(page);
+  // Stand-ins for the phone's microphone and voice.
+  const senses = () => { window.webkitSpeechRecognition = window.SpeechRecognition = class { constructor() { window.__heard = this; } start() {} stop() { this.onend?.(); } abort() {} }; window.__said = []; speechSynthesis.speak = (u) => window.__said.push(u.text); };
+  await page.addInitScript(senses); await page.reload(); await page.getByTestId("tick-bench-0").waitFor();
 
   await step("coach without an API key: says it isn't set up", async () => {
     await page.goto(BASE + "/#/coach");
@@ -752,6 +884,128 @@ async function theCoach() {
     await page.getByTestId("proposal").getByText("Logged").waitFor();
     await expectSaved(page);
     assert.deepEqual(setsIn(w, "Bench press").map((s) => [Number(s.weight_kg), s.effort]), [[62.5, null], [80, null], [80, null], [80, "grind"]], "earlier set kept, new ones added after it");
+  });
+
+  const ask = async (text, ...reply) => { coach.state.reply = reply; await page.getByTestId("coach-input").fill(text); await page.getByTestId("coach-send").click(); };
+  const words = (text) => ({ type: "text", text }), tool = (name, input) => ({ type: "tool_use", id: "t-" + name + Math.random(), name, input: { replaces: "", ...input } });
+  const lastCard = () => page.getByTestId("proposal").last();
+
+  await step("undo on the card takes back exactly what it added, and it can be done again", async () => {
+    const sets = () => setsIn(session("push", TODAY), "Bench press").map((s) => Number(s.weight_kg));
+    await lastCard().getByTestId("card-undo").click();
+    await lastCard().getByText("Undone").waitFor(); await expectSaved(page);
+    assert.deepEqual(sets(), [62.5]);
+    await lastCard().getByRole("button", { name: "Do it again" }).click(); await expectSaved(page);
+    assert.deepEqual(sets(), [62.5, 80, 80, 80]);
+    assert.equal(db.chat_messages.at(-1).actions[0].status, "confirmed");
+  });
+
+  await step("three things in one message: a warning shows before you confirm, and one tap logs the lot", async () => {
+    await ask("Weighed 81.5, blood pressure was 142 over 88 and I had a chicken wrap", words("Got all three. That reading is worth a chat with your GP."),
+      tool("log_bodyweight", { date: TODAY, kg: 81.5 }), tool("log_result", { what: "blood_pressure", date: TODAY, figures: [{ name: "systolic", value: 142 }, { name: "diastolic", value: 88 }], note: "" }),
+      tool("log_food", { date: TODAY, meal: "lunch", items: [{ name: "Chicken wrap", amount: 1, unit: "wrap", kcal: 520, protein_g: 32, carbs_g: 50, fat_g: 20, saved: "" }] }));
+    await page.getByTestId("card-warning").getByText(/See your GP about it/).waitFor();
+    await page.getByText("Chicken wrap: 520 kcal, 32 g protein").waitFor(); await page.getByText(/^An estimate/).waitFor();
+    await expectSaved(page); assert.equal(db.food_entries.length + db.bodyweight.length + db.check_ins.length, 0);
+    await shot(page, "50-coach-three");
+    await page.getByTestId("confirm-all").click(); await expectSaved(page);
+    assert.deepEqual([db.food_entries[0].name, db.food_entries[0].estimated, Number(db.bodyweight[0].weight_kg), db.check_ins[0].result], ["Chicken wrap", true, 81.5, { systolic: 142, diastolic: 88 }]);
+    await page.getByTestId("card-warning").waitFor();   // still there afterwards
+    assert.equal(await page.getByTestId("confirm-all").count(), 0);
+  });
+
+  await step("only 30 minutes: a shorter version for today, shown on Today, and undone from the card", async () => {
+    await ask("I've only got 30 minutes and I'm shattered", words("Keep the bench, drop the rest."), tool("short_session", { session: "legs-a", date: TODAY, minutes: 30, lighter: true, why: "You're short on time and tired." }));
+    await lastCard().getByText("Shorter Legs A, today").waitFor(); await lastCard().getByText("Back squat, 2 × 5–8").waitFor();
+    await lastCard().getByTestId("confirm").click(); await expectSaved(page);
+    const c = db.plan_changes.at(-1);
+    assert.deepEqual([c.kind, c.effective_from, c.effective_to, c.payload.ease], ["adjust_session", TODAY, TODAY, 0.9]);
+    await open(page, "legs-a", TODAY); await page.getByText(/changed for today/).waitFor(); await page.getByText("2 × 5–8").waitFor();
+    await page.getByTestId("ask-coach").click();
+    await lastCard().getByTestId("card-undo").click(); await expectSaved(page);
+    assert.ok(db.plan_changes.at(-1).undone_at);
+  });
+
+  await step("a corrected card takes the place of the one before it", async () => {
+    await ask("I had 2 pints", words("Two pints of lager."), tool("log_food", { date: TODAY, meal: "drinks", items: [{ name: "Lager", amount: 2, unit: "pint", kcal: 450, protein_g: 3, carbs_g: 30, fat_g: 0, saved: "" }] }));
+    await lastCard().getByText(/Lager, 2 pints/).waitFor(); await expectSaved(page);
+    const id = db.chat_messages.at(-1).actions[0].id;
+    await ask("Actually it was 3", words("Three, then."), tool("log_food", { replaces: "[" + id.slice(0, 6) + "]", date: TODAY, meal: "drinks", items: [{ name: "Lager", amount: 3, unit: "pint", kcal: 675, protein_g: 5, carbs_g: 45, fat_g: 0, saved: "" }] }));
+    await lastCard().getByText(/Lager, 3 pints/).waitFor(); await page.getByText("Replaced by a newer card").waitFor(); await expectSaved(page);
+    assert.match(JSON.stringify(coach.state.requests.at(-1).body.messages.at(-1)), new RegExp(id.slice(0, 6) + ".*Lager.*not answered yet"));
+    await lastCard().getByRole("button", { name: "No", exact: true }).click(); await lastCard().getByText("Not done").waitFor(); await expectSaved(page);
+    assert.equal(db.food_entries.length, 1);
+  });
+
+  await step("quick taps: a whole question goes at once, an unfinished one waits for you", async () => {
+    coach.state.reply = [words("You've 1,880 kcal left. Have the chicken and rice.")];
+    await page.getByRole("button", { name: "What should I eat?" }).click();
+    await page.getByText("You've 1,880 kcal left. Have the chicken and rice.").waitFor(); await expectSaved(page);
+    const n = coach.state.requests.length;
+    await shot(page, "51-coach-taps", false);
+    await page.getByRole("button", { name: "I had…" }).click();
+    assert.equal(await page.getByTestId("coach-input").inputValue(), "I had "); assert.equal(coach.state.requests.length, n);
+    await page.getByTestId("coach-input").fill("");
+  });
+
+  await step("the mic puts your words in the box to check, and says so when it can't hear", async () => {
+    await page.getByTestId("mic").click();
+    await page.evaluate(() => { const r = window.__heard; r.onstart(); r.onresult({ results: [[{ transcript: "bench eighty for three " }], [{ transcript: "eights" }]] }); });
+    await page.waitForFunction(() => document.querySelector('[data-testid="coach-input"]').value === "bench eighty for three eights");
+    await shot(page, "52-listening", false);
+    const n = coach.state.requests.length;
+    await page.getByRole("button", { name: "Stop listening" }).click();
+    await page.getByTestId("coach-send").waitFor(); assert.equal(coach.state.requests.length, n, "nothing is sent until you tap send");
+    await page.getByTestId("coach-input").fill("");
+    await page.getByTestId("mic").click(); await page.evaluate(() => window.__heard.onerror({ error: "not-allowed" }));
+    await page.getByText(/Tap the microphone on your keyboard instead/).waitFor();
+    assert.equal(await page.getByTestId("mic").count(), 0, "a mic that doesn't work isn't offered again");
+  });
+
+  await step("reading replies out: off until you ask, new replies only, and it's remembered", async () => {
+    assert.deepEqual(await page.evaluate(() => window.__said), []);
+    await page.getByTestId("speak").click();
+    await ask("How am I doing?", words("One session so far."));
+    await page.getByText("One session so far.").waitFor();
+    await page.waitForFunction(() => window.__said.some((t) => t.trim()));
+    assert.deepEqual((await page.evaluate(() => window.__said)).filter((t) => t.trim()), ["One session so far."]);
+    await expectSaved(page); assert.equal(db.user_settings[0].prefs.speak, true);
+    await page.getByTestId("speak").click(); await expectSaved(page);
+  });
+
+  const upper = { name: "Upper", kind: "weights", minutes: 50, per_fortnight: 4, days: [], legs: false, where: "Gym", note: "", exercises: [{ name: "Bench press", sets: 4, min: 5, max: 8, unit: "reps", load: "kg", per_side: false }, { name: "Row", sets: 3, min: 8, max: 12, unit: "reps", load: "kg", per_side: false }] };
+  await step("a whole new plan with the coach: every session shown first, then one tap, then one tap back", async () => {
+    await page.goto(BASE + "/#/plan"); await page.getByTestId("new-plan").click(); await page.getByTestId("plan-with-coach").click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="coach-input"]')?.value === "Help me build a new plan. ");
+    await ask("Help me build a new plan. 4 days a week, gym, lose fat", words("Four days, upper and lower, around what you lift now."), tool("build_plan", {
+      name: "New year cut", goal: "Lose fat and keep my strength.", goal_kg: 77, starts_on: TODAY, sessions: [upper, { ...upper, name: "Lower", legs: true, exercises: [{ ...upper.exercises[0], name: "Back squat" }] }],
+      phases: [{ name: "Cut", weeks: 8, kcal: 2200, protein: 165, fat: 0, steps: 10000, sessions: 8, minimum: 5, aim: "Lose about half a kilo a week" }, { name: "Hold", weeks: 4, kcal: 2600, protein: 160, fat: 0, steps: 9000, sessions: 8, minimum: 5, aim: "Hold the weight" }],
+      checkins: [{ week: 4, items: ["Weigh in", "InBody"] }], rules: ["Protein at every meal."] }));
+    const card = lastCard();
+    await card.getByText("New plan: New year cut").waitFor(); await card.getByText(/2,200 kcal, 165 g protein/).waitFor();
+    assert.equal(coach.state.requests.at(-1).body.output_config.effort, "high");
+    await card.locator("summary").click(); await card.getByText("Bench press, 4 × 5–8").waitFor();
+    await expectSaved(page); assert.equal(db.plans.length, 1);
+    await shot(page, "53-new-plan");
+    await card.getByTestId("confirm").click(); await expectSaved(page);
+    assert.equal(db.plans.length, 2);
+    // The session you'd started stays yours to finish; the new plan's sessions are there to pick from.
+    await page.goto(BASE + "/#/today"); await page.getByRole("heading", { name: "Push" }).waitFor(); await page.getByTestId("pick").click(); await page.getByTestId("pick-upper").waitFor(); await page.getByTestId("pick-lower").waitFor(); await page.getByRole("button", { name: "Close" }).click();
+    await shot(page, "54-new-plan-today");
+    await page.goto(BASE + "/#/plan"); await page.getByText("New year cut", { exact: false }).first().waitFor(); await page.getByText("Lose fat and keep my strength.").waitFor();
+    await page.goto(BASE + "/#/coach"); await lastCard().getByTestId("card-undo").click(); await expectSaved(page);
+    await page.goto(BASE + "/#/plan"); await page.getByText("Get stronger.").waitFor();
+  });
+
+  await step("the coach can change what the Today screen shows", async () => {
+    await page.goto(BASE + "/#/coach");
+    await ask("Put my weight at the top and hide the fortnight bit", words("Done like this?"), tool("arrange_home", { show: ["weight", "targets", "session", "checkin"], why: "You asked." }));
+    await lastCard().getByText("Hides: This fortnight").waitFor(); await lastCard().getByTestId("confirm").click(); await expectSaved(page);
+    await page.goto(BASE + "/#/today");
+    const [w, t] = await Promise.all([page.locator(".weigh").boundingBox(), page.locator(".targets").boundingBox()]);
+    assert.ok(w.y < t.y, "weight comes first"); assert.equal(await page.getByText("of 10 sessions").count(), 0);
+    await page.goto(BASE + "/#/coach"); await lastCard().getByTestId("card-undo").click(); await expectSaved(page);
+    await page.goto(BASE + "/#/today"); await page.getByText("of 10 sessions").waitFor(); await page.goto(BASE + "/#/coach");
   });
 
   await step("coach proposes a plan change: only happens on confirm, and can be undone", async () => {
@@ -1162,9 +1416,10 @@ async function redeploy() {
 }
 
 try {
-  const parts = { training, noSignal, fixing, planning, failures, theCoach, food, backup, redeploy };
-  if (process.env.PART && !parts[process.env.PART]) throw new Error("No part called " + process.env.PART);
-  const results = await Promise.allSettled(Object.entries(parts).filter(([n]) => !process.env.PART || n === process.env.PART).map(([, run]) => run()));
+  const parts = { training, noSignal, fixing, planning, byHand, fresh, failures, theCoach, food, backup, redeploy };
+  const only = process.env.PART?.split(",") || Object.keys(parts), odd = only.find((n) => !parts[n]);
+  if (odd) throw new Error("No part called " + odd);
+  const results = await Promise.allSettled(only.map((n) => parts[n]()));
   const bad = results.filter((r) => r.status === "rejected");
   for (const r of bad) console.error("FAILED", r.reason);
   if (bad.length) throw new Error(bad.length + " part(s) failed");

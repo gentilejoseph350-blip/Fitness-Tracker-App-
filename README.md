@@ -1,7 +1,7 @@
 # FAT2FIT
 
 A personal training hub that installs to the iPhone home screen (a PWA): today's session,
-quick logging, an editable training plan, and an optional built-in coach (Claude).
+quick logging, a food diary, an editable training plan, and an optional built-in coach (Claude).
 All data lives in a Supabase database. The phone keeps only the login, entries that haven't
 been sent yet, and a copy of recent data so the app opens with no signal.
 
@@ -17,7 +17,8 @@ app, which keeps it in your own database.
 | **Supabase** (free tier) | Postgres database + login. The home of all your data. |
 | **Vercel** (free Hobby tier) | Builds and hosts the app at a fixed `https://….vercel.app` address. |
 | **App** | Vite + React + TypeScript. |
-| **Coach** (optional, **costs money**) | `api/chat.js`, a small server function on Vercel that talks to the Claude API. Off until you add a key. |
+| **Coach** (optional, **costs money**) | `api/chat.js`, a small server function on Vercel that talks to the Claude API. Off until you add a key. `api/read.js` reads photos of food the same way. |
+| **Food search** (free) | A UK food list built into the app, then [Open Food Facts](https://world.openfoodfacts.org) for shop-bought food, only when you ask it to. |
 
 - **The plan** is one document plus a list of dated changes. A swap "from Monday on" adds a
   change that starts on Monday. The original is never edited, and any change can be undone.
@@ -63,9 +64,9 @@ app, which keeps it in your own database.
    in a password manager. The app never needs it.
 2. **Tables:** Supabase → SQL Editor → paste all of
    `supabase/migrations/20261220000000_phase1_schema.sql` → Run. Then do the same with
-   `supabase/migrations/20261227000000_fat2fit.sql`, then
-   `supabase/migrations/20261228000000_stage1.sql`. The app's Today screen also offers
-   whichever of the last two are missing, to copy in one go. Those two are safe to run again.
+   `20261227000000_fat2fit.sql`, `20261228000000_stage1.sql` and `20261229000000_stage2.sql`
+   from the same folder. The app's Today screen also offers whichever of the last three are
+   missing, to copy in one go. Those three are safe to run again.
 3. **Your account:** Authentication → Users → Add user → Create new user (tick *Auto Confirm User*).
 4. **Switch off sign-ups:** Authentication → Sign In / Providers → turn **off** "Allow new
    users to sign up" → Save. (Menu names change sometimes. It's the "allow new users to sign
@@ -89,7 +90,7 @@ Vercel builds every other branch as a **Preview**: a separate copy of the app to
 goes live. It must never touch your real data, so it gets its own database:
 
 1. Supabase: create a second free project, for example `fat2fit-test` (the free plan allows
-   two). Run the three SQL files in it, in order. Add a user with a **different password**, and
+   two). Run the four SQL files in it, in order. Add a user with a **different password**, and
    turn sign-ups off there too.
 2. Vercel → Settings → Environment Variables: edit the two existing `VITE_SUPABASE_…`
    variables so only **Production** is ticked. Then add both names again with the **test**
@@ -118,8 +119,9 @@ In Vercel → Settings → Environment Variables, then redeploy:
 - Before each message the server sets aside the most it could cost, in the database. If that
   would go over the day's limit, Claude isn't called.
 - The coach can only *propose*. It shows a card, and nothing is saved until you confirm it.
-- Your message, plan, recent sessions, weigh-ins and "About you" notes go to Anthropic with
-  each message. Your email doesn't.
+- Your message, plan, recent sessions, food, weigh-ins, check-in results and "About you" notes
+  go to Anthropic with each message. A photo of food goes only when you take one, and isn't
+  kept. Your email doesn't go.
 
 ## Developing
 
@@ -138,7 +140,8 @@ Database checks on a plain local Postgres (no Supabase needed):
 psql -d <scratch-db> -f supabase/tests/local_auth_stub.sql \
   -f supabase/migrations/20261220000000_phase1_schema.sql -f supabase/tests/rls_test.sql \
   -f supabase/migrations/20261227000000_fat2fit.sql -f supabase/tests/fat2fit_test.sql \
-  -f supabase/migrations/20261228000000_stage1.sql -f supabase/tests/stage1_test.sql
+  -f supabase/migrations/20261228000000_stage1.sql -f supabase/tests/stage1_test.sql \
+  -f supabase/migrations/20261229000000_stage2.sql -f supabase/tests/stage2_test.sql
 ```
 
 ## Layout
@@ -146,22 +149,31 @@ psql -d <scratch-db> -f supabase/tests/local_auth_stub.sql \
 ```
 index.html                 app shell (Vite entry)
 src/main.tsx, App.tsx      start-up, login gate, screens + tab bar
-src/views/                 Today, Session, Plan, Coach, History, Progress, Settings, Login
-src/components/            shared pieces: swap, set, check-in and plan forms, rest timer, save status
+src/views/                 Today, Session, Food, Coach, Plan, Progress, History, Settings, Fresh (start again), Login
+src/components/            shared pieces: swap, set, food, check-in and plan forms, scanner, rest timer, save status
 src/data/store.ts          the app's data while it's open, and what each change does
+src/data/tables.ts         what each food, photo and Garmin row looks like, both ways
 src/data/db.ts             the few database calls it uses
 src/data/phone.ts          what's kept on the phone: unsent entries + a copy for no signal
 src/data/saveQueue.ts      saving / waiting / saved / failed + retry
 src/data/exportImport.ts   export all data / import an export
+src/data/home.ts           the parts of the Today screen, their order and which are shown
 src/data/coachApi.ts       talks to /api/chat
+src/data/ukFoods.json      the built-in UK food list
+src/coach/actions.ts       every card the coach can show: what it says, what it does, how it's undone
+src/coach/context.ts       what the coach is told about you
+src/coach/voice.ts         the mic and reading replies out
 src/lib/plan.ts            the plan as data: dated changes, undo, two-week blocks
-src/lib/training.ts        today's suggestion, next weights, weekly average
+src/lib/planBuild.ts       turns "4 weeks, 3 sessions" into a full plan with dates
+src/lib/training.ts        today's suggestion, next weights, shorter sessions, weekly average
 src/lib/checkins.ts        check-in results, and what a blood pressure reading means
+src/lib/food.ts            amounts, units and totals
 src/lib/rest.ts            the rest timer
-src/lib/coach.ts           what the coach is told, and what its cards do
 src/lib/supabase.ts        the database connection (env vars, 15 s timeout)
 src/pwa.ts                 service worker registration + safe auto-update
-api/chat.js, server/       the coach's server side (plain JavaScript, never in the browser)
+api/chat.js, api/read.js   the coach, and reading photos (plain JavaScript, never in the browser)
+server/tools.js            what the coach is allowed to propose, and its instructions
+server/config.js           which model, the prices and the daily limit
 public/                    icons, font, manifest
 supabase/migrations/       SQL that creates the tables + security rules
 supabase/tests/            database tests (+ stub for running them on plain Postgres)

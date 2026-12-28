@@ -41,31 +41,61 @@ Known, and safe to leave for now:
 
 - `npm audit` lists 4 moderate notices about `glob` and `minimatch`. They're tools used while building the app, not part of what runs on the phone. The only fix offered today is a step back to an older version of the build plugin. Look again at the next stage.
 
-Left for a later stage on purpose:
+## Stage 2: the rest of the app
 
-- The coach doesn't know about set notes, check-in results or moved sessions yet (stage 2).
-- Charts of muscle and body fat over time (stage 3). Results are listed for now.
-- Calories and protein *eaten* (stage 2). Today shows targets only.
+Built in four parts, each put live once it's tested: coach and food, body and photos, Garmin
+and dashboards, sharing and polish. All four use one database file,
+`supabase/migrations/20261229000000_stage2.sql`. Until that's been run, the app keeps working
+as before and the Today screen shows what to do.
 
-## Stage 2: coach and food (not started)
+### Part 1: coach and food
 
-- [ ] Test the coach against the real Claude API and fix what breaks.
-- [ ] Mic button where iPhone web apps support it. Optional read-aloud.
-- [ ] Food tab: search, barcode, photo estimate, usual meals, quick add, totals against targets.
-- [ ] The coach can log food and weigh-ins, and answer questions from your history.
-- [ ] MyFitnessPal import. Needs a real export file first. Exporting appears to need their paid plan, so don't pay for it just for this.
+Done:
 
-## Stage 3: body and sharing (not started)
+- [x] **Food tab.** Search a UK food list that's built in (works with no signal), then Open Food Facts for shop-bought food. Scan a barcode. Take a photo of a plate for an estimate, or of a label. Quick add, water and drinks, your own foods, saved meals, repeat a meal from yesterday.
+- [x] Calories, protein, carbs and fat against the targets of the plan's current phase.
+- [x] Import a MyFitnessPal export file. You see what's in it first, and it can be taken out again.
+- [x] **Coach.** Type or speak naturally. It proposes, you confirm, and each card has an Undo. One message can hold several things ("weighed 81.5, had a chicken wrap").
+- [x] It knows your goal, plan, sessions, set notes, food, weigh-ins, check-in results and what you did with its earlier cards.
+- [x] It can build a whole new plan with you, and change any part: exercises, sessions, days, phases, targets, goal, rules and check-ins. It can also change what the Today screen shows.
+- [x] Shorter or lighter version of a session for one day, from the coach or by hand.
+- [x] Everything the coach can change can also be changed by hand in the Plan tab.
+- [x] Mic button where the phone supports it. Optional read-aloud.
+- [x] Log something that isn't in your plan, with or without a plan loaded.
+- [x] **Starting fresh** (Settings): choose what to clear and up to which day, confirm, then build or load a new plan. Earlier plans are kept, and you can go back to one.
+- [x] Move and hide parts of the Today screen.
 
-- [ ] InBody upload with a check before saving. Charts over time.
-- [ ] Private progress photos.
-- [ ] Share card.
+How some of it works, so it isn't a surprise:
 
-## Stage 4: Garmin and coaching (not started)
+- The coach uses the cheapest current Claude model and stops at $0.25 a day. Both can be changed in Vercel (see the README). Writing a new plan is allowed more thinking time, so it's slower and costs a bit more.
+- A card is worked out by the app from what the coach sends, not by the coach. Dates, exercise names and weight steps are checked, and unsafe targets are refused.
+- The app won't save a calorie target under 1,500. It says to speak to a GP or dietitian instead. That's a rule in the app, not only something the coach is told.
+- Photo estimates are marked "estimate" for as long as the entry exists. The photo isn't kept.
+- A session you add yourself doesn't count towards the plan's sessions.
 
-- [ ] Garmin Connect Personal API. Known risk: since early December 2026, developers have reported Garmin refusing requests from many cloud servers. Check that first.
-- [ ] One dashboard.
-- [ ] Sunday check-in.
+Could not be checked from here:
+
+- **Real Claude replies.** There's no API key here, so everything was tested against a stand-in that answers in the same format. How well it understands you is the first thing to try.
+- **On a real iPhone:** the mic, read-aloud, the camera and barcode focus, and how the keyboard sits against the message box. Reports disagree on whether speech works in web apps added to the home screen. If it doesn't, the button goes away and the app says to use the keyboard's own mic.
+- **A real MyFitnessPal file.** Their export needs their paid plan. The reader was written from published descriptions of the format and tested with made-up files. Don't pay just for this.
+
+### Part 2: body and photos
+
+- [ ] InBody upload (photo, PDF or CSV), checked before saving.
+- [ ] Progress photos: private, side by side, deletable. AI comments only when asked.
+- [ ] Weight, blood pressure and check-in results charted over time.
+- [ ] Photos in export and import.
+
+### Part 3: Garmin and dashboards
+
+- [ ] Garmin through its official Personal API. Known risk: since early December 2026, developers have reported Garmin refusing requests from many cloud servers.
+- [ ] One dashboard by week, month and whole plan.
+- [ ] Weekly check-in, stalled lifts, lighter days, reworking a missed week.
+
+### Part 4: sharing and polish
+
+- [ ] Share images for a session, a personal best, a week or a month.
+- [ ] Strava: posting straight to it needs a paid Strava subscription, so it isn't built. The share sheet covers it, and Garmin can send activities to Strava by itself for free.
 
 ## Not in this version
 

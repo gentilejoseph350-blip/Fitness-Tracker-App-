@@ -41,6 +41,9 @@ export function createFakeSupabase() {
     for (const [k, v] of params) {
       if (["select", "order", "offset", "limit", "on_conflict", "columns"].includes(k)) continue;
       if (v.startsWith("eq.")) out = out.filter((r) => String(r[k]) === v.slice(3));
+      else if (v.startsWith("neq.")) out = out.filter((r) => String(r[k]) !== v.slice(4));
+      else if (v.startsWith("lte.")) out = out.filter((r) => String(r[k]) <= v.slice(4));
+      else throw new Error("test: unknown filter " + k + "=" + v);
     }
     const order = params.get("order");
     if (order) { const col = order.split(".")[0]; out = [...out].sort((a, b) => String(a[col] ?? "").localeCompare(String(b[col] ?? ""))); }
@@ -84,7 +87,8 @@ export function createFakeSupabase() {
       if (state.hangWrites) return;
       if (state.failWrites) return json(route, 503, { message: "Service unavailable (test)" });
       const gone = filterRows(table, url.searchParams);
-      if (gone.length === table.length && gone.length > 1) return json(route, 400, { message: "test: refusing a delete that matches everything" });
+      const dated = [...url.searchParams.values()].some((v) => v.startsWith("lte."));   // clearing up to a date
+      if (gone.length === table.length && gone.length > 1 && !dated) return json(route, 400, { message: "test: refusing a delete that matches everything" });
       for (const r of gone) table.splice(table.indexOf(r), 1);
       if (m[1] === "workouts") db.sets = state.db.sets = db.sets.filter((x) => !gone.some((w) => w.id === x.workout_id)); // cascades
       state.writes++;

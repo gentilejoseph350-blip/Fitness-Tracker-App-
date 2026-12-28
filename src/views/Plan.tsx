@@ -47,7 +47,7 @@ function Overview({ plan, when }: { plan: Plan; when: string }) {
             <span className="dim right">{f.kcal.toLocaleString("en-GB")} kcal<br />{perFortnight(f)}</span>
           </button>
         ))}</div>
-        <button className="btn quiet small" data-testid="add-phase" onClick={() => setOpen({ k: "phase" })}>Add a phase</button>
+        <button className="btn quiet small lead" data-testid="add-phase" onClick={() => setOpen({ k: "phase" })}>Add a phase</button>
       </section>
 
       <section><h2>Sessions</h2>
@@ -56,7 +56,7 @@ function Overview({ plan, when }: { plan: Plan; when: string }) {
             <span><b>{x.name}</b><span className="dim">{x.minutes} min, {oftenText(x.perBlock)}{x.where && ", " + x.where}</span>{moves.filter((m) => m.key === x.key).map((m) => <span className="now-tag" key={m.id}>Moved to {dayDate(m.day)}</span>)}</span><span className="chev">{ICONS.right()}</span>
           </a>
         ))}</div>
-        <button className="btn quiet small" data-testid="add-session" onClick={() => setOpen({ k: "session" })}>Add a session</button>
+        <button className="btn quiet small lead" data-testid="add-session" onClick={() => setOpen({ k: "session" })}>Add a session</button>
       </section>
 
       <section data-testid="plan-changes"><h2>Changes you've made</h2>
@@ -75,7 +75,7 @@ function Overview({ plan, when }: { plan: Plan; when: string }) {
             <span><b>{relativeDate(c.date, today)}</b><span className="dim">{c.items.join(", ")}</span></span><span className="chev">{ICONS.right()}</span>
           </button>
         ))}</div>
-        <button className="btn quiet small" data-testid="add-checkin" onClick={() => setOpen({ k: "checkin" })}>Add a check-in</button>
+        <button className="btn quiet small lead" data-testid="add-checkin" onClick={() => setOpen({ k: "checkin" })}>Add a check-in</button>
       </section>
       <section><div className="split"><h2>Rules</h2><button className="btn small" data-testid="edit-rules" onClick={() => setOpen({ k: "rules" })}>Edit rules</button></div><ul className="rules">{plan.rules.map((r) => <li key={r}>{r}</li>)}</ul></section>
       <button className="btn wide" data-testid="new-plan" onClick={() => setOpen({ k: "plan" })}>Start a new plan</button>
@@ -119,7 +119,7 @@ function SessionPlan({ id, plan, when }: { id: string; plan: Plan; when: string 
       {editing && <SessionSheet session={x} onClose={() => setEditing(false)} />}
       {x.items.length > 0 && <p className="dim">Tap an exercise to swap it or change its sets.</p>}
       {(x.items.length > 0 || x.type === "weights") && <div className="list">{x.items.map(row)}</div>}
-      {x.type === "weights" && <button className="btn wide" onClick={() => setSwap("add")}>Add an exercise</button>}
+      {x.type === "weights" && <button className="btn wide" data-testid="add-exercise" onClick={() => setSwap("add")}>Add an exercise</button>}
       {x.stages?.map((st, n) => (
         <section key={st.name} className={n === at ? "" : "faded"}>
           <div className="split"><h2>{st.name}</h2>{n === at ? <p className="now-tag">You're here</p> : <button className="btn small" onClick={() => stage(n)}>Move here</button>}</div>

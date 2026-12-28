@@ -17,7 +17,8 @@ const planNow = () => Store.currentPlan()!.plan;
 /** Make a change, close the panel and say so, or say what's wrong and stay open. */
 function useChange(onClose: () => void) {
   const [error, setError] = useState<string | null>(null);
-  const act = (go: () => void, done: string) => { try { go(); toast(done); onClose(); } catch (e) { setError((e as Error).message); } };
+  /** True if it went through. */
+  const act = (go: () => void, done: string): boolean => { try { go(); toast(done); onClose(); return true; } catch (e) { setError((e as Error).message); return false; } };
   return { error: error && <p className="outcome bad" role="alert">{error}</p>, act, change: (body: ChangeBody, done: string) => act(() => Store.changePlan(body, todayDate(), null), done) };
 }
 /** Every one of these needs the stage 1 database update. */
@@ -179,7 +180,7 @@ export function SessionSheet({ session, onClose }: { session?: PlanSession; onCl
       <input id="ss-where" className="field" value={where} maxLength={60} autoComplete="off" placeholder="Optional" onChange={(e) => setWhere(e.target.value)} />
       {error}
       <button className="btn primary wide" onClick={save} data-testid="ss-save">{session ? "Save session" : "Add it"}</button>
-      {session && <button className="btn danger wide" data-testid="ss-remove" onClick={() => { if (confirm("Take " + session.name + " out of your plan from today? Everything you've logged stays, and you can undo it.")) { change({ kind: "remove_session", payload: { session: session.key } }, "Session taken out"); location.hash = "#/plan"; } }}>Take it out of the plan</button>}
+      {session && <button className="btn danger wide" data-testid="ss-remove" onClick={() => { if (confirm("Take " + session.name + " out of your plan from today? Everything you've logged stays, and you can undo it.")) { if (change({ kind: "remove_session", payload: { session: session.key } }, "Session taken out")) location.hash = "#/plan"; } }}>Take it out of the plan</button>}
     </PlanSheet>
   );
 }

@@ -23,12 +23,13 @@ export function CoachView({ start }: { start: string }) {
   useSyncExternalStore(Api.subscribe, Api.getTick);
   const [text, setText] = useState(start === "plan" ? "Help me build a new plan. " : ""), [shown, setShown] = useState(PAGE);
   const [mic, setMic] = useState<{ stop: () => void } | null>(null), [micSays, setMicSays] = useState<string | null>(null);
-  const end = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   const blocked = Store.needsUpdate();
   useEffect(() => { if (!blocked) void Api.checkStatus(); }, [blocked]);
-  useEffect(() => () => { hush(); }, []);
+  const micOff = useRef(() => {});
+  useEffect(() => () => { hush(); micOff.current(); }, []);   // leaving the screen stops both
   const status = Api.getStatus(), messages = Store.chatMessages(), sending = Api.isSending(), problem = Api.getProblem(), last = messages[messages.length - 1];
-  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [messages.length, sending]);
+  useEffect(() => { scrollTo(0, document.documentElement.scrollHeight); }, [messages.length, sending]);
 
   // Read out a reply that arrives while you're here, not the ones that were already on screen.
   const heard = useRef(last?.id);
@@ -61,7 +62,8 @@ export function CoachView({ start }: { start: string }) {
   const talk = () => {
     if (mic) return mic.stop();
     hush(); setMicSays(null);
-    setMic({ stop: listen(setText, (bad) => { setMic(null); setMicSays(bad); }) });
+    const stop = listen(setText, (bad) => { micOff.current = () => {}; setMic(null); setMicSays(bad); });
+    micOff.current = stop; setMic({ stop });
   };
   const speak = Store.prefs().speak, showMic = canListen() && (!!mic || !text.trim());
   const pct = status.state === "ready" && status.limit ? Math.min(100, Math.round(status.spent / status.limit * 100)) : null;
@@ -80,14 +82,14 @@ export function CoachView({ start }: { start: string }) {
         {sending && <p className="bubble them thinking">{Api.isBuilding() ? "Working on your plan. This can take a minute or two, so keep the app open." : "Thinking…"}</p>}
         {waiting && <p className="outcome bad" role="alert">{problem || "That message didn't get a reply."} <button className="link" onClick={() => void Api.ask()}>Ask again</button></p>}
       </div>
-      <div ref={end} />
       <form className="composer" onSubmit={(e) => { e.preventDefault(); send(text); }}>
         {messages.length > 0 && !text && !mic && !sending && <div className="chips" role="group" aria-label="Quick questions">{QUICK.map((q) => <button type="button" key={q.name} onClick={() => quick(q)}>{q.name}</button>)}</div>}
         {micSays && <p className="dim" role="status">{micSays}</p>}
         <textarea ref={box} className="field" rows={Math.min(5, text.split("\n").length + Math.floor(text.length / 42))} value={text} maxLength={5000} placeholder={mic ? "Listening…" : "Message your coach"} aria-label="Message your coach" data-testid="coach-input"
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && matchMedia("(hover: hover)").matches) { e.preventDefault(); send(text); } }} />
-        {showMic ? <button type="button" className={"sendbtn" + (mic ? " hearing" : "")} aria-label={mic ? "Stop listening" : "Speak your message"} aria-pressed={!!mic} disabled={sending} data-testid="mic" onClick={talk}>{mic ? ICONS.stop() : ICONS.mic()}</button>
-          : <button className="sendbtn" aria-label="Send" disabled={!text.trim() || sending} data-testid="coach-send">{ICONS.send()}</button>}
+        {/* The keys matter: without them React turns the one button into the other, and the tap that stops the mic also sends. */}
+        {showMic ? <button key="mic" type="button" className={"sendbtn" + (mic ? " hearing" : "")} aria-label={mic ? "Stop listening" : "Speak your message"} aria-pressed={!!mic} disabled={sending} data-testid="mic" onClick={talk}>{mic ? ICONS.stop() : ICONS.mic()}</button>
+          : <button key="send" className="sendbtn" aria-label="Send" disabled={!text.trim() || sending} data-testid="coach-send">{ICONS.send()}</button>}
       </form>
     </div>
   );

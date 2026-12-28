@@ -22,7 +22,7 @@ export function PlanLoader() {
           {have && <p>{have.id === ready.id ? "This is the plan you already have. Loading it again puts the original back; your changes and undos still apply on top." : "This becomes your plan. " + have.name + " and everything logged on it stays in History."}</p>}
           <div className="row"><button className="btn primary" onClick={() => { Store.loadPlan(ready); setReady(null); }} data-testid="plan-load">Use this plan</button><button className="btn" onClick={() => setReady(null)}>Cancel</button></div>
         </div>
-      ) : <button className={"btn wide" + (have ? "" : " primary")} onClick={() => ref.current?.click()}>{have ? "Load a different plan file" : "Choose your plan file"}</button>}
+      ) : <button className="btn wide" onClick={() => ref.current?.click()}>{have ? "Load a different plan file" : "Choose your plan file"}</button>}
       {error && <p className="outcome bad" role="alert">{error}</p>}
       <input ref={ref} type="file" accept="application/json,.json" hidden data-testid="plan-file" onChange={(e) => { void read(e.target.files?.[0]); e.target.value = ""; }} />
     </div>

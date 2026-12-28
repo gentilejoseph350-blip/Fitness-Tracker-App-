@@ -270,13 +270,17 @@ export function carryOut(a: ChatAction): void {
 }
 /** Say no, or mark it as overtaken by a newer card. */
 export function turnDown(a: ChatAction, status: "dismissed" | "replaced" = "dismissed"): void { a.said = describeAction(a); a.status = status; }
-/** Take back something you confirmed. Anything you've changed by hand since is left alone. */
+/** Take back something you confirmed. It removes what the card added, even if you've corrected it since. */
 export function takeBack(a: ChatAction): void {
   const u = a.undo;
   if (!u) return;
   if ("change" in u) Store.undoChange(u.change);
   else if ("logged" in u) Store.undoLogged(u.logged);
-  else if ("weight" in u) { if (u.weight.was == null) Store.deleteBodyweight(u.weight.date); else Store.logBodyweight(u.weight.date, u.weight.was); }
+  else if ("weight" in u) {
+    const now = Store.bodyweightEntries().find((b) => b.measuredOn === u.weight.date)?.weight;
+    if (now != null && a.type === "log_bodyweight" && Number(now) !== a.kg) throw new Error("You've changed that weight since, so it's been left alone.");
+    if (u.weight.was == null) Store.deleteBodyweight(u.weight.date); else Store.logBodyweight(u.weight.date, u.weight.was);
+  }
   else if ("check" in u) { const c = Store.checkResults().find((x) => x.id === u.check); if (c) Store.deleteCheckResult(c); }
   else if ("food" in u) for (const id of u.food) { const e = Store.row("food", id); if (e) Store.dropRow("food", e); }
   else if ("note" in u) { const lines = Store.coachNotes().split("\n"), at = lines.lastIndexOf(u.note); if (at >= 0) Store.setCoachNotes(lines.filter((_, i) => i !== at).join("\n")); }
