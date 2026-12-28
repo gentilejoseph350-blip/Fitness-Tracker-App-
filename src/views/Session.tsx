@@ -1,10 +1,12 @@
 import { useState } from "react";
 import * as Store from "../data/store";
-import { Choice, ICONS, NumInput, toast, useStore } from "../components/common";
+import * as Garmin from "../data/garmin";
+import { Choice, goBack, ICONS, NumInput, toast, useStore } from "../components/common";
 import { SwapSheet } from "../components/SwapSheet";
 import { ShortSheet } from "../components/PlanSheets";
 import { EFFORTS, SetSheet } from "../components/SetSheet";
 import { RestTimer } from "../components/RestTimer";
+import { WatchLines } from "../components/Watch";
 import * as Rest from "../lib/rest";
 import { dayDate, relativeDate, todayDate } from "../lib/dates";
 import { schemeText, unitWord, type PlanItem } from "../lib/plan";
@@ -20,13 +22,11 @@ export function askToDelete(w: Store.Workout): boolean {
   toast("Session deleted");
   return true;
 }
-const back = () => { if (history.length > 1) history.back(); else location.hash = "#/today"; };
-
 export function SessionView({ id }: { id: string }) {
   useStore();
   const [swap, setSwap] = useState<PlanItem | "add" | null>(null), [short, setShort] = useState(false);
   const w = Store.sessionByKey(id);
-  if (!w || !w.snapshot) return <div className="view"><header className="top"><button className="iconbtn" aria-label="Back" onClick={back}>{ICONS.back()}</button></header><p>That session isn't in your plan. <a href="#/today">Back to Today</a></p></div>;
+  if (!w || !w.snapshot) return <div className="view"><header className="top"><button className="iconbtn" aria-label="Back" onClick={goBack}>{ICONS.back()}</button></header><p>That session isn't in your plan. <a href="#/today">Back to Today</a></p></div>;
   const today = todayDate(), snap = w.snapshot, extra = Store.isExtra(w);
   // The plan can only be changed from an unfinished session, today or later.
   const canSwap = !w.completed && w.date >= today;
@@ -40,8 +40,8 @@ export function SessionView({ id }: { id: string }) {
       const item = snap.items.find((i) => i.name === e.exercise);
       if (item && !e.done && e.amount.trim()) Store.editSet(w, item, e.index, { done: true });
     }
-    // A class, swim or walk went for its usual time unless you say otherwise.
-    if (w.minutes.trim() === "" && snap.type !== "weights" && snap.minutes) Store.editWorkout(w, { minutes: String(snap.minutes) });
+    // A class, swim or walk went for its usual time unless you say otherwise. With a watch, it says.
+    if (w.minutes.trim() === "" && snap.type !== "weights" && snap.minutes && !Garmin.isOn()) Store.editWorkout(w, { minutes: String(snap.minutes) });
     Store.setFinished(w, true);
     Rest.stop();
     toast("Session finished");
@@ -51,7 +51,7 @@ export function SessionView({ id }: { id: string }) {
   return (
     <div className="view session">
       <header className="top">
-        <button className="iconbtn" aria-label="Back" onClick={back}>{ICONS.back()}</button>
+        <button className="iconbtn" aria-label="Back" onClick={goBack}>{ICONS.back()}</button>
         <div className="grow"><h1>{w.title}</h1><p className="dim">{relativeDate(w.date, today)}{extra && ", not in your plan"}{snap.stage && ", " + snap.stage}{snap.cut && ", changed for today"}{w.completed && ", finished"}</p></div>
         <a className="iconbtn" href="#/coach" aria-label="Ask the coach" data-testid="ask-coach">{ICONS.coach()}</a>
       </header>
@@ -66,13 +66,14 @@ export function SessionView({ id }: { id: string }) {
         <h2>How was it?</h2>
         <Choice label="How it felt" value={w.effort} options={EFFORTS} onChange={(v) => Store.editWorkout(w, { effort: w.effort === v ? null : v })} />
         <label className="inline" htmlFor="minutes"><span>Minutes</span>
-          <NumInput id="minutes" className="field num" decimal={false} value={w.minutes} placeholder={snap.minutes ? String(snap.minutes) : "–"} saveKeys={[Store.workoutSaveKey(w)]} testId="minutes" onChange={(v) => Store.editWorkout(w, { minutes: v }, TYPE_DELAY)} /></label>
+          <NumInput id="minutes" className="field num" decimal={false} value={w.minutes} placeholder={String(Garmin.minutesFor(w)?.n || snap.minutes || "–")} saveKeys={[Store.workoutSaveKey(w)]} testId="minutes" onChange={(v) => Store.editWorkout(w, { minutes: v }, TYPE_DELAY)} /></label>
+        <WatchLines w={w} />
         {Store.hasContent(w) && <label className="inline"><span>Date</span>
           <input type="date" className="field date" value={w.date} min={extra || w.date < (Store.currentPlan()?.plan.startsOn || "") ? undefined : Store.currentPlan()?.plan.startsOn} max={w.date > today ? w.date : today} data-testid="session-date" onChange={(e) => { if (e.target.value) Store.editWorkout(w, { date: e.target.value }, TYPE_DELAY); }} /></label>}
         <label className="label" htmlFor="notes">Notes</label>
         <textarea id="notes" className={"field" + (Store.queue.keyState(Store.workoutSaveKey(w))?.state === "failed" ? " fail" : "")} rows={3} placeholder="Anything worth remembering" value={w.notes} data-testid="notes" onChange={(e) => Store.editWorkout(w, { notes: e.target.value }, TYPE_DELAY)} />
       </section>
-      {Store.workout(w.key) && <button className="btn danger wide" data-testid="delete-session" onClick={() => { if (askToDelete(w)) { Rest.stop(); back(); } }}>Delete this session</button>}
+      {Store.workout(w.key) && <button className="btn danger wide" data-testid="delete-session" onClick={() => { if (askToDelete(w)) { Rest.stop(); goBack(); } }}>Delete this session</button>}
       <div className="finish"><RestTimer /><button className={"btn wide big" + (w.completed ? "" : " primary")} data-testid="toggle-done" onClick={w.completed ? () => Store.setFinished(w, false) : finish}>{w.completed ? "Reopen session" : "Finish session"}</button></div>
       {swap && <SwapSheet session={snap.key} item={swap === "add" ? undefined : swap} add={swap === "add"} into={extra ? w : undefined} onClose={() => setSwap(null)} />}
       {short && <ShortSheet session={snap.key} date={w.date} onClose={() => setShort(false)} />}

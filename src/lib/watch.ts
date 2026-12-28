@@ -65,7 +65,7 @@ export function pair(activities: Recorded[], sessions: Trained[]): Map<string, s
 export const minutesOf = (a: ActivityFigures) => Math.round((a.seconds || 0) / 60);
 /** 5023 → "5.02 km", 1200 → "1,200 m" for a swim. */
 export function distanceText(m: number, type = ""): string { return m >= 1000 && groupOf(type) !== "swim" ? (Math.round(m / 10) / 100).toLocaleString("en-GB") + " km" : Math.round(m).toLocaleString("en-GB") + " m"; }
-/** "62 min, 5.02 km, 540 kcal" */
-export function activityText(a: ActivityFigures): string {
-  return [a.seconds && minutesOf(a) + " min", a.metres && a.metres >= 100 && groupOf(a.type) !== "weights" && distanceText(a.metres, a.type), a.kcal && a.kcal.toLocaleString("en-GB") + " kcal", a.hr_avg && "heart rate " + a.hr_avg].filter(Boolean).join(", ");
+/** "62 min, 5.02 km, 540 kcal, heart rate 131" */
+export function activityText(a: ActivityFigures, short = false): string {
+  return [a.seconds && minutesOf(a) + " min", a.metres && a.metres >= 100 && groupOf(a.type) !== "weights" && distanceText(a.metres, a.type), a.kcal && a.kcal.toLocaleString("en-GB") + " kcal", !short && a.hr_avg && "heart rate " + a.hr_avg].filter(Boolean).join(", ");
 }

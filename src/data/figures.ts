@@ -55,13 +55,15 @@ export function aimIn(from: string, to: string, which: "target" | "floor" = "tar
 export const hoursAndMinutes = (min: number) => (min < 60 ? min + " min" : hoursText(min / 60));
 
 // ---------------- lifts ----------------
-export interface LiftWas { name: string; load: Load; date: string; best: LoggedSet; max: number; before: number | null; record: boolean; main: boolean }
-/** The most you could lift once, going by each day's best set. Pull-ups and dips count your own weight. */
+/** `change` = how much stronger than the time before, as a share: 0.03 is 3% up. */
+export interface LiftWas { name: string; load: Load; date: string; best: LoggedSet; change: number | null; record: boolean; main: boolean }
+/** The most you could lift once, going by each day's best set. Pull-ups and dips count your own
+    weight, so "3% stronger" means the same thing for them. */
 function maxes(x: Store.Series) {
   return x.days.flatMap((d) => {
     const own = x.load === "added" ? Store.bodyweightOn(d.date) : 0;
     const best = own == null ? null : bestBy("e1rm", x.load === "added" ? d.sets.map((s) => ({ ...s, weight: s.weight ?? 0 })) : d.sets, own);
-    return best ? [{ date: d.date, value: best.value + (own || 0), shown: best.value, set: best.set, easy: d.easy, old: d.old }] : [];
+    return best ? [{ date: d.date, value: best.value + (own || 0), set: best.set, easy: d.easy, old: d.old }] : [];
   });
 }
 /** Every weighted lift you did between those days: your best set, how it compares with the time
@@ -73,7 +75,7 @@ export function liftsIn(from: string, to: string): LiftWas[] {
     const all = maxes(x), mine = all.filter((d) => d.date >= from && d.date <= to && !d.old), hard = mine.filter((d) => !d.easy), use = hard.length ? hard : mine;
     if (!use.length) return [];
     const best = use.reduce((a, b) => (b.value > a.value ? b : a)), earlier = all.filter((d) => d.date < from), last = earlier.filter((d) => !d.easy && !d.old).pop() || (use.length > 1 && use[0] !== best ? use[0] : undefined);
-    return [{ name: x.name, load: x.load, date: best.date, best: best.set, max: best.shown, before: last ? last.shown : null, record: !best.easy && earlier.length > 0 && earlier.every((d) => d.value < best.value * 0.999), main: main.has(x.name.toLowerCase()) }];
+    return [{ name: x.name, load: x.load, date: best.date, best: best.set, change: last ? best.value / last.value - 1 : null, record: !best.easy && earlier.length > 0 && earlier.every((d) => d.value < best.value * 0.999), main: main.has(x.name.toLowerCase()) }];
   }).sort((a, b) => Number(b.main) - Number(a.main));
 }
 /** The main lifts in the plan, and which session each is in. */
@@ -94,11 +96,12 @@ export function stuckLifts(today: string) {
 }
 
 // ---------------- weight ----------------
-/** The 7-day average at the end of those days, and how far it moved from the one before them. */
-export function weightIn(from: string, upTo: string): { kg: number; change: number | null } | null {
+/** The 7-day average at the end of those days, and how far it's moved since `then` (the day
+    before they start, unless you say otherwise). */
+export function weightIn(from: string, upTo: string, then = addDays(from, -1)): { kg: number; change: number | null } | null {
   const w = Store.weighIns(), now = weekAverage(w, upTo);
   if (!now) return null;
-  const first = [...w].reverse().find((x) => x.date >= from && x.date <= upTo), start = weekAverage(w, addDays(from, -1)) || (first && daysBetween(first.date, upTo) >= 7 ? weekAverage(w, addDays(first.date, 6)) : null);
+  const first = [...w].reverse().find((x) => x.date >= from && x.date <= upTo), start = weekAverage(w, then) || (first && daysBetween(first.date, upTo) >= 7 ? weekAverage(w, addDays(first.date, 6)) : null);
   return { kg: now.avg, change: start ? now.avg - start.avg : null };
 }
 

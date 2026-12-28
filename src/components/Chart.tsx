@@ -18,6 +18,8 @@ interface Props {
   text?: (v: number) => string; axis?: (v: number) => string;
   /** The figure above the chart for a day: [the number, what it is]. */
   say?: (date: string) => [string, string];
+  /** What to call a date, when each one stands for more than a day. */
+  when?: (date: string) => string;
   /** Never zoom in closer than this, so a tiny change doesn't look like a cliff. */
   least?: number;
   whole?: boolean;
@@ -29,7 +31,7 @@ interface Props {
 const HIGH = 176, TOP = 10, FOOT = 24, RIGHT = 12;
 const COLOURS = ["var(--c1)", "var(--c2)", "var(--c3)"];
 
-export function Chart({ label, lines = [], bars, limits = [], span = 1, from, to, text = plain, axis, say, least = 0, whole, list, testId }: Props) {
+export function Chart({ label, lines = [], bars, limits = [], span = 1, from, to, text = plain, axis, say, when = dayDate, least = 0, whole, list, testId }: Props) {
   const box = useRef<HTMLDivElement>(null), [wide, setWide] = useState(340), [picked, setPicked] = useState<string | null>(null);
   const series = [...(bars ? [bars] : []), ...lines], main = series.flatMap((s) => s.points), all = main.concat(series.flatMap((s) => s.dots || []));
   const dates = Array.from(new Set(main.map((p) => p.date))).sort();
@@ -54,7 +56,7 @@ export function Chart({ label, lines = [], bars, limits = [], span = 1, from, to
 
   if (!dates.length) return null;
   const day = picked && dates.includes(picked) ? picked : dates[dates.length - 1], at = dates.indexOf(day);
-  const said: [string, string] = say ? say(day) : [series.length === 1 ? text(on(series[0], day)!) : "", dayDate(day)];
+  const said: [string, string] = say ? say(day) : [series.length === 1 ? text(on(series[0], day)!) : "", when(day)];
   const midOf = (d: string) => x(d, bars ? span / 2 : 0.5), barW = Math.min(24, Math.max(1.5, plotW / days * span - 2));
   const point = (e: React.PointerEvent) => {
     const r = box.current!.getBoundingClientRect(), into = Math.floor((e.clientX - r.left - left) / (plotW / days) - (bars ? span / 2 - 0.5 : 0));
@@ -107,7 +109,7 @@ export function Chart({ label, lines = [], bars, limits = [], span = 1, from, to
       </div>}
       {list && plotted && <details className="old"><summary>Show the numbers</summary>
         <div className="scroll"><table><thead><tr><th>Date</th>{series.map((s) => <th key={s.name}>{s.name}</th>)}</tr></thead>
-          <tbody>{[...dates].reverse().map((d) => <tr key={d}><td>{dayDate(d)}</td>{series.map((s) => { const v = on(s, d); return <td key={s.name}>{v == null ? "" : text(v)}</td>; })}</tr>)}</tbody></table></div></details>}
+          <tbody>{[...dates].reverse().map((d) => <tr key={d}><td>{when(d)}</td>{series.map((s) => { const v = on(s, d); return <td key={s.name}>{v == null ? "" : text(v)}</td>; })}</tr>)}</tbody></table></div></details>}
     </figure>
   );
 }

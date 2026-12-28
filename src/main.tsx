@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import * as Store from "./data/store";
+import * as Garmin from "./data/garmin";
 import { askToKeep } from "./data/phone";
 import { startPwa } from "./pwa";
 import "./styles.css";
@@ -13,11 +14,13 @@ createRoot(document.getElementById("root") as HTMLElement).render(<StrictMode><A
 // Going to the background: send anything waiting on a typing pause right away.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") Store.queue.flush();
-  else { Store.nudge(); void Store.refresh(30000); } // back on screen: send what's waiting, pick up changes from another device
+  else { Store.nudge(); void Store.refresh(30000); Garmin.autoSync(); } // back on screen: send what's waiting, pick up changes from another device
 });
 // Signal is back. The timer is for when the phone doesn't say so.
 window.addEventListener("online", () => Store.nudge());
 setInterval(() => { if (document.visibilityState === "visible") Store.nudge(); }, 20000);
+// Garmin: fetched when the app opens or comes back, if it's been a few hours.
+Store.subscribe(Garmin.autoSync);
 askToKeep();
 window.addEventListener("pagehide", () => Store.queue.flush());
 // Desktop browsers: warn before closing the tab in the middle of a save (iOS ignores this).

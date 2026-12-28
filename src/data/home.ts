@@ -5,6 +5,8 @@ import * as Store from "./store";
 export const HOME = [
   { id: "targets", name: "Calories, protein and steps" },
   { id: "session", name: "Today's session" },
+  { id: "recovery", name: "Sleep and recovery" },
+  { id: "review", name: "Weekly check-in" },
   { id: "block", name: "This fortnight" },
   { id: "checkin", name: "Check-ins" },
   { id: "weight", name: "Weight" },

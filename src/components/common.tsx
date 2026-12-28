@@ -60,6 +60,8 @@ export const ICONS = {
   up: () => svg('<path d="M5 15l7-7 7 7"/>', { sw: "2.2" }),
   down: () => svg('<path d="M5 9l7 7 7-7"/>', { sw: "2.2" }),
   bin: () => svg('<path d="M5 7h14M10 4h4M7 7l.8 12.5h8.4L17 7M10.3 11v5M13.7 11v5"/>'),
+  body: () => svg('<circle cx="12" cy="5.4" r="2.4"/><path d="M5 11c2.2-.9 4.6-1.4 7-1.4s4.8.5 7 1.4M12 9.6v5.2M12 14.8l-2.6 5.7M12 14.8l2.6 5.7"/>'),
+  watch: () => svg('<circle cx="12" cy="12" r="5.6"/><path d="M9 7.1l.7-3.6h4.6l.7 3.6M9 16.9l.7 3.6h4.6l.7-3.6M12 9.6V12l1.7 1.1"/>'),
   close: () => svg('<path d="M6 6l12 12M18 6L6 18"/>', { sw: "2.2" }),
 };
 
@@ -70,6 +72,9 @@ if (seen) {
   const note = () => document.documentElement.style.setProperty("--kb", (seen.scale > 1.01 ? 0 : Math.max(0, Math.round(window.innerHeight - seen.height - seen.offsetTop))) + "px");
   seen.addEventListener("resize", note); seen.addEventListener("scroll", note);
 }
+
+/** Go back to wherever you came from. */
+export const goBack = () => { if (history.length > 1) history.back(); else location.hash = "#/today"; };
 
 /** A panel that slides up from the bottom. The browser handles focus and the Esc key.
     `mayClose` can say no, when closing would lose something. */

@@ -1,12 +1,14 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import * as Store from "../data/store";
 import * as Api from "../data/coachApi";
+import * as Garmin from "../data/garmin";
 import { Backup } from "../components/Backup";
 import { Choice, ICONS, toast, useStore } from "../components/common";
 import { MfpSheet } from "../components/MfpSheet";
 import { NewPlanSheet } from "../components/PlanSheets";
 import { PlanLoader } from "../components/PlanLoader";
 import { HERE } from "../data/phone";
+import { relativeDate, todayDate } from "../lib/dates";
 import { clockText } from "../lib/rest";
 import { buildContext } from "../coach/context";
 import { canSpeak } from "../coach/voice";
@@ -24,6 +26,7 @@ export function SettingsView() {
       <Backup />
       {!Store.needsUpdate() && <YourPlan />}
       {!Store.needsStage2() && <FoodSettings />}
+      {!Store.needsStage2() && <Watch />}
       <Coach />
       <Account />
       <About />
@@ -48,6 +51,16 @@ function FoodSettings() {
       <p className="dim">Bring in what you've logged in MyFitnessPal from its export file.</p>
       <button className="btn wide" onClick={() => setMfp(true)}>Import from MyFitnessPal</button>
       {mfp && <MfpSheet onClose={() => setMfp(false)} />}
+    </section>
+  );
+}
+
+function Watch() {
+  const last = Garmin.lastSync();
+  return (
+    <section className="panel"><h2>Garmin</h2>
+      <p>{last ? "Connected. Last fetched " + relativeDate(last.day, todayDate()) + "." : "Bring in activities, sleep, heart rate, steps and calories burned from your watch."}</p>
+      <a className="btn wide" href="#/garmin" data-testid="to-garmin">{last ? "Open Garmin" : "Connect your watch"}</a>
     </section>
   );
 }

@@ -1,6 +1,9 @@
 import { useState } from "react";
+import * as Garmin from "../data/garmin";
 import * as Store from "../data/store";
+import { hoursAndMinutes, minutesIn } from "../data/figures";
 import { ICONS, useStore } from "../components/common";
+import { useGarmin, watchText } from "../components/Watch";
 import { addDays, dayDate, daysBetween, longDate, mondayOf, shortDate, todayDate } from "../lib/dates";
 import { unitWord } from "../lib/plan";
 import { setsText } from "../lib/training";
@@ -20,7 +23,7 @@ function Did({ w, name }: { w: Store.Workout; name: string }) {
 }
 
 export function HistoryView() {
-  useStore();
+  useGarmin();
   const today = todayDate();
   const [shown, setShown] = useState(WEEKS);
   const all = Store.workoutsNewestFirst().filter(Store.hasContent);
@@ -29,12 +32,13 @@ export function HistoryView() {
   // A session that isn't in any plan can always be opened and changed.
 
   const row = (w: Store.Workout) => {
-    const here = (w.planVersion === "plan:" + active || Store.isExtra(w)) && w.sessionKey;
+    const m = Garmin.minutesFor(w), watch = watchText(w), here = (w.planVersion === "plan:" + active || Store.isExtra(w)) && w.sessionKey;
     return (
       <a key={w.key} className="listrow" href={here ? "#/session/" + encodeURIComponent(w.sessionKey!) : "#/log/" + encodeURIComponent(w.key)}>
-        <span><b>{w.title}</b><span className="dim">{dayDate(w.date)}{w.minutes && ", " + w.minutes + " min"}{w.effort && ", " + FELT[w.effort]}{!w.completed && ", not finished"}{Store.isWaiting(w) && <b className="waits">, waiting to send</b>}</span>
+        <span><b>{w.title}</b><span className="dim">{dayDate(w.date)}{m && ", " + m.n + " min"}{w.effort && ", " + FELT[w.effort]}{!w.completed && ", not finished"}{Store.isWaiting(w) && <b className="waits">, waiting to send</b>}</span>
           {Store.exercisesIn(w).map((n) => <Did key={n} w={w} name={n} />)}
-          {w.notes && <span className="quote">{w.notes}</span>}</span><span className="chev">{ICONS.right()}</span>
+          {w.notes && <span className="quote">{w.notes}</span>}
+          {watch && <span className="did">Watch: {watch}</span>}</span><span className="chev">{ICONS.right()}</span>
       </a>
     );
   };
@@ -49,11 +53,11 @@ export function HistoryView() {
       {!now.length && <p className="dim">Finished sessions show up here.</p>}
       {now.length > 0 && weeks.map((mon) => {
         const sun = addDays(mon, 6), mine = now.filter((w) => w.date >= mon && w.date <= sun), done = mine.filter((w) => w.completed);
-        const minutes = done.reduce((n, w) => n + (Number(w.minutes) || 0), 0);
+        const minutes = minutesIn(done);
         return (
           <section key={mon} data-testid={"week-" + mon}>
             <div className="split"><h2>{mon === thisWeek ? "This week" : mon === addDays(thisWeek, -7) ? "Last week" : shortDate(mon) + " to " + shortDate(sun)}</h2>
-              <p className="dim">{done.length ? done.length + (done.length === 1 ? " session" : " sessions") + (minutes ? ", " + (minutes >= 60 ? Math.floor(minutes / 60) + " h " : "") + (minutes % 60 ? minutes % 60 + " min" : "") : "") : mine.length ? "None finished" : "No sessions"}</p></div>
+              <p className="dim">{done.length ? done.length + (done.length === 1 ? " session" : " sessions") + (minutes ? ", " + hoursAndMinutes(minutes) : "") : mine.length ? "None finished" : "No sessions"}</p></div>
             {mine.length > 0 && <div className="days week" aria-hidden="true">{Array.from({ length: 7 }, (_, i) => {
               const d = addDays(mon, i), n = done.some((w) => w.date === d);
               return <span key={d} className={"day" + (n ? " on" : "") + (d === today ? " now" : "") + (d > today ? " later" : "")}>{Number(d.slice(8))}</span>;

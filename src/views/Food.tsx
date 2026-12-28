@@ -1,5 +1,6 @@
 /* The Food tab: a day's food against your targets, and the screen for adding to it. */
 import { useMemo, useState } from "react";
+import { dayOn } from "../data/garmin";
 import * as Store from "../data/store";
 import { addWater, allFoods, drinkMl, findFood, foodOn, lastAmounts, lastMeal, logFood, logItems, targetsOn, useFoodList, usesSince } from "../data/foodList";
 import { lookUp, searchBrands } from "../data/openFoodFacts";
@@ -36,7 +37,7 @@ export function FoodView({ date: asked }: { date: string }) {
           <input type="date" value={date} max={addDays(today, AHEAD)} aria-label="Choose a day" onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* it opens by itself */ } }} onChange={(e) => e.target.value && go(e.target.value)} /></div>
         <button className="iconbtn" aria-label="The day after" disabled={ahead >= AHEAD} onClick={() => go(addDays(date, 1))}>{ICONS.right()}</button>
       </header>
-      <DaySummary t={totals(all)} targets={targetsOn(date)} any={all.length > 0} />
+      <DaySummary t={totals(all)} targets={targetsOn(date)} any={all.length > 0} burned={dayOn(date)?.kcal_total} soFar={date === today} />
       {MEALS.map((m) => <MealBlock key={m.id} meal={m.id} date={date} today={today} entries={all.filter((e) => e.meal === m.id)} onEntry={setEntry} onMeal={() => setMeal(m.id)} />)}
       <button className="btn quiet" onClick={() => setMfp(true)}>Import from MyFitnessPal</button>
       <div className="dock"><a className="btn primary big wide" data-testid="add-food" href={addNow(date)}>Add food</a></div>
@@ -52,7 +53,7 @@ export function Bar({ value, of, hit }: { value: number; of: number; hit?: boole
 }
 const list = (words: string[]) => (words.length < 2 ? words.join("") : words.slice(0, -1).join(", ") + " and " + words[words.length - 1]);
 
-function DaySummary({ t, targets, any }: { t: Totals; targets: FoodTargets | null; any: boolean }) {
+function DaySummary({ t, targets, any, burned, soFar }: { t: Totals; targets: FoodTargets | null; any: boolean; burned?: number; soFar: boolean }) {
   const left = targets ? targets.kcal - t.kcal : 0;
   return (
     <section className="daysum" aria-label="Today's total">
@@ -63,6 +64,7 @@ function DaySummary({ t, targets, any }: { t: Totals; targets: FoodTargets | nul
       ))}</div>
       {any && t.unknown.length > 0 && <p className="dim">Some of this food doesn't say how much {list(t.unknown)} it has, so the real total is higher.</p>}
       {t.estimated && <p className="dim">Includes estimates.</p>}
+      {burned && <p className="dim" data-testid="burned">Your watch says you{soFar ? "'ve burned " + n0(burned) + " kcal so far." : " burned " + n0(burned) + " kcal."}</p>}
     </section>
   );
 }
@@ -88,12 +90,12 @@ function MealBlock({ meal, date, today, entries, onEntry, onMeal }: { meal: Meal
 
 /** The numbers at the top of Today: the day's targets, counting down as you log food. */
 export function TodayNumbers({ today, phase }: { today: string; phase: Phase }) {
-  const t = totals(foodOn(today)), left = phase.kcal - t.kcal, protein = Math.max(0, Math.round(phase.protein - t.protein)), any = t.kcal > 0;
+  const steps = dayOn(today)?.steps, t = totals(foodOn(today)), left = phase.kcal - t.kcal, protein = Math.max(0, Math.round(phase.protein - t.protein)), any = t.kcal > 0;
   return (
     <a className="targets" href="#/food" data-testid="today-numbers" aria-label="Today's targets. Open Food.">
       <div><b>{n0(Math.abs(left))}</b><span>{!any ? "kcal to eat" + (phase.kcalNote ? ", " + phase.kcalNote : "") : left >= 0 ? "kcal left" : "kcal over"}</span></div>
       <div className={any && !protein ? "met" : ""}><b>{any && protein ? protein : phase.protein} g</b><span>{!any ? "protein" : protein ? "protein to go" : "protein done"}</span></div>
-      <div><b>{n0(phase.steps)}</b><span>steps</span></div>
+      {steps == null ? <div><b>{n0(phase.steps)}</b><span>steps</span></div> : <div className={steps >= phase.steps ? "met" : ""}><b>{n0(steps)}</b><span>of {n0(phase.steps)} steps</span></div>}
     </a>
   );
 }

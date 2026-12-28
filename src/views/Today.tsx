@@ -1,29 +1,36 @@
 import { Fragment, useState } from "react";
+import * as Garmin from "../data/garmin";
+import * as Review from "../data/review";
 import * as Store from "../data/store";
-import { ICONS, Sheet, toast, useStore } from "../components/common";
+import { ICONS, Sheet, toast } from "../components/common";
 import { CheckInSheet, PressureAdvice } from "../components/CheckInSheet";
 import { HomeSheet } from "../components/HomeSheet";
 import { ExtraSheet, MoveSheet, ShortSheet } from "../components/PlanSheets";
+import { ReviewCard } from "../components/ReviewCard";
 import { UpdateNeeded } from "../components/UpdateNeeded";
+import { KeyNotice, useGarmin, WatchFound } from "../components/Watch";
 import { WeighForm } from "../components/WeighForm";
+import { metric, sleepOn, usual } from "../data/figures";
 import { homeParts, type HomeId } from "../data/home";
 import { TodayNumbers } from "./Food";
 import { NoPlan } from "./Plan";
 import { addDays, dayDate, daysBetween, longDate, relativeDate, todayDate } from "../lib/dates";
-import { blockOn, phaseOn, schemeText, snapshotOf, weekOn, type Block, type Phase, type Plan } from "../lib/plan";
+import { blockOn, phaseOn, schemeText, snapshotOf, weekOn, type Block, type Phase, type Plan, type PlanSession } from "../lib/plan";
 import { span, weekAverage, type Done } from "../lib/training";
-import { CHECKS, isCheckKind, pressureAverage, pressureLevel, pressureNote, resultText, whatFor, type CheckKind } from "../lib/checkins";
+import { CHECKS, hoursText, isCheckKind, pressureAverage, pressureLevel, pressureNote, resultText, whatFor, type CheckKind } from "../lib/checkins";
 
 export function openSession(planKey: string, date: string) { location.hash = "#/session/" + encodeURIComponent(Store.sessionKeyFor(planKey, date)); }
 
 export function TodayView() {
-  useStore();
+  useGarmin();
   const today = todayDate(), plan = Store.planOn(today), phase = plan && phaseOn(plan, today), block = plan && blockOn(plan, today);
   const [arranging, setArranging] = useState(false), [extra, setExtra] = useState(false);
   /** What each part shows, or nothing when there's nothing to say. The order is yours: see data/home.ts. */
   const PARTS: Record<HomeId, () => React.ReactNode> = {
     targets: () => phase && <TodayNumbers today={today} phase={phase} />,
-    session: () => (plan ? <TodaySession plan={plan} today={today} phase={phase} /> : null),
+    session: () => <>{plan && <TodaySession plan={plan} today={today} phase={phase} />}<WatchFound today={today} /></>,
+    recovery: () => <Recovery today={today} />,
+    review: () => <ReviewCard />,
     block: () => plan && block && <BlockStrip block={block} done={Store.finished()} today={today} />,
     checkin: () => plan && <CheckIn plan={plan} today={today} />,
     weight: () => <Weight phase={phase} />,
@@ -38,6 +45,7 @@ export function TodayView() {
       {!plan && !Store.needsUpdate() && <NoPlan />}
       {!plan && !Store.needsUpdate() && <NoPlanSession today={today} onExtra={() => setExtra(true)} />}
       {homeParts().filter((p) => p.shown).map((p) => <Fragment key={p.id}>{PARTS[p.id]()}</Fragment>)}
+      <KeyNotice today={today} />
       <ExportReminder today={today} />
       <button className="btn quiet" data-testid="arrange" onClick={() => setArranging(true)}>Change this screen</button>
       {arranging && <HomeSheet onClose={() => setArranging(false)} />}
@@ -53,7 +61,7 @@ function todays(today: string) {
   return { open: mine.find((w) => !w.completed), finished: mine.filter((w) => w.completed) };
 }
 function DoneRows({ list }: { list: Store.Workout[] }) {
-  return <>{list.map((w) => <a key={w.key} className="donerow" href={hrefOf(w)}><span className="tick">{ICONS.check()}</span>{w.title} done{w.minutes && ", " + w.minutes + " min"}</a>)}</>;
+  return <>{list.map((w) => { const m = Garmin.minutesFor(w); return <a key={w.key} className="donerow" href={hrefOf(w)}><span className="tick">{ICONS.check()}</span>{w.title} done{m && ", " + m.n + " min"}</a>; })}</>;
 }
 function NoPlanSession({ today, onExtra }: { today: string; onExtra: () => void }) {
   const { open, finished } = todays(today);
@@ -83,6 +91,7 @@ function TodaySession({ plan, today, phase }: { plan: Plan; today: string; phase
         <ul className="preview">{snap.items.slice(0, 4).map((i) => <li key={i.id}><span>{i.name}</span><span>{schemeText(i)}</span></li>)}
           {snap.items.length > 4 && <li className="dim">and {snap.items.length - 4} more</li>}</ul>
       )}
+      {session && !session.ease && today >= plan.startsOn && <PoorNight session={session} today={today} />}
       <p className="why">{why}{session && (session.cut ? " Changed for today: about " : " About ") + session.minutes + " minutes" + (session.ease ? ", lighter weights." : ".")}</p>
       <div className="row">
         {name && <button className="btn primary big" data-testid="start" onClick={() => { if (open) location.hash = hrefOf(open); else openSession(session!.key, today); }}>{open ? "Carry on" : "Start"}</button>}
@@ -99,6 +108,32 @@ function TodaySession({ plan, today, phase }: { plan: Plan; today: string; phase
       {short && session && <ShortSheet session={session.key} date={today} onClose={() => setShort(false)} />}
       {picking && <PickSheet today={today} onClose={() => setPicking(false)} />}
     </section>
+  );
+}
+
+/** After a bad night: offer an easier version, and take no for an answer. */
+function PoorNight({ session, today }: { session: PlanSession; today: string }) {
+  const night = Review.poorNight(), light = session.type === "weights" && session.items.length > 0;
+  if (!night) return null;
+  const ease = () => { try { Store.adjustSession(session.key, today, 0, true); toast("Lighter, just for today"); } catch (e) { toast((e as Error).message); } };
+  return (
+    <div className="outcome" data-testid="poor-night"><p>{night.why} {night.ill && "If you feel ill, rest. "}{light ? "A lighter session might suit you better today." : "Take it easier than usual today."}</p>
+      <div className="row">{light && <button className="btn primary" onClick={ease}>Make it lighter</button>}<button className="btn" onClick={() => Store.setPrefs({ fineOn: today })}>{light ? "I'm fine" : "OK"}</button></div></div>
+  );
+}
+/** Last night, from the watch, and anything that's well off your usual. */
+function Recovery({ today }: { today: string }) {
+  const sleep = sleepOn(today), g = Garmin.dayOn(today), usually = (id: string) => usual(metric(id), today), off = (v: number | null | undefined, id: string, by: number) => { const u = usually(id); return v != null && u != null && Math.abs(v - u) >= by ? v - u : 0; };
+  if (sleep == null && !g?.hr_rest && !g?.hrv) return null;
+  const s = off(sleep, "sleep", 0.75), h = off(g?.hr_rest, "hr", 4), v = off(g?.hrv, "hrv", (usually("hrv") || 0) * 0.12), word = (n: number) => (n > 0 ? "above" : "below");
+  const notes = [s && hoursText(Math.abs(s)) + (s > 0 ? " more sleep than usual" : " less sleep than usual"), h && "resting heart rate " + Math.round(Math.abs(h)) + " " + word(h) + " usual", v && "HRV " + word(v) + " usual"].filter((x): x is string => !!x).join(", ");
+  return (
+    <a className="targets nights" href="#/progress" data-testid="recovery" aria-label="Sleep and recovery. Open Progress.">
+      <div><b>{sleep == null ? "–" : hoursText(sleep).replace(/ min$/, "")}</b><span>sleep</span></div>
+      <div><b>{g?.hr_rest || "–"}</b><span>resting heart rate</span></div>
+      <div><b>{g?.hrv || "–"}</b><span>HRV</span></div>
+      {notes && <p className="dim">{notes.replace(/^./, (c) => c.toUpperCase())}.</p>}
+    </a>
   );
 }
 
@@ -175,7 +210,7 @@ function CheckIn({ plan, today }: { plan: Plan; today: string }) {
           <div className="listrow" key={item}>
             <span><b>{item}</b>{done && <span className="dim">{resultText(done)}, {relativeDate(done.date, today)}{pressureNote(done)}</span>}</span>
             {isCheckKind(kind) ? <button className="btn small" aria-label={"Fill in " + CHECKS[kind].name.toLowerCase()} data-testid={"fill-" + kind} onClick={() => setFill(kind)}>{done ? "Add another" : "Fill in"}</button>
-              : kind === "lifts" ? <a className="btn small" href="#/progress">Best lifts</a> : kind === "photos" ? <a className="btn small" href="#/photos">Photos</a> : <span />}
+              : kind === "lifts" ? <a className="btn small" href="#/lifts">Best lifts</a> : kind === "photos" ? <a className="btn small" href="#/photos">Photos</a> : <span />}
           </div>
         );
       })}</div>

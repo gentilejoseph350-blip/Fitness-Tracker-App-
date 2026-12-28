@@ -40,23 +40,30 @@ export function BodyView() {
 }
 
 const oldestFirst = (xs: CheckResult[]) => [...xs].reverse();
-const signed = (n: number, unit = "") => (Math.abs(n) < 0.05 ? "no change" : (n > 0 ? "up " : "down ") + num(Math.round(Math.abs(n) * 10) / 10) + unit);
+export const signed = (n: number, unit = "") => (Math.abs(n) < 0.05 ? "no change" : (n > 0 ? "up " : "down ") + num(Math.round(Math.abs(n) * 10) / 10) + unit);
 
+/** The 7-day average as a line, with each weigh-in as a dot. */
+export function WeightChart({ from, to, today, goal }: { from: string; to?: string; today: string; goal: number | null | undefined }) {
+  const w = Store.weighIns(), shown = w.filter((x) => x.date >= from && x.date <= (to || today)).reverse(), line = shown.map((x) => ({ date: x.date, value: weekAverage(w, x.date)!.avg }));
+  return (
+    <Chart label={"Weight, 7-day average" + (goal ? ", with your goal of " + num(goal) + " kg" : "")} lines={[{ name: "7-day average", points: line, dots: shown.map((x) => ({ date: x.date, value: x.kg })) }]} limits={goal ? [{ value: goal, name: "Goal " + num(goal) + " kg" }] : []} least={4} from={to ? from : undefined} to={to}
+      say={(d) => { const avg = line.find((p) => p.date === d)!.value, that = shown.find((x) => x.date === d)!.kg; return [avg.toFixed(1) + " kg", "7-day average, " + relativeDate(d, today) + (Math.abs(avg - that) < 0.05 ? "" : ". " + num(that) + (d === today ? " kg this time" : " kg that day"))]; }} />
+  );
+}
+export const toGoal = (kg: number, goal: number) => { const left = Math.round((kg - goal) * 10) / 10; return Math.abs(left) < 0.05 ? "You're at your goal weight." : num(Math.abs(left)) + " kg " + (left > 0 ? "above" : "below") + " your goal."; };
 function Weight({ from, today, goal }: { from: string; today: string; goal: number | null | undefined }) {
-  const w = Store.weighIns(), shown = w.filter((x) => x.date >= from).reverse(), [open, setOpen] = useState(false);
-  const line = shown.map((x) => ({ date: x.date, value: weekAverage(w, x.date)!.avg })), first = line[0], last = line[line.length - 1];
-  const left = last && goal ? Math.round((last.value - goal) * 10) / 10 : null;
+  const w = Store.weighIns(), shown = w.filter((x) => x.date >= from), [open, setOpen] = useState(false), first = shown[shown.length - 1], last = shown[0];
+  const moved = shown.length > 1 ? weekAverage(w, last.date)!.avg - weekAverage(w, first.date)!.avg : null;
   const remove = (date: string, kg: number) => { if (confirm("Delete the weigh-in for " + dayDate(date) + " (" + num(kg) + " kg)? This can't be undone.")) { Store.deleteBodyweight(date); toast("Weigh-in deleted"); } };
   return (
     <section data-testid="weight-chart"><h2>Weight</h2>
-      {!line.length ? <p className="dim">{w.length ? "No weigh-ins in this time." : "Log a weigh-in to start the line."}</p> : <>
-        <Chart label={"Weight, 7-day average" + (goal ? ", with your goal of " + num(goal) + " kg" : "")} lines={[{ name: "7-day average", points: line, dots: shown.map((x) => ({ date: x.date, value: x.kg })) }]} limits={goal ? [{ value: goal, name: "Goal " + num(goal) + " kg" }] : []} least={4}
-          say={(d) => { const avg = line.find((p) => p.date === d)!.value, that = shown.find((x) => x.date === d)!.kg; return [avg.toFixed(1) + " kg", "7-day average, " + relativeDate(d, today) + (Math.abs(avg - that) < 0.05 ? "" : ". " + num(that) + (d === today ? " kg this time" : " kg that day"))]; }} />
-        {(line.length > 1 || left != null) && <p>{line.length > 1 && signed(last.value - first.value, " kg").replace(/^./, (x) => x.toUpperCase()) + " since " + dayDate(first.date) + ". "}{left != null && (Math.abs(left) < 0.05 ? "You're at your goal weight." : num(Math.abs(left)) + " kg " + (left > 0 ? "above" : "below") + " your goal.")}</p>}
+      {!shown.length ? <p className="dim">{w.length ? "No weigh-ins in this time." : "Log a weigh-in to start the line."}</p> : <>
+        <WeightChart from={from} today={today} goal={goal} />
+        {(moved != null || !!goal) && <p>{moved != null && signed(moved, " kg").replace(/^./, (x) => x.toUpperCase()) + " since " + dayDate(first.date) + ". "}{goal && toGoal(weekAverage(w, last.date)!.avg, goal)}</p>}
       </>}
       <WeighForm />
       {shown.length > 0 && <button className="btn quiet small lead" data-testid="show-weighins" onClick={() => setOpen(!open)}>{open ? "Hide weigh-ins" : "Show every weigh-in (" + shown.length + ")"}</button>}
-      {open && <div className="list tight">{[...shown].reverse().map((x) => <div className="listrow" key={x.date}><span>{dayDate(x.date)}</span><span className="end">{num(x.kg)} kg <button className="link bad" aria-label={"Delete the weigh-in for " + dayDate(x.date)} onClick={() => remove(x.date, x.kg)}>Delete</button></span></div>)}</div>}
+      {open && <div className="list tight">{shown.map((x) => <div className="listrow" key={x.date}><span>{dayDate(x.date)}</span><span className="end">{num(x.kg)} kg <button className="link bad" aria-label={"Delete the weigh-in for " + dayDate(x.date)} onClick={() => remove(x.date, x.kg)}>Delete</button></span></div>)}</div>}
     </section>
   );
 }
@@ -78,7 +85,7 @@ function Results({ mine, today }: { mine: CheckResult[]; today: string }) {
   </>;
 }
 
-const SHORT: Record<string, string> = { muscle_kg: "Muscle", fat_kg: "Fat", body_fat_pct: "Body fat", weight_kg: "Weight", score: "Score", visceral_level: "Visceral fat", bmr_kcal: "At rest" };
+export const SHORT: Record<string, string> = { muscle_kg: "Muscle", fat_kg: "Fat", body_fat_pct: "Body fat", weight_kg: "Weight", score: "Score", visceral_level: "Visceral fat", bmr_kcal: "At rest" };
 function Scans({ mine, today, onAdd }: { mine: CheckResult[]; today: string; onAdd: () => void }) {
   const [want, setWant] = useState("muscle_kg"), inOrder = oldestFirst(mine);
   const points = (key: string) => daily(inOrder.flatMap((c) => (c.result[key] == null ? [] : [{ date: c.date, value: c.result[key] }])));

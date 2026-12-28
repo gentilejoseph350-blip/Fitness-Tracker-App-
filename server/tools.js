@@ -34,7 +34,7 @@ const sessionShape = () => ({
   legs: yes("true if it works the legs hard."), where: text("Empty if it doesn't matter."), note: text("Anything they should know about it, or empty."),
   exercises: list(exercise(), "In order, main lifts first. Empty for a class or a walk."),
 });
-const HOME = ["targets", "session", "block", "checkin", "weight"];
+const HOME = ["targets", "session", "recovery", "review", "block", "checkin", "weight"];
 
 export function buildTools(cat) {
   const plan = cat.sessions.length > 0, session = () => one(cat.sessions, "The [id] of the session."), target = () => one(cat.targets, "The [session/exercise] id.");

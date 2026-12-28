@@ -361,7 +361,8 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 .figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .figures button { display: flex; flex-direction: column; min-height: 88px; padding: 10px; border: 1.5px solid transparent; border-radius: var(--r-s); background: var(--surface); text-align: left; }
 .figures button[aria-pressed=true] { border-color: var(--text); }
-.figures b { font-family: var(--display); font-weight: 400; font-size: 23px; line-height: 1.35; white-space: nowrap; }
+.figures + .chart { margin-top: 8px; }
+.figures b { order: -1; font-family: var(--display); font-weight: 400; font-size: 23px; line-height: 1.35; white-space: nowrap; }
 .figures span { font-size: 13px; line-height: 1.3; color: var(--muted); }
 .listrow details summary { min-height: 32px; display: flex; align-items: center; text-decoration: underline; cursor: pointer; list-style: none; }
 .listrow details summary::-webkit-details-marker { display: none; }
@@ -377,6 +378,29 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 .pics .empty .pic { border: 1.5px dashed var(--line); background: none; }
 .sidebyside { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .sidebyside > div { display: grid; gap: 8px; min-width: 0; }
+
+/* ---- progress ---- */
+.dash { gap: 30px; }
+.dash > .hub, .dash > .when { margin-top: -14px; }
+.hub { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.hub .btn { gap: 4px; padding: 12px 4px; font-size: 14px; }
+.hub svg { color: var(--muted); }
+.when .stepline { display: flex; align-items: center; min-height: 48px; }
+.stepline .iconbtn:first-child { margin-left: -10px; }
+.stepline .iconbtn:last-child { margin-right: -10px; }
+.more { display: inline-flex; align-items: center; gap: 2px; padding: 12px 0; margin: -12px 0; color: var(--muted); font-size: 14px; text-decoration: none; }
+.more svg { width: 16px; height: 16px; }
+.days.month { grid-template-columns: repeat(7, 1fr); }
+.days.month > .dim { text-align: center; font-size: 12px; }
+.dash .listrow > span:last-child:not(:first-child) { text-align: right; }
+.ok { color: var(--good); font-weight: 600; }
+.numbers.three { grid-template-columns: repeat(3, 1fr); text-align: left; }
+.numbers.three dt { display: flex; flex-direction: column; }
+.zones { display: grid; gap: 8px; }
+.zones > div { display: grid; grid-template-columns: 76px 1fr 56px; align-items: center; gap: 10px; font-size: 14px; }
+.zones b { text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; }
+.view > .nights { grid-template-columns: 1fr 1.3fr .7fr; }
+.view > .targets > p { grid-column: 1 / -1; margin-top: -6px; }
 
 /* ---- login ---- */
 .login { min-height: 82vh; justify-content: center; }
