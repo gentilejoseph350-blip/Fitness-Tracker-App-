@@ -35,7 +35,8 @@ export default defineConfig({
         navigateFallback: "index.html",
         navigateFallbackDenylist: [/^\/api\//], // the coach always goes to the server
         cleanupOutdatedCaches: true,
-        runtimeCaching: [],
+        // The barcode reader is about 1 MB, so it's fetched the first time you scan, then kept.
+        runtimeCaching: [{ urlPattern: /\/assets\/[^/]+\.wasm$/, handler: "CacheFirst", options: { cacheName: "barcode-reader", expiration: { maxEntries: 2 } } }],
       },
     }),
   ],

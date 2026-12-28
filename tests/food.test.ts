@@ -74,7 +74,9 @@ describe("portions and totals", () => {
     expect(Math.abs(t.protein * 4 + t.carbs * 4 + t.fat * 9 - 2400)).toBeLessThan(30);
   });
   it("words amounts plainly", () => {
-    expect([amountText(80, "g"), amountText(1, "slice"), amountText(2.5, "slice"), amountText(null, ""), amountText(1, "")]).toEqual(["80 g", "1 slice", "2.5 × slice", "", ""]);
+    expect([amountText(80, "g"), amountText(1, "slice"), amountText(2.5, "slice"), amountText(0.5, "slice"), amountText(null, ""), amountText(1, "")]).toEqual(["80 g", "1 slice", "2½ slices", "½ slice", "", ""]);
+    expect([[2, "medium egg"], [2, "glass"], [3, "medium potato"], [2, "pasty"], [1, "half a tin"], [2, "half a tin"], [1, "7 strawberries"], [2, "fish"], [1.25, "pot"]].map(([n, u]) => amountText(n as number, u as string)))
+      .toEqual(["2 medium eggs", "2 glasses", "3 medium potatoes", "2 pasties", "half a tin", "2 × half a tin", "7 strawberries", "2 fish", "1.25 pots"]);
     expect([litres(250), litres(1200), litres(2000)]).toEqual(["250 ml", "1.2 litres", "2 litres"]);
     expect([8, 13, 16, 19, 23].map(mealAt)).toEqual(["breakfast", "lunch", "snacks", "dinner", "snacks"]);
   });

@@ -28,7 +28,7 @@ export function readProduct(p: Product | null | undefined): FoodPick | null {
   const unit = /\d\s*(ml|cl|l)\b/.test(size + " " + pack) && !/\d\s*(g|kg)\b/.test(size + " " + pack) ? "ml" : "g";
   const serving = amount(p.serving_quantity, 2000);
   // "2 biscuits (30 g)" → "2 biscuits". Anything that's just a weight becomes "serving".
-  const called = plain(p.serving_size).replace(/\(?\s*≈?\s*\d+(?:[.,]\d+)?\s*(g|ml|cl|l|kg|oz|fl oz)\b\.?\s*\)?/gi, "").replace(/[()=]/g, "").trim();
+  const called = plain(p.serving_size).replace(/\(?\s*≈?\s*\d+(?:[.,]\d+)?\s*(g|ml|cl|l|kg|oz|fl oz)\b\.?\s*\)?/gi, "").replace(/[()=]/g, "").replace(/^\s*1\s+(?=[a-z])/i, "").trim().replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
   return {
     ref: offRef + code, barcode: code, name: (brand && name.toLowerCase().startsWith(brand.toLowerCase() + " ") ? name.slice(brand.length + 1) : name).slice(0, 150), brand,
     per: 100, unit, kcal: Math.round(kcal), protein: tenth(amount(n["proteins_100g"], 100)), carbs: tenth(amount(n["carbohydrates_100g"], 100)), fat: tenth(amount(n["fat_100g"], 100)),

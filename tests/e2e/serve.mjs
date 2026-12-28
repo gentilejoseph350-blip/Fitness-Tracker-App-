@@ -1,4 +1,4 @@
-/* `api` is the real /api/chat handler, so the coach is tested through its own server code.
+/* `api` is the real server code for each /api/… address, so it is tested for real.
    Minimal static server for the built app, reading files fresh on every request (so a
    rebuild = a "redeploy") and sending the same caching headers as vercel.json. */
 import http from "node:http";
@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
-  ".webmanifest": "application/manifest+json", ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
+  ".webmanifest": "application/manifest+json", ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".wasm": "application/wasm" };
 
 async function runApi(api, req, res) {
   const chunks = [];
@@ -18,7 +18,8 @@ async function runApi(api, req, res) {
 
 export function serve(dir, port, api) {
   const server = http.createServer((req, res) => {
-    if (api && req.url === "/api/chat") return void runApi(api, req, res);
+    const mine = api?.[new URL(req.url, "http://x").pathname];
+    if (mine) return void runApi(mine, req, res);
     let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
     if (p === "/") p = "/index.html";
     const file = path.join(dir, p);

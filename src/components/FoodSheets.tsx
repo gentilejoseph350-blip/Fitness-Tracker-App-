@@ -4,9 +4,9 @@ import * as Store from "../data/store";
 import { read, type FoodGuess } from "../data/coachApi";
 import { findFood } from "../data/foodList";
 import { MEALS, mealName, type Food, type FoodEntry, type Meal, type MealItem, type Nutrition, type SavedMeal } from "../data/tables";
-import { amountText, nice, oddNumbers, offRef, pickAgain, pickOf, portion, resize, totals, type FoodPick } from "../lib/food";
+import { amountText, nice, oddNumbers, offRef, pickAgain, pickOf, portion, resize, totals, unitText, type FoodPick } from "../lib/food";
 import { shrink } from "../lib/image";
-import { todayDate } from "../lib/dates";
+import { addDays, todayDate } from "../lib/dates";
 import { Choice, ICONS, NumInput, Sheet, toast } from "./common";
 
 const number = (t: string) => { const n = Number(t.trim().replace(",", ".")); return t.trim() && isFinite(n) && n >= 0 ? n : null; };
@@ -64,10 +64,9 @@ export function MealChoice({ value, onChange }: { value: Meal; onChange: (m: Mea
 
 // ---------------- how much? ----------------
 /** For adding a food, and for changing one that's already in the diary. */
-export function AmountSheet({ pick: p0, entry, meal: meal0, date, onDone, onEditFood, onClose }: {
+export function AmountSheet({ pick, entry, meal: meal0, date, onDone, onEditFood, onClose }: {
   pick: FoodPick; entry?: FoodEntry; meal: Meal; date: string; onDone: (e: FoodEntry) => void; onEditFood?: (f: Food) => void; onClose: () => void;
 }) {
-  const [pick, setPick] = useState(p0);
   const units = pick.serving ? [pick.serving.name, pick.unit] : [pick.unit];
   const start = pick.last && units.includes(pick.last.unit) ? pick.last : pick.serving ? { amount: 1, unit: pick.serving.name } : { amount: pick.unit === "g" || pick.unit === "ml" ? pick.per : 1, unit: pick.unit };
   const [unit, setUnit] = useState(start.unit);
@@ -101,19 +100,18 @@ export function AmountSheet({ pick: p0, entry, meal: meal0, date, onDone, onEdit
           <NumInput className="field num" value={amount} onChange={setAmount} ariaLabel="Amount" testId="amount" />
           <button className="btn" aria-label="More" onClick={() => setAmount(nice((n || 0) + step))}>+</button>
         </div>
-        {units.length > 1 ? <Choice label="Measured in" value={unit} options={[{ v: pick.serving!.name, text: "× " + pick.serving!.name + " (" + (pick.serving!.about ? "about " : "") + nice(pick.serving!.amount) + " " + pick.unit + ")" }, { v: pick.unit, text: pick.unit === "ml" ? "ml" : "grams" }]} onChange={other} />
-          : <p className="dim center">{pick.unit === "g" ? "grams" : pick.unit === "ml" ? "ml" : "× " + pick.unit}</p>}
+        {units.length > 1 ? <Choice label="Measured in" value={unit} options={[{ v: pick.serving!.name, text: unitText(n && unit !== pick.unit ? n : 2, pick.serving!.name) + " (" + (pick.serving!.about ? "about " : "") + nice(pick.serving!.amount) + " " + pick.unit + (n === 1 && unit !== pick.unit ? ")" : " each)") }, { v: pick.unit, text: pick.unit === "ml" ? "ml" : "grams" }]} onChange={other} />
+          : <p className="dim center">{pick.unit === "g" ? "grams" : pick.unit === "ml" ? "ml" : unitText(n || 1, pick.unit)}</p>}
       </>}
       {own ? <NumberFields value={own} onChange={setOwn} /> : now && typeof now !== "string" && <Numbers n={now} />}
       {odd && <p className="outcome">{odd}</p>}
-      <MealChoice value={meal} onChange={setMeal} />
+      {entry && <MealChoice value={meal} onChange={setMeal} />}
       {say && <p className="bad" role="alert">{say}</p>}
       <button className="btn primary big wide" data-testid="amount-save" onClick={save}>{entry ? "Save" : "Add to " + mealName(meal).toLowerCase()}</button>
       <div className="row">
         {entry && !own && <button className="btn quiet" onClick={() => setOwn(typedOf(now && typeof now !== "string" ? now : entry))}>Change the numbers</button>}
         {entry && <button className="btn danger" data-testid="entry-delete" onClick={() => { Store.dropRow("food", entry); toast("Deleted"); onClose(); }}>Delete</button>}
         {!entry && mine && onEditFood && <button className="btn quiet" onClick={() => onEditFood(mine)}>Edit this food</button>}
-        {!entry && pick.ref.startsWith(offRef) && <button className="btn quiet" onClick={() => setPick({ ...pick, ref: "" })} hidden />}
       </div>
     </Sheet>
   );
@@ -127,8 +125,8 @@ export function EntrySheet({ entry, onClose }: { entry: FoodEntry; onClose: () =
 }
 
 // ---------------- quick add ----------------
-export function QuickAddSheet({ meal: meal0, date, onDone, onClose }: { meal: Meal; date: string; onDone: (e: FoodEntry) => void; onClose: () => void }) {
-  const [name, setName] = useState(""), [n, setN] = useState(typedOf({})), [meal, setMeal] = useState(meal0), [keep, setKeep] = useState<"once" | "keep">("once"), [say, setSay] = useState("");
+export function QuickAddSheet({ meal, date, onDone, onClose }: { meal: Meal; date: string; onDone: (e: FoodEntry) => void; onClose: () => void }) {
+  const [name, setName] = useState(""), [n, setN] = useState(typedOf({})), [keep, setKeep] = useState<"once" | "keep">("once"), [say, setSay] = useState("");
   const save = () => {
     const x = readNumbers(n), called = name.trim().slice(0, 200);
     if (typeof x === "string") return setSay(x);
@@ -144,7 +142,6 @@ export function QuickAddSheet({ meal: meal0, date, onDone, onClose }: { meal: Me
     <Sheet title="Quick add" onClose={onClose}>
       <NumberFields value={n} onChange={setN} />
       <input className="field" value={name} placeholder="What was it? (optional)" aria-label="What was it?" maxLength={200} onChange={(e) => setName(e.target.value)} />
-      <MealChoice value={meal} onChange={setMeal} />
       <Choice label="Keep it?" value={keep} options={[{ v: "once", text: "Just this once" }, { v: "keep", text: "Keep in my foods" }]} onChange={setKeep} />
       {say && <p className="bad" role="alert">{say}</p>}
       <button className="btn primary big wide" data-testid="quick-save" onClick={save}>Add to {mealName(meal).toLowerCase()}</button>
@@ -201,9 +198,9 @@ export function OwnFoodSheet({ food, barcode, about, onSaved, onClose }: { food?
 }
 
 // ---------------- a photo of your plate ----------------
-export function PhotoSheet({ meal: meal0, date, onDone, onClose }: { meal: Meal; date: string; onDone: (e: FoodEntry[]) => void; onClose: () => void }) {
+export function PhotoSheet({ meal, date, onDone, onClose }: { meal: Meal; date: string; onDone: (e: FoodEntry[]) => void; onClose: () => void }) {
   const [shot, setShot] = useState<{ blob: Blob; url: string } | null>(null), [words, setWords] = useState(""), [busy, setBusy] = useState(false), [say, setSay] = useState("");
-  const [guess, setGuess] = useState<FoodGuess | null>(null), [rows, setRows] = useState<{ on: boolean; name: string; kcal: string }[]>([]), [meal, setMeal] = useState(meal0);
+  const [guess, setGuess] = useState<FoodGuess | null>(null), [rows, setRows] = useState<{ on: boolean; name: string; kcal: string }[]>([]);
   const file = useRef<HTMLInputElement>(null);
   useEffect(() => () => { if (shot) URL.revokeObjectURL(shot.url); }, [shot]);
   const choose = async (f: File | undefined) => {
@@ -247,7 +244,6 @@ export function PhotoSheet({ meal: meal0, date, onDone, onClose }: { meal: Meal;
         ))}</div>
         <Numbers n={totals(chosen)} />
         <p className="dim">These are estimates, and can easily be a quarter out either way. {guess.unsure}</p>
-        <MealChoice value={meal} onChange={setMeal} />
         <button className="btn primary big wide" data-testid="photo-save" disabled={!chosen.length} onClick={() => onDone(logItems(chosen, meal, date, "photo"))}>Add {chosen.length === 1 ? "it" : chosen.length + " items"} to {mealName(meal).toLowerCase()}</button>
       </>}
       <p className="dim">The photo is sent to Claude to be read. It isn't kept. It uses a little of today's coach limit.</p>
@@ -256,8 +252,8 @@ export function PhotoSheet({ meal: meal0, date, onDone, onClose }: { meal: Meal;
 }
 
 // ---------------- saved meals ----------------
-export function SavedMealSheet({ saved, meal: meal0, date, onDone, onClose }: { saved: SavedMeal; meal: Meal; date: string; onDone: (e: FoodEntry[]) => void; onClose: () => void }) {
-  const [meal, setMeal] = useState(meal0), [off, setOff] = useState<number[]>([]), [by, setBy] = useState<"0.5" | "1" | "1.5" | "2">("1");
+export function SavedMealSheet({ saved, meal, date, onDone, onClose }: { saved: SavedMeal; meal: Meal; date: string; onDone: (e: FoodEntry[]) => void; onClose: () => void }) {
+  const [off, setOff] = useState<number[]>([]), [by, setBy] = useState<"0.5" | "1" | "1.5" | "2">("1");
   const chosen = saved.items.filter((_, i) => !off.includes(i)), t = totals(chosen), x = Number(by);
   return (
     <Sheet title={saved.name} onClose={onClose}>
@@ -267,7 +263,6 @@ export function SavedMealSheet({ saved, meal: meal0, date, onDone, onClose }: { 
       ))}</div>
       <Choice label="How much of it" value={by} options={[{ v: "0.5", text: "Half" }, { v: "1", text: "All of it" }, { v: "1.5", text: "1½" }, { v: "2", text: "Double" }]} onChange={setBy} />
       <Numbers n={{ kcal: t.kcal * x, protein: t.protein * x, carbs: t.carbs * x, fat: t.fat * x }} />
-      <MealChoice value={meal} onChange={setMeal} />
       <button className="btn primary big wide" data-testid="meal-add" disabled={!chosen.length} onClick={() => onDone(logItems(chosen, meal, date, "app", x))}>Add to {mealName(meal).toLowerCase()}</button>
       <button className="btn danger wide" onClick={() => { if (confirm("Delete the saved meal “" + saved.name + "”? What you've already logged stays.")) { Store.dropRow("meals", saved); toast("Deleted"); onClose(); } }}>Delete this saved meal</button>
     </Sheet>
@@ -276,7 +271,7 @@ export function SavedMealSheet({ saved, meal: meal0, date, onDone, onClose }: { 
 /** One meal of the day: its total, and what you can do with all of it. */
 export function MealSheet({ meal, date, onClose }: { meal: Meal; date: string; onClose: () => void }) {
   const entries = Store.rows("food").filter((e) => e.date === date && e.meal === meal).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
-  const [name, setName] = useState(""), [to, setTo] = useState(todayDate());
+  const [name, setName] = useState(""), [to, setTo] = useState(date === todayDate() ? addDays(date, 1) : todayDate());
   const items = (): MealItem[] => entries.map(({ name: n, brand, amount, unit, kcal, protein, carbs, fat, estimated, ref }) => ({ name: n, brand, amount, unit, kcal, protein, carbs, fat, estimated, ref }));
   const save = () => {
     const called = name.trim(), was = Store.rows("meals").find((m) => m.name.toLowerCase() === called.toLowerCase());
@@ -292,7 +287,7 @@ export function MealSheet({ meal, date, onClose }: { meal: Meal; date: string; o
         <button className="btn primary" disabled={!name.trim()}>Save</button>
       </form>
       <div className="typecode"><input className="field" type="date" value={to} aria-label="Copy to which day" onChange={(e) => setTo(e.target.value || todayDate())} />
-        <button className="btn" disabled={to === date} onClick={() => { logItems(items(), meal, to); toast("Copied"); onClose(); }}>Copy here</button></div>
+        <button className="btn" disabled={to === date} onClick={() => { logItems(items(), meal, to); toast("Copied"); onClose(); }}>Copy to that day</button></div>
       <button className="btn danger wide" onClick={() => { if (confirm("Delete all " + entries.length + " items in this " + mealName(meal).toLowerCase() + "?")) { entries.forEach((e) => Store.dropRow("food", e)); toast("Deleted"); onClose(); } }}>Delete this whole meal</button>
     </Sheet>
   );

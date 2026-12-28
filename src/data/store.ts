@@ -808,6 +808,15 @@ export function logBodyweight(date: string, text: string) {
   s.bodyweight.set(date, { id: s.bodyweight.get(date)?.id || null, measuredOn: date, weight: text });
   saveWeight(date);
 }
+/** A lot of weigh-ins from a file. Needs signal, and never replaces one you already have. */
+export async function addWeighIns(list: WeighIn[]): Promise<number> {
+  if (s.partial) throw new Error("Your older weigh-ins haven't loaded yet. Try again in a moment.");
+  const who = userId, add = list.filter((x) => !s.bodyweight.has(x.date) && x.kg > 0 && x.kg < 500);
+  const saved = await upsertMany("bodyweight", add.map((x) => ({ user_id: who, measured_on: x.date, weight_kg: x.kg })), "user_id,measured_on");
+  if (userId === who) for (const r of saved) s.bodyweight.set(String(r.measured_on), { id: String(r.id), measuredOn: String(r.measured_on), weight: numText(r.weight_kg) });
+  version++; copySoon(); emit();
+  return saved.length;
+}
 export function deleteBodyweight(date: string) { s.bodyweight.delete(date); saveWeight(date); }
 function saveWeight(date: string) {
   const now = s.bodyweight.get(date);

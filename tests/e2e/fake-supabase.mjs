@@ -11,6 +11,7 @@ const UNIQUE = {
   bodyweight: [["user_id", "measured_on"]],
   user_settings: [["user_id"]],
   one_rep_maxes: [], plans: [], plan_changes: [], chat_messages: [], check_ins: [],
+  food_entries: [], foods: [], saved_meals: [], progress_photos: [["user_id", "path"]], garmin_days: [["user_id", "day"]], garmin_activities: [["user_id", "garmin_id"]],
 };
 /* What the FAT2FIT database update adds. With state.oldDatabase on, these don't exist. */
 const NEW_TABLES = ["plans", "plan_changes", "chat_messages"];
@@ -20,14 +21,17 @@ const NEW_COLUMNS = { user_settings: ["coach_notes"], workouts: ["title", "sessi
 const STAGE1_TABLES = ["check_ins"];
 const STAGE1_COLUMNS = { user_settings: ["prefs"], sets: ["note"] };
 
+/* What the stage 2 update adds. With state.noStage2 on, these don't exist. */
+const STAGE2_TABLES = ["food_entries", "foods", "saved_meals", "progress_photos", "garmin_days", "garmin_activities"];
+
 function b64url(o) { return Buffer.from(JSON.stringify(o)).toString("base64url"); }
 function jwt(now) {
   return b64url({ alg: "HS256", typ: "JWT" }) + "." + b64url({ sub: USER.id, role: "authenticated", aud: "authenticated", exp: now + 3600, iat: now, email: USER.email }) + ".sig";
 }
 
 export function createFakeSupabase() {
-  const db = { user_settings: [], workouts: [], sets: [], bodyweight: [], one_rep_maxes: [], plans: [], plan_changes: [], chat_messages: [], check_ins: [] };
-  const state = { db, offline: false, failWrites: false, hangWrites: false, oldDatabase: false, noStage1: false, refuseRefresh: false, writes: 0, refreshes: 0 };
+  const db = { user_settings: [], workouts: [], sets: [], bodyweight: [], one_rep_maxes: [], plans: [], plan_changes: [], chat_messages: [], check_ins: [], food_entries: [], foods: [], saved_meals: [], progress_photos: [], garmin_days: [], garmin_activities: [] };
+  const state = { db, offline: false, failWrites: false, hangWrites: false, oldDatabase: false, noStage1: false, noStage2: false, refuseRefresh: false, writes: 0, refreshes: 0 };
 
   function json(route, status, body) {
     return route.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-expose-headers": "*" }, body: JSON.stringify(body) });
@@ -70,8 +74,8 @@ export function createFakeSupabase() {
 
     const m = /^\/rest\/v1\/(\w+)$/.exec(url.pathname);
     if (!m || !(m[1] in db)) return json(route, 404, { message: "unknown " + url.pathname });
-    const noStage1 = state.oldDatabase || state.noStage1;
-    if ((state.oldDatabase && NEW_TABLES.includes(m[1])) || (noStage1 && STAGE1_TABLES.includes(m[1]))) return json(route, 404, { code: "PGRST205", message: "Could not find the table 'public." + m[1] + "' in the schema cache" });
+    const noStage1 = state.oldDatabase || state.noStage1, noStage2 = noStage1 || state.noStage2;
+    if ((state.oldDatabase && NEW_TABLES.includes(m[1])) || (noStage1 && STAGE1_TABLES.includes(m[1])) || (noStage2 && STAGE2_TABLES.includes(m[1]))) return json(route, 404, { code: "PGRST205", message: "Could not find the table 'public." + m[1] + "' in the schema cache" });
     const table = db[m[1]];
 
     if (req.method() === "GET") return json(route, 200, filterRows(table, url.searchParams));

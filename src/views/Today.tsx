@@ -5,6 +5,7 @@ import { CheckInSheet, PressureAdvice } from "../components/CheckInSheet";
 import { MoveSheet } from "../components/PlanSheets";
 import { UpdateNeeded } from "../components/UpdateNeeded";
 import { PlanLoader } from "../components/PlanLoader";
+import { TodayNumbers } from "./Food";
 import { addDays, dayDate, daysBetween, longDate, relativeDate, todayDate } from "../lib/dates";
 import { blockOn, phaseOn, schemeText, snapshotOf, weekOn, type Block, type Phase, type Plan } from "../lib/plan";
 import { span, weekAverage, type Done } from "../lib/training";
@@ -24,12 +25,8 @@ export function TodayView() {
         <div><p className="wordmark">FAT2FIT</p><p className="dim">{longDate(today)}</p></div>
         <a className="iconbtn" href="#/settings" aria-label="Settings">{ICONS.settings()}</a>
       </header>
-      {phase && <section className="targets" aria-label="Daily targets">
-        <div><b>{phase.kcal.toLocaleString("en-GB")}</b><span>kcal to eat{phase.kcalNote ? ", " + phase.kcalNote : ""}</span></div>
-        <div><b>{phase.protein} g</b><span>protein</span></div>
-        <div><b>{phase.steps.toLocaleString("en-GB")}</b><span>steps</span></div>
-      </section>}
-      {Store.needsStage1() && <UpdateNeeded />}
+      {phase && <TodayNumbers today={today} phase={phase} />}
+      {Store.needsStage2() && <UpdateNeeded />}
       {Store.needsUpdate() ? null : !base ? (
         <section className="panel notice"><h2>Load your training plan</h2><p>Choose the plan file Claude gave you. It's kept in your private database, not in the app's public code.</p><PlanLoader /></section>
       ) : null}

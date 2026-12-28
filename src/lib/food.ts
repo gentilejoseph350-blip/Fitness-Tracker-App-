@@ -25,12 +25,19 @@ export function portion(p: FoodPick, amount: number, unit: string): Nutrition {
 export function resize(e: FoodEntry, amount: number): FoodEntry { return e.amount ? { ...e, ...scale(e, amount / e.amount), amount } : e; }
 
 export const nice = (n: number) => String(Math.round(n * 100) / 100);
+/** Servings like "half a tin" or "7 strawberries" can't be counted in the ordinary way. */
+const uncountable = (unit: string) => /^(\d|half|quarter a)|,| an? |^medium$/.test(unit);
+const plural = (w: string) => (/(fish|fries|s)$/.test(w) && !/ss$/.test(w) ? w : /(potato|tomato|mango)$/.test(w) || /(ss|x|ch|sh)$/.test(w) ? w + "es" : /[^aeiou]y$/.test(w) ? w.slice(0, -1) + "ies" : w + "s");
+/** "slice", "slices", "× half a tin" */
+export const unitText = (amount: number, unit: string) => (uncountable(unit) ? (amount === 1 ? unit : "× " + unit) : amount <= 1 ? unit : plural(unit));
+/** "80 g", "1 slice", "2½ slices", "half a tin" */
 export function amountText(amount: number | null, unit: string): string {
-  if (amount == null) return "";
-  if (unit === "g" || unit === "ml") return nice(amount) + " " + unit;
-  return !unit ? "" : amount === 1 ? "1 " + unit : nice(amount) + " × " + unit;
+  if (amount == null || !unit) return "";
+  if (unit === "g" || unit === "ml") return unit === "ml" && amount >= 1000 ? litres(amount) : nice(amount) + " " + unit;
+  const count = amount % 1 === 0.5 ? (amount > 1 ? Math.floor(amount) : "") + "½" : nice(amount);
+  return amount === 1 && uncountable(unit) ? unit : count + " " + unitText(amount, unit);
 }
-export const litres = (ml: number) => (ml < 1000 ? Math.round(ml) + " ml" : nice(Math.round(ml / 50) / 20) + " litres");
+export const litres = (ml: number) => (ml < 1000 ? Math.round(ml) + " ml" : nice(Math.round(ml / 50) / 20) + (Math.round(ml / 50) === 20 ? " litre" : " litres"));
 
 export const ukRef = "uk:", myRef = "mine:", offRef = "off:";
 /** One of your own foods, as something to log. */

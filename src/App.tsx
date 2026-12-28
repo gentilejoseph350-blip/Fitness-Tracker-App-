@@ -4,6 +4,7 @@ import * as Store from "./data/store";
 import { FailedBanner, ICONS, OfflineNote, SaveStatus, useHash, useStore } from "./components/common";
 import { LoginView } from "./views/Login";
 import { TodayView } from "./views/Today";
+import { AddView, FoodView } from "./views/Food";
 import { SessionView } from "./views/Session";
 import { PlanView } from "./views/Plan";
 import { CoachView } from "./views/Coach";
@@ -14,9 +15,9 @@ import { APP_VERSION } from "./pwa";
 
 const TABS = [
   { id: "today", label: "Today", icon: ICONS.today },
-  { id: "plan", label: "Plan", icon: ICONS.plan },
+  { id: "food", label: "Food", icon: ICONS.food },
   { id: "coach", label: "Coach", icon: ICONS.coach },
-  { id: "history", label: "History", icon: ICONS.history },
+  { id: "plan", label: "Plan", icon: ICONS.plan },
   { id: "progress", label: "Progress", icon: ICONS.progress },
 ];
 
@@ -82,10 +83,12 @@ function Main() {
   let content: React.ReactNode, tab: string | undefined = r.name;
   switch (r.name) {
     case "session": content = <SessionView key={r.arg} id={r.arg} />; tab = undefined; break;
-    case "log": content = <LogView id={r.arg} />; tab = "history"; break;
+    case "food": content = <FoodView date={r.arg} />; break;
+    case "add": content = <AddView key={r.arg} arg={r.arg} />; tab = undefined; break;
+    case "log": content = <LogView id={r.arg} />; tab = "progress"; break;
     case "plan": content = <PlanView id={r.arg} />; break;
     case "coach": content = <CoachView />; break;
-    case "history": content = <HistoryView />; break;
+    case "history": content = <HistoryView />; tab = "progress"; break;
     case "progress": case "charts": content = <ProgressView />; tab = "progress"; break;
     case "settings": content = <SettingsView />; break;
     default: content = <TodayView />; tab = "today";

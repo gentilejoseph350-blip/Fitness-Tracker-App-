@@ -17,7 +17,8 @@ import { createFakeSupabase, FAKE_URL } from "./fake-supabase.mjs";
 import { startFakeCoach } from "./fake-coach.mjs";
 import { serve } from "./serve.mjs";
 import { planFile } from "../fixtures/example-plan.mjs";
-import { handle } from "../../server/chat.js";
+import { handle as chatApi } from "../../server/chat.js";
+import { handle as readApi } from "../../server/read.js";
 
 // Playwright is installed machine-wide, not as a project dependency (keeps Vercel builds lean).
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -25,7 +26,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const OUT = path.join(ROOT, "dist-e2e");
 const OUT_REDEPLOY = OUT + "-redeploy";
-const PORT = 4789, COACH_PORT = 4790, REDEPLOY_PORT = 4791;
+const PORT = 4789, COACH_PORT = 4790, REDEPLOY_PORT = 4791, READER_PORT = 4792;
 const BASE = `http://127.0.0.1:${PORT}`;
 const SHOTS = process.env.SHOTS;
 
@@ -66,13 +67,18 @@ const SECRET = "sk-ant-test-key-never-in-browser";
 
 await build("aaaaaaa1111111");
 fs.cpSync(OUT, OUT_REDEPLOY, { recursive: true });
-const server = await serve(OUT, PORT, (r) => handle(r, serverEnv));
+// Reading photos has its own login and spending, so it can't upset the coach's tests.
+const reader = await startFakeCoach(READER_PORT, USER);
+const readerEnv = { ...serverEnv, VITE_SUPABASE_URL: `http://127.0.0.1:${READER_PORT}`, ANTHROPIC_API_KEY: SECRET };
+const api = { "/api/chat": (r) => chatApi(r, serverEnv), "/api/read": (r) => readApi(r, readerEnv) };
+const server = await serve(OUT, PORT, api);
 const browser = await chromium.launch();
 const pageErrors = [];
 
 async function newPhone(fake) {
   // Service workers off here so the fake database sees every request; the SW gets its own test below.
   const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, acceptDownloads: true, timezoneId: "Europe/London", locale: "en-GB", hasTouch: true });
+  ctx.setDefaultTimeout(12000);
   await ctx.route(FAKE_URL + "/**", fake.handler);
   const page = await ctx.newPage();
   page.on("pageerror", (e) => pageErrors.push(e));
@@ -563,7 +569,7 @@ async function planning() {
     fake.state.noStage1 = true;
     const { ctx, page: p } = await newPhone(fake);
     await login(p);
-    await p.getByTestId("update-needed").getByText(/Set notes, check-in results/).waitFor();
+    await p.getByTestId("update-needed").getByText(/set notes, check-in results/).waitFor();
     await shot(p, "25-stage1-update");
     await open(p, "legs-a", TODAY);
     await p.getByTestId("weight-squat-0").fill("100"); await p.getByTestId("amount-squat-0").fill("5"); await p.getByTestId("tick-squat-0").click();
@@ -796,6 +802,226 @@ async function theCoach() {
 
 }
 
+/** Draws an EAN-13 barcode, the kind on shop food, on a canvas in the page. */
+const drawBarcode = `(code, w, h) => {
+  const L = ["0001101","0011001","0010011","0111101","0100011","0110001","0101111","0111011","0110111","0001011"], P = ["LLLLLL","LLGLGG","LLGGLG","LLGGGL","LGLLGG","LGGLLG","LGGGLL","LGLGLG","LGLGGL","LGGLGL"];
+  const flip = (s) => s.replace(/[01]/g, (b) => (b === "0" ? "1" : "0")), back = (s) => s.split("").reverse().join("");
+  const d = code.split("").map(Number);
+  const bits = "101" + d.slice(1, 7).map((n, i) => (P[d[0]][i] === "L" ? L[n] : back(flip(L[n])))).join("") + "01010" + d.slice(7).map((n) => flip(L[n])).join("") + "101";
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const x = c.getContext("2d"), by = Math.floor((w * 0.5) / 95), left = Math.round((w - 95 * by) / 2);
+  x.fillStyle = "#e9e6df"; x.fillRect(0, 0, w, h); x.fillStyle = "#fff"; x.fillRect(left - 40, h * 0.3, 95 * by + 80, h * 0.4); x.fillStyle = "#111";
+  bits.split("").forEach((b, i) => { if (b === "1") x.fillRect(left + i * by, h * 0.34, by, h * 0.32); });
+  return c;
+}`;
+const pictureOf = (page, code, w = 1200, h = 900) => page.evaluate(`(${drawBarcode})(${JSON.stringify(code)}, ${w}, ${h}).toDataURL("image/png").split(",")[1]`).then((d) => Buffer.from(d, "base64"));
+
+async function food() {
+  const { fake, db, phone, page } = await world();
+  const answers = []; page.on("dialog", (d) => { answers.push(d.message()); return d.accept(); });
+  const asked = [];
+  const product = { code: "5000157024671", product_name: "Baked Beans in Tomato Sauce", brands: "Heinz, HJ Heinz", serving_size: "0.5 can (207 g)", serving_quantity: 207, quantity: "415 g", nutriments: { "energy-kcal_100g": 79, proteins_100g: 4.7, carbohydrates_100g: 12.5, fat_100g: 0.2 } };
+  await phone.route(/openfoodfacts\.org/, (route) => {
+    const url = new URL(route.request().url()); asked.push(url.href);
+    const reply = (status, o) => route.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(o) });
+    if (url.hostname.startsWith("search")) return reply(200, { hits: [{ ...product, brands: ["Heinz"] }, { code: "5057967000000", product_name: "No calories given", nutriments: {} }] });
+    return url.pathname.includes(product.code) ? reply(200, { status: 1, product }) : reply(404, { status: 0 });
+  });
+  const entry = (name) => db.food_entries.find((e) => e.name === name);
+  const finish = async () => { await page.getByTestId("add-done").click(); await page.getByTestId("add-food").waitFor(); };
+  const goAdd = async (meal = "lunch") => { await page.goto(BASE + "/#/add/" + meal + "@" + TODAY); await page.getByTestId("food-search").waitFor(); };
+
+  await step("food: before its database update it says what's needed, and nothing else breaks", async () => {
+    fake.state.noStage2 = true;
+    const { ctx, page: p } = await newPhone(fake);
+    await login(p);
+    await p.getByTestId("update-needed").getByText(/Food, progress photos and Garmin/).waitFor();
+    await p.goto(BASE + "/#/food"); await p.getByTestId("update-needed").waitFor();
+    fake.state.noStage2 = false;
+    await p.getByRole("button", { name: "Check again" }).click();
+    await p.getByTestId("add-food").waitFor();
+    await ctx.close();
+  });
+
+  await step("search the built-in list, choose how much, and it's saved against the plan's targets", async () => {
+    await page.goto(BASE + "/#/food");
+    await page.getByText("2,400", { exact: false }).first().waitFor();
+    await shot(page, "40-food-empty");
+    await goAdd("breakfast");
+    await page.getByTestId("food-search").fill("2 boiled eggs");
+    await page.getByTestId("food-row").first().getByText("Egg, boiled").waitFor();
+    await shot(page, "41-search");
+    await page.getByTestId("food-row").first().click();
+    assert.equal(await page.getByTestId("amount").inputValue(), "2");
+    await shot(page, "42-amount", false);
+    await page.getByTestId("amount-save").click();
+    await expectSaved(page);
+    const e = entry("Egg, boiled");
+    assert.deepEqual([e.meal, Number(e.amount), e.eaten_on, e.estimated, e.source], ["breakfast", 2, TODAY, false, "app"]);
+    assert.ok(e.kcal > 130 && e.kcal < 190 && e.protein_g > 11, "two eggs: " + e.kcal);
+    assert.match(e.ref, /^uk:/);
+    assert.equal(asked.length, 0, "nothing is sent anywhere while typing");
+  });
+
+  await step("one tap on + adds a food again, and Undo takes it off", async () => {
+    await page.getByTestId("food-plus").first().click(); await expectSaved(page);
+    assert.equal(db.food_entries.length, 2);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await until("taken off", () => db.food_entries.length === 1);
+    await finish();
+    await page.getByTestId("food-entry").getByText("Egg, boiled").waitFor();
+  });
+
+  await step("shop-bought food: searched only when asked, credited, and kept for next time", async () => {
+    await goAdd();
+    await page.getByTestId("food-search").fill("heinz beans");
+    await page.waitForTimeout(300); assert.equal(asked.length, 0);
+    await page.getByTestId("search-online").click();
+    await page.getByTestId("brand-results").getByText("Baked Beans in Tomato Sauce").waitFor();
+    assert.equal(await page.getByTestId("brand-results").getByTestId("food-row").count(), 1, "food without calories is left out");
+    await page.getByText(/Open Food Facts, which anyone can edit/).waitFor();
+    await page.getByTestId("brand-results").getByTestId("food-row").click();
+    await page.getByTestId("amount-save").click(); await expectSaved(page);
+    const f = db.foods[0], e = entry("Baked Beans in Tomato Sauce");
+    assert.deepEqual([f.barcode, f.brand, Number(f.kcal), Number(f.serving_amount)], [product.code, "Heinz", 79, 207]);
+    assert.equal(e.ref, "mine:" + f.id); assert.equal(Number(e.kcal), 164);
+    await finish();
+  });
+
+  await step("barcode: from a photo of it, from the camera, typed in, and one nobody knows", async () => {
+    await goAdd("dinner");
+    await page.getByRole("button", { name: "Scan" }).click();
+    await page.getByText(/camera/).first().waitFor();
+    await page.getByTestId("barcode-photo").setInputFiles({ name: "b.png", mimeType: "image/png", buffer: await pictureOf(page, product.code) });
+    await page.getByRole("dialog", { name: "Baked Beans in Tomato Sauce" }).waitFor({ timeout: 15000 });
+    assert.equal(asked.filter((u) => u.includes("/product/")).length, 0, "already in your foods, so nothing is looked up");
+    await page.getByRole("button", { name: "Close" }).click();
+    await page.evaluate(`{ const c = (${drawBarcode})("5012345678900", 1280, 960), x = c.getContext("2d"); setInterval(() => { x.fillStyle = "#fff"; x.fillRect(0, 0, 2, 2); }, 60); navigator.mediaDevices.getUserMedia = async () => c.captureStream(15); }`);
+    await page.getByRole("button", { name: "Scan" }).click();
+    await page.getByRole("dialog", { name: "Your own food" }).getByText(/Open Food Facts doesn't have that one yet/).waitFor({ timeout: 15000 });
+    await page.getByTestId("own-name").fill("Mystery bar");
+    await page.getByTestId("num-kcal").fill("400"); await page.getByTestId("num-protein").fill("80"); await page.getByTestId("num-carbs").fill("30"); await page.getByTestId("num-fat").fill("10");
+    await page.getByTestId("own-save").click();
+    await page.getByText(/add up to more than 100 g/).waitFor();
+    await page.getByTestId("num-protein").fill("30"); await page.getByTestId("num-carbs").fill("40");
+    await shot(page, "43-own-food", false);
+    await page.getByTestId("own-save").click();
+    await page.getByRole("dialog", { name: "Mystery bar" }).waitFor();
+    await page.getByTestId("amount").fill("45"); await page.getByTestId("amount-save").click(); await expectSaved(page);
+    assert.equal(db.foods.find((f) => f.name === "Mystery bar").barcode, "5012345678900");
+    assert.equal(Number(entry("Mystery bar").kcal), 180);
+    await page.getByTestId("food-search").fill("5012345678901"); await page.getByTestId("search-online").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Look up this barcode" }).count(), 0, "a mistyped number isn't looked up");
+    await page.getByTestId("food-search").fill("5012345678900"); await page.getByRole("button", { name: "Look up this barcode" }).click();
+    await page.getByRole("dialog", { name: "Mystery bar" }).waitFor(); await page.getByRole("button", { name: "Close" }).click();
+    await finish();
+  });
+
+  await step("photo of a plate: an estimate you can correct, marked as one, and the photo isn't kept", async () => {
+    coach.state.readReply = { items: [{ name: "Chicken curry", portion: "1 bowl", grams: 350, kcal: 480, protein_g: 35, carbs_g: 20, fat_g: 28 }, { name: "Basmati rice", portion: "1 cup", grams: 180, kcal: 240, protein_g: 5, carbs_g: 52, fat_g: 1 }, { name: "Naan", portion: "1 naan", grams: 90, kcal: 260, protein_g: 8, carbs_g: 45, fat_g: 5 }], unsure: "The amount of oil in the curry could change this a lot." };
+    await goAdd("dinner");
+    await page.getByRole("button", { name: "Photo" }).click();
+    await page.getByTestId("food-photo").setInputFiles({ name: "plate.png", mimeType: "image/png", buffer: await pictureOf(page, "5012345678900", 3000, 2000) });
+    await page.getByTestId("photo-ask").click();
+    await page.getByRole("button", { name: "Include Naan" }).click();
+    await page.getByLabel("Calories in Basmati rice").fill("120");
+    await page.getByText(/estimates, and can easily be a quarter out/).waitFor();
+    await shot(page, "44-photo", false);
+    await page.getByTestId("photo-save").click(); await expectSaved(page);
+    const [curry, rice] = [entry("Chicken curry"), entry("Basmati rice")];
+    assert.deepEqual([curry.estimated, curry.source, Number(curry.kcal), Number(curry.amount)], [true, "photo", 480, 350]);
+    assert.deepEqual([Number(rice.kcal), Number(rice.carbs_g), Number(rice.amount)], [120, 26, 90], "everything follows the corrected calories");
+    assert.equal(entry("Naan"), undefined);
+    const sent = coach.state.reads[0], picture = sent.messages[0].content[0];
+    assert.equal(picture.source.media_type, "image/jpeg"); assert.ok(picture.source.data.length < 700000);
+    assert.equal(sent.output_config.format.type, "json_schema"); assert.equal(sent.model, "claude-haiku-5-5");
+    assert.ok(reader.state.spent > 0, "it counts towards the daily limit"); assert.equal(reader.state.holds.size, 0);
+    assert.equal(db.progress_photos.length, 0);
+    await finish();
+  });
+
+  await step("a nutrition label is read into the form, for checking", async () => {
+    coach.state.readReply = { found: true, name: "Protein yogurt", brand: "Arla", per: "100g", kcal: 72, protein_g: 10, carbs_g: 6.5, fat_g: null, serving_name: "pot", serving_amount: 200 };
+    await goAdd("snacks");
+    await page.getByTestId("food-search").fill("zzz"); await page.getByTestId("own-food").click();
+    await page.getByTestId("label-photo").setInputFiles({ name: "l.png", mimeType: "image/png", buffer: await pictureOf(page, "5012345678900") });
+    await page.getByText("Check these against the label before you save.").waitFor();
+    assert.equal(await page.getByTestId("num-fat").inputValue(), "", "what it couldn't read is left empty");
+    await page.getByTestId("own-save").click();
+    await page.getByRole("dialog", { name: "Protein yogurt" }).waitFor();
+    await page.getByTestId("amount-save").click(); await expectSaved(page);
+    assert.deepEqual([Number(entry("Protein yogurt").kcal), entry("Protein yogurt").fat_g], [144, null]);
+    await finish();
+    await page.getByText(/doesn't say how much fat it has, so the real total is higher/).waitFor();
+  });
+
+  await step("quick add, water, editing, moving and deleting", async () => {
+    await goAdd("snacks");
+    await page.getByRole("button", { name: "Quick add" }).click();
+    await page.getByTestId("num-kcal").fill("150"); await page.getByTestId("quick-save").click(); await expectSaved(page);
+    await finish();
+    await page.getByTestId("water-250").click(); await page.getByTestId("water-250").click(); await page.getByRole("button", { name: "+ 500 ml water" }).click();
+    await until("one entry for water", () => Number(entry("Water")?.amount) === 1000);
+    assert.equal(db.food_entries.filter((e) => e.name === "Water").length, 1);
+    await page.getByText("1 litre", { exact: false }).first().waitFor();
+    await shot(page, "45-food-day");
+    await noSidewaysScroll(page);
+    await page.getByTestId("food-entry").filter({ hasText: "Egg, boiled" }).click();
+    await page.getByTestId("amount").fill("3"); await page.getByRole("dialog").getByRole("button", { name: "Snacks" }).click(); await page.getByTestId("amount-save").click(); await expectSaved(page);
+    const e = entry("Egg, boiled"); assert.deepEqual([Number(e.amount), e.meal], [3, "snacks"]); assert.ok(e.kcal > 200);
+    await page.getByTestId("food-entry").filter({ hasText: "Quick add" }).click(); await page.getByTestId("entry-delete").click();
+    await until("deleted", () => !entry("Quick add"));
+  });
+
+  await step("save a meal, add it in one go, and repeat yesterday's", async () => {
+    await page.getByTestId("meal-dinner").click();
+    await page.getByTestId("meal-name").fill("Curry night"); await shot(page, "46-meal", false);
+    await page.getByRole("dialog").getByRole("button", { name: "Save" }).click(); await expectSaved(page);
+    assert.equal(db.saved_meals[0].items.length, 3);
+    const n = db.food_entries.length;
+    await page.goto(BASE + "/#/add/lunch@" + add(TODAY, 1));
+    await page.getByTestId("saved-meal").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Half" }).click(); await page.getByTestId("meal-add").click(); await expectSaved(page);
+    const half = db.food_entries.find((e) => e.name === "Chicken curry" && e.eaten_on === add(TODAY, 1));
+    assert.deepEqual([db.food_entries.length, Number(half.kcal), half.estimated, half.meal], [n + 3, 240, true, "lunch"]);
+    await finish();
+    await page.getByRole("button", { name: /Same as today/ }).first().click(); await expectSaved(page);
+    await until("copied", () => db.food_entries.filter((e) => e.eaten_on === add(TODAY, 1)).length > 3);
+  });
+
+  await step("MyFitnessPal file: shown before it's saved, never counted twice, and can be removed", async () => {
+    const n = db.food_entries.length, csv = "Date,Meal,Calories,Fat (g),Protein (g),Carbohydrates (g)\n" + [40, 39].flatMap((d) => ["Breakfast", "Lunch"].map((m) => add(TODAY, -d) + "," + m + ",500,15,30,60")).join("\n") + "\n" + TODAY + ",Lunch,900,1,1,1\n";
+    await page.goto(BASE + "/#/food");
+    await page.getByRole("button", { name: "Import from MyFitnessPal" }).click();
+    for (let i = 0; i < 2; i++) {
+      await page.getByTestId("mfp-file").setInputFiles({ name: "Nutrition.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+      await page.getByTestId("mfp-preview").getByText("4 meals").waitFor();
+      await page.getByText(/Days you've already logged here are left out/).waitFor();
+      if (!i) { assert.equal(db.food_entries.length, n); await shot(page, "47-mfp", false); }
+      await page.getByTestId("mfp-import").click(); await page.getByText("Imported 4 meals.").waitFor();
+      assert.equal(db.food_entries.length, n + 4);
+    }
+    await page.getByRole("button", { name: "Remove 4 imported meals" }).click(); await page.getByText("Removed.").waitFor();
+    assert.equal(db.food_entries.length, n); assert.match(answers.at(-1), /Food you logged here stays/);
+    await page.getByRole("button", { name: "Close" }).click();
+  });
+
+  await step("no signal: food still goes in from the built-in list, and is sent later", async () => {
+    fake.state.offline = true; await phone.setOffline(true);
+    await page.evaluate(() => { location.hash = "#/add/snacks"; }); await page.getByTestId("food-search").fill("banana");
+    await page.getByTestId("food-plus").first().click();
+    await statusIs(page, "1 entry waiting");
+    assert.equal(entry("Banana"), undefined);
+    fake.state.offline = false; await phone.setOffline(false);
+    await expectSaved(page);
+    await until("sent", () => entry("Banana"));
+    await page.goto(BASE + "/#/today");
+    await page.getByTestId("today-numbers").getByText(/kcal left|kcal over/).waitFor();
+    await shot(page, "48-today");
+    for (const name of ["food", "add/lunch"]) { await page.setViewportSize({ width: 320, height: 640 }); await page.goto(BASE + "/#/" + name); await page.waitForTimeout(80); await noSidewaysScroll(page); }
+  });
+}
+
 async function backup() {
   const { fake, db, old, page } = await world();
   await open(page, "swim", TODAY);
@@ -826,7 +1052,7 @@ async function backup() {
     assert.match(dl.suggestedFilename(), /^fat2fit-export-/);
     await until("export date kept", () => db.user_settings[0].prefs.lastExportAt);
     exported = JSON.parse(fs.readFileSync(await dl.path(), "utf8"));
-    assert.equal(exported.format, 4);
+    assert.equal(exported.format, 5);
     assert.equal(exported.tables.check_ins.length, 1); assert.equal(exported.tables.user_settings.length, 1); assert.equal(exported.tables.sets.find((s) => s.note)?.note, "cold water");
     for (const t of ["workouts", "sets", "bodyweight", "plans", "plan_changes", "chat_messages", "check_ins"]) assert.equal(exported.tables[t].length, db[t].length, t);
   });
@@ -936,7 +1162,7 @@ async function redeploy() {
 }
 
 try {
-  const parts = { training, noSignal, fixing, planning, failures, theCoach, backup, redeploy };
+  const parts = { training, noSignal, fixing, planning, failures, theCoach, food, backup, redeploy };
   if (process.env.PART && !parts[process.env.PART]) throw new Error("No part called " + process.env.PART);
   const results = await Promise.allSettled(Object.entries(parts).filter(([n]) => !process.env.PART || n === process.env.PART).map(([, run]) => run()));
   const bad = results.filter((r) => r.status === "rejected");
@@ -951,6 +1177,6 @@ try {
   process.exitCode = 1;
 } finally {
   await browser.close();
-  server.close(); coach.server.close();
+  server.close(); coach.server.close(); reader.server.close();
   for (const d of [OUT, OUT_REDEPLOY]) fs.rmSync(d, { recursive: true, force: true });
 }

@@ -5,7 +5,7 @@ import http from "node:http";
 import { randomUUID } from "node:crypto";
 
 export function startFakeCoach(port, user) {
-  const state = { spent: 0, holds: new Map(), requests: [], reply: null, httpError: null };
+  const state = { spent: 0, holds: new Map(), requests: [], reply: null, httpError: null, reads: [], readReply: null };
   const server = http.createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
@@ -23,6 +23,12 @@ export function startFakeCoach(port, user) {
       const id = randomUUID(); state.holds.set(id, body.p_micros); return send(200, id);
     }
     if (path === "/rest/v1/rpc/chat_settle") { state.holds.delete(body.p_id); state.spent += body.p_micros; return send(200, null); }
+    // A picture to read, rather than a chat. Kept apart, so both can be tested at once.
+    if (path === "/v1/messages" && JSON.stringify(body.messages).includes('"base64"')) {
+      state.reads.push(body);
+      const text = typeof state.readReply === "string" ? state.readReply : JSON.stringify(state.readReply);
+      return send(200, { id: "msg_2", type: "message", role: "assistant", model: body.model, content: [{ type: "text", text }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 2000, output_tokens: 300 } });
+    }
     if (path === "/v1/messages") {
       state.requests.push({ headers: req.headers, body });
       if (state.httpError) return send(state.httpError, { type: "error", error: { type: "error", message: "test" } });
