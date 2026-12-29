@@ -1,7 +1,10 @@
 import { useState } from "react";
 import * as Store from "../data/store";
 import * as Garmin from "../data/garmin";
-import { Choice, goBack, ICONS, NumInput, toast, useStore } from "../components/common";
+import { Choice, goBack, ICONS, NumInput, tie, toast, useStore } from "../components/common";
+import { HowToButton } from "../components/HowTo";
+import { NumBox, TextBox, useSay } from "../components/Mic";
+import { QuickSwap } from "../components/QuickSwap";
 import { SwapSheet } from "../components/SwapSheet";
 import { ShortSheet } from "../components/PlanSheets";
 import { EFFORTS, SetSheet } from "../components/SetSheet";
@@ -11,6 +14,7 @@ import { shareHref } from "../data/share";
 import * as Rest from "../lib/rest";
 import { dayDate, relativeDate, todayDate } from "../lib/dates";
 import { schemeText, unitWord, type PlanItem } from "../lib/plan";
+import { spokenSet } from "../lib/spoken";
 import { isMainLift, num, setsText } from "../lib/training";
 
 const TYPE_DELAY = 700;
@@ -25,7 +29,7 @@ export function askToDelete(w: Store.Workout): boolean {
 }
 export function SessionView({ id }: { id: string }) {
   useStore();
-  const [swap, setSwap] = useState<PlanItem | "add" | null>(null), [short, setShort] = useState(false);
+  const [swap, setSwap] = useState<PlanItem | null>(null), [full, setFull] = useState<PlanItem | "add" | null>(null), [short, setShort] = useState(false);
   const w = Store.sessionByKey(id);
   if (!w || !w.snapshot) return <div className="view"><header className="top"><button className="iconbtn" aria-label="Back" onClick={goBack}>{ICONS.back()}</button></header><p>That session isn't in your plan. <a href="#/today">Back to Today</a></p></div>;
   const today = todayDate(), snap = w.snapshot, extra = Store.isExtra(w);
@@ -45,8 +49,7 @@ export function SessionView({ id }: { id: string }) {
     if (w.minutes.trim() === "" && snap.type !== "weights" && snap.minutes && !Garmin.isOn()) Store.editWorkout(w, { minutes: String(snap.minutes) });
     Store.setFinished(w, true);
     Rest.stop();
-    toast("Session finished");
-    location.hash = "#/today";
+    location.replace("#/done/" + encodeURIComponent(w.sessionKey!));
   };
 
   return (
@@ -60,24 +63,25 @@ export function SessionView({ id }: { id: string }) {
 
       {snap.items.map((i, n) => drills
         ? <Drill key={i.id} w={w} item={i} />
-        : <ExerciseBlock key={i.id} w={w} item={i} tip={n === 0} onSwap={canSwap && inPlan(i) ? () => setSwap(i) : undefined} />)}
-      {(canSwap || extra) && !drills && snap.type === "weights" && <button className="btn quiet wide" onClick={() => setSwap("add")}>Add an exercise</button>}
+        : <ExerciseBlock key={i.id} w={w} item={i} tip={n === 0} onSwap={canSwap || (!w.completed && !inPlan(i) && !!Store.workout(w.key)) ? () => setSwap(i) : undefined} />)}
+      {(canSwap || extra) && !drills && snap.type === "weights" && <button className="btn quiet wide" onClick={() => setFull("add")}>Add an exercise</button>}
 
       <section className="panel wrap-up">
         <h2>How was it?</h2>
         <Choice label="How it felt" value={w.effort} options={EFFORTS} onChange={(v) => Store.editWorkout(w, { effort: w.effort === v ? null : v })} />
         <label className="inline" htmlFor="minutes"><span>Minutes</span>
-          <NumInput id="minutes" className="field num" decimal={false} value={w.minutes} placeholder={String(Garmin.minutesFor(w)?.n || snap.minutes || "–")} saveKeys={[Store.workoutSaveKey(w)]} testId="minutes" onChange={(v) => Store.editWorkout(w, { minutes: v }, TYPE_DELAY)} /></label>
+          <NumBox id="minutes" className="field num" decimal={false} value={w.minutes} placeholder={String(Garmin.minutesFor(w)?.n || snap.minutes || "–")} saveKeys={[Store.workoutSaveKey(w)]} testId="minutes" onChange={(v) => Store.editWorkout(w, { minutes: v }, TYPE_DELAY)} /></label>
         <WatchLines w={w} />
         {Store.hasContent(w) && <label className="inline"><span>Date</span>
           <input type="date" className="field date" value={w.date} min={extra || w.date < (Store.currentPlan()?.plan.startsOn || "") ? undefined : Store.currentPlan()?.plan.startsOn} max={w.date > today ? w.date : today} data-testid="session-date" onChange={(e) => { if (e.target.value) Store.editWorkout(w, { date: e.target.value }, TYPE_DELAY); }} /></label>}
         <label className="label" htmlFor="notes">Notes</label>
-        <textarea id="notes" className={"field" + (Store.queue.keyState(Store.workoutSaveKey(w))?.state === "failed" ? " fail" : "")} rows={3} placeholder="Anything worth remembering" value={w.notes} data-testid="notes" onChange={(e) => Store.editWorkout(w, { notes: e.target.value }, TYPE_DELAY)} />
+        <TextBox id="notes" rows={3} failed={Store.queue.keyState(Store.workoutSaveKey(w))?.state === "failed"} placeholder="Anything worth remembering" value={w.notes} testId="notes" onChange={(notes) => Store.editWorkout(w, { notes }, TYPE_DELAY)} />
       </section>
       {Store.workout(w.key) && <button className="btn danger wide" data-testid="delete-session" onClick={() => { if (askToDelete(w)) { Rest.stop(); goBack(); } }}>Delete this session</button>}
       <div className="finish"><RestTimer />{!w.completed ? <button className="btn primary wide big" data-testid="toggle-done" onClick={finish}>Finish session</button>
         : <div className="row"><button className="btn big" data-testid="toggle-done" onClick={() => Store.setFinished(w, false)}>Reopen</button><a className="btn primary big withicon center" data-testid="to-share" href={shareHref("session", w.key)}>{ICONS.share()}Share</a></div>}</div>
-      {swap && <SwapSheet session={snap.key} item={swap === "add" ? undefined : swap} add={swap === "add"} into={extra ? w : undefined} onClose={() => setSwap(null)} />}
+      {swap && <QuickSwap w={w} item={swap} inPlan={inPlan(swap)} onMore={() => { setFull(swap); setSwap(null); }} onClose={() => setSwap(null)} />}
+      {full && <SwapSheet session={snap.key} item={full === "add" ? undefined : full} add={full === "add"} into={extra ? w : undefined} on={w.date} onClose={() => setFull(null)} />}
       {short && <ShortSheet session={snap.key} date={w.date} onClose={() => setShort(false)} />}
     </div>
   );
@@ -113,12 +117,30 @@ function ExerciseBlock({ w, item, tip, onSwap }: { w: Store.Workout; item: PlanI
     if (rest.on && !w.completed && w.date === todayDate()) Rest.start(isMainLift(item) ? rest.main : rest.other, rest.sound);
   };
 
+  /** Put what you said in the next sets you haven't ticked. Ticking them is still up to you. */
+  const fill = (heard: string, over: boolean): string | null => {
+    const s = over ? spokenSet(heard, { weighted, unit: item.unit }) : null, done = Store.setsOf(w.key, item.name).filter((e) => e.done), last = done[done.length - 1];
+    if (!s) return null;
+    if (!s.weight && !s.amount && !s.same) {
+      if (!s.effort || !last) return null;
+      Store.editSet(w, item, last.index, { effort: s.effort });
+      return "Set " + (last.index + 1) + " marked as " + EFFORTS.find((e) => e.v === s.effort)!.text.toLowerCase() + ".";
+    }
+    let from = 0;
+    while (Store.setAt(w, item.name, from)?.done) from++;
+    const to = from + Math.min(s.sets || 1, 10) - 1, was = last || { weight: guess(from).weight, amount: guess(from).amount }, weight = s.weight ?? (s.same ? was.weight : undefined), amount = s.amount ?? (s.same ? was.amount : undefined);
+    for (let i = from; i <= to; i++) Store.editSet(w, item, i, { ...(weighted && weight ? { weight } : {}), ...(amount ? { amount } : {}), ...(s.effort ? { effort: s.effort } : {}) });
+    if (to >= count) setRows(to + 1);
+    const what = [weighted && weight && weight + " " + unit, amount && amount + " " + unitWord(item.unit)].filter(Boolean).join(", ");
+    return tie((to > from ? "Sets " + (from + 1) + " to " + (to + 1) : "Set " + (from + 1)) + ": " + what + ". Tick " + (to > from ? "them" : "it") + " if that's right.");
+  };
+  const say = useSay({ name: "Say it", hint: weighted ? "80 kilos for 8" : item.unit === "seconds" ? "45 seconds" : "12 " + unitWord(item.unit), fill, testId: "say-" + item.id });
+
   return (
     <section className={"exercise" + (have.filter((e) => e.done).length >= item.sets ? " complete" : "")} data-testid={"ex-" + item.id}>
-      <div className="split">
-        <div><h2>{item.name}</h2><p className="dim">{schemeText(item)}{t.last && ". Last time " + setsText(t.last.sets, item.load)}</p></div>
-        {onSwap && <button className="iconbtn" aria-label={"Swap or change " + item.name} data-testid={"swap-" + item.id} onClick={onSwap}>{ICONS.swap()}</button>}
-      </div>
+      <div><h2>{item.name}</h2><p className="dim">{schemeText(item)}{t.last && ". Last time " + setsText(t.last.sets, item.load)}</p></div>
+      <div className="tools"><HowToButton name={item.name} />{onSwap && <button className="btn small withicon" aria-label={"Swap " + item.name} data-testid={"swap-" + item.id} onClick={onSwap}>{ICONS.swap()}Swap</button>}{say.button}</div>
+      {say.line}
       {t.message && (t.up || tip || item.load === "added") && <p className={t.up ? "up" : "dim"}>{t.message}</p>}
       {item.note && <p className="dim">{item.note}</p>}
       {!!t.last?.notes.length && <p className="quote">Last time you noted: {t.last.notes.join(". ")}</p>}
@@ -151,9 +173,12 @@ function ExerciseBlock({ w, item, tip, onSwap }: { w: Store.Workout; item: PlanI
 function Drill({ w, item }: { w: Store.Workout; item: PlanItem }) {
   const e = Store.setAt(w, item.name, 0);
   return (
-    <button className={"drill" + (e?.done ? " done" : "")} aria-pressed={!!e?.done} data-testid={"drill-" + item.id} onClick={() => Store.editSet(w, item, 0, { done: !e?.done })}>
-      <span className="tickbtn">{ICONS.check()}</span>
-      <span><b>{item.name}</b><span className="dim">{schemeText(item)}{item.note && ". " + item.note}</span></span>
-    </button>
+    <div className={"drill" + (e?.done ? " done" : "")}>
+      <button aria-pressed={!!e?.done} data-testid={"drill-" + item.id} onClick={() => Store.editSet(w, item, 0, { done: !e?.done })}>
+        <span className="tickbtn">{ICONS.check()}</span>
+        <span><b>{item.name}</b><span className="dim">{schemeText(item)}{item.note && ". " + item.note}</span></span>
+      </button>
+      <HowToButton name={item.name} small />
+    </div>
   );
 }

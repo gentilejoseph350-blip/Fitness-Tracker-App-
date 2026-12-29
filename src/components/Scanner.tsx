@@ -2,10 +2,14 @@
 import { useEffect, useRef, useState } from "react";
 import { barcodeReader } from "../lib/barcode";
 import { realBarcode } from "../lib/food";
+import { digits } from "../lib/spoken";
 import { shrink } from "../lib/image";
-import { NumInput, Sheet } from "./common";
+import { Sheet } from "./common";
+import { NumBox } from "./Mic";
 
 const LOOK_EVERY_MS = 160;
+/** A barcode read out loud comes back in bits: "5 000 159", "five oh one". */
+const digits0 = (heard: string) => digits(heard.replace(/\b(oh|o)\b/gi, "zero")).replace(/\D/g, "") || null;
 
 export function Scanner({ onCode, onClose }: { onCode: (code: string) => void; onClose: () => void }) {
   const video = useRef<HTMLVideoElement>(null), photo = useRef<HTMLInputElement>(null);
@@ -60,16 +64,16 @@ export function Scanner({ onCode, onClose }: { onCode: (code: string) => void; o
       if (code) onCode(code); else setSay("No barcode found in that photo. Get closer and keep it flat, or type the number.");
     } catch (e) { setSay((e as Error).message); }
   };
-  const digits = typed.replace(/\D/g, "");
+  const code = typed.replace(/\D/g, "");
   return (
     <Sheet title="Scan a barcode" onClose={onClose}>
       {live && <div className="camera"><video ref={video} playsInline muted autoPlay aria-label="Camera" /><span aria-hidden="true" /></div>}
       <p className="dim" role="status">{say}</p>
       <button className={"btn wide" + (live ? "" : " primary")} onClick={() => photo.current?.click()}>Use a photo of it</button>
       <input ref={photo} type="file" accept="image/*" hidden data-testid="barcode-photo" onChange={(e) => { void fromPhoto(e.target.files?.[0]); e.target.value = ""; }} />
-      <form className="typecode" onSubmit={(e) => { e.preventDefault(); if (realBarcode(digits)) onCode(digits); else setSay("That number doesn't check out. Look at the digits under the bars again."); }}>
-        <NumInput className="field" value={typed} onChange={setTyped} decimal={false} placeholder="Or type the number" ariaLabel="Barcode number" testId="barcode-number" />
-        <button className="btn" disabled={digits.length < 8}>Look up</button>
+      <form className="typecode" onSubmit={(e) => { e.preventDefault(); if (realBarcode(code)) onCode(code); else setSay("That number doesn't check out. Look at the digits under the bars again."); }}>
+        <NumBox className="field" read={(heard) => digits0(heard)} value={typed} onChange={setTyped} decimal={false} placeholder="Or type the number" ariaLabel="Barcode number" testId="barcode-number" />
+        <button className="btn" disabled={code.length < 8}>Look up</button>
       </form>
     </Sheet>
   );

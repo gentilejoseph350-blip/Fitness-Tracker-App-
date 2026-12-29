@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import * as Store from "../data/store";
 import { read } from "../data/coachApi";
 import { Choice, ICONS, Sheet } from "./common";
+import { SayFields, TextBox } from "./Mic";
 import { UpdateNeeded } from "./UpdateNeeded";
 import { readScanCsv, scanDoubt, typedFrom, type ScanRow } from "../lib/bodyscan";
 import { CHECKS, KINDS, PRESSURE_ADVICE, pressureLevel, readResult, resultText, type CheckKind } from "../lib/checkins";
@@ -16,6 +17,9 @@ export function PressureAdvice({ systolic, diastolic }: { systolic: number; dias
   return <div className={"outcome" + (level === "low" ? "" : " bad")} role="alert" data-testid="bp-advice">{lines.map((l) => <p key={l}>{l}</p>)}</div>;
 }
 
+/** What each figure is called out loud. A blood pressure is just said in order: "120 over 80, 62". */
+const NEVER = /(?!)/, WORDS: Record<string, RegExp> = { weight_kg: /\bweigh[ts]?\b/, body_fat_pct: /\bbody fat\b(?! mass)|\bpercent\b/, muscle_kg: /\bmuscle\b/, fat_kg: /\bfat mass\b/, score: /\bscore\b/, visceral_level: /\bvisceral\b/, bmr_kcal: /\b(at rest|metabolic|bmr)\b/, bmi: /\bbmi\b/, waist_hip: /\bwaist\b/, water_l: /\bwater\b/, protein_kg: /\bprotein\b/, mineral_kg: /\bminerals?\b/, metres: /\b(met(re|er)s?|distance)\b/, seconds: /\btime\b/ };
+const HINTS: Record<CheckKind, string> = { body_scan: "weight 82.4, body fat 22, muscle 36", row: "2000 metres in 7 minutes 42", swim_test: "200 metres", blood_pressure: "120 over 80, pulse 62", sleep: "7 and a half hours" };
 const blank = (k: CheckKind): Record<string, string> => (k === "row" ? { metres: "2000" } : {});
 const PDF_LIMIT = 3.1e6;
 
@@ -80,6 +84,8 @@ export function CheckInSheet({ kind: start, onClose }: { kind?: CheckKind; onClo
         <button className={"btn wide withicon center" + (from ? "" : " primary")} disabled={busy} data-testid="scan-read" onClick={() => file.current?.click()}>{ICONS.camera()}{busy ? "Reading…" : from ? "Read a different one" : "Read it from a photo, PDF or CSV"}</button>
       </>}
       {from ? <p className="outcome" role="status" data-testid="scan-from">{from}</p> : <p className="dim">{scan ? "Or type the figures in. Leave out any the sheet doesn't show. A photo or PDF goes to Claude to be read and isn't kept." : c.hint}</p>}
+      <SayFields key={kind} hint={HINTS[kind]} testId="check-say" fields={c.fields.map((f) => ({ key: f.key, label: f.label, time: f.time, words: WORDS[f.key] || NEVER }))}
+        onFill={(got) => { setTyped({ ...typed, ...got, ...(got.metres && c.fields[0].whole ? { metres: got.metres.split(".")[0] } : {}) }); setProblem(null); }} />
       {c.fields.filter((f) => !f.more).map(field)}
       {more.length > 0 && <details className="old"><summary>More from the sheet{filled > 0 && " (" + filled + ")"}</summary>{more.map(field)}</details>}
       {doubt && <p className="outcome" role="status" data-testid="scan-doubt">{doubt}</p>}
@@ -88,7 +94,7 @@ export function CheckInSheet({ kind: start, onClose }: { kind?: CheckKind; onClo
       {already && <p className="dim">You already have a scan for that day. Saving adds a second one.</p>}
       {canWeigh && <label className="inline"><span>Log {typed.weight_kg} kg as your weight that day too</span><input type="checkbox" className="tickbox" checked={weigh} onChange={() => setWeigh(!weigh)} /></label>}
       <label className="label" htmlFor="check-note">Note</label>
-      <input id="check-note" className="field" maxLength={300} autoComplete="off" value={note} placeholder={kind === "blood_pressure" ? "Morning or evening, seated" : "Optional"} onChange={(e) => setNote(e.target.value)} />
+      <TextBox id="check-note" maxLength={300} value={note} placeholder={kind === "blood_pressure" ? "Morning or evening, seated" : "Optional"} onChange={setNote} />
       {problem && <p className="outcome bad" role="alert">{problem}</p>}
       <button className="btn primary wide" data-testid="check-save" disabled={busy} onClick={save}>Save</button>
     </Sheet>

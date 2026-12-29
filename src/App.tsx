@@ -6,6 +6,7 @@ import { LoginView } from "./views/Login";
 import { TodayView } from "./views/Today";
 import { AddView, FoodView } from "./views/Food";
 import { SessionView } from "./views/Session";
+import { DoneView } from "./views/Done";
 import { PlanView } from "./views/Plan";
 import { ChangesView } from "./views/Changes";
 import { MusclesView } from "./views/Muscles";
@@ -92,6 +93,7 @@ function Main() {
   let content: React.ReactNode, tab: string | undefined = r.name;
   switch (r.name) {
     case "session": content = <SessionView key={r.arg} id={r.arg} />; tab = undefined; break;
+    case "done": content = <DoneView key={r.arg} id={r.arg} />; tab = undefined; break;
     case "food": content = <FoodView date={r.arg} />; break;
     case "add": content = <AddView key={r.arg} arg={r.arg} />; tab = undefined; break;
     case "log": content = <LogView id={r.arg} />; tab = "progress"; break;

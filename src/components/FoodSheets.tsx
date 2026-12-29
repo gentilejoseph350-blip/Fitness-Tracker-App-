@@ -8,6 +8,7 @@ import { amountText, nice, oddNumbers, pickAgain, pickOf, portion, totals, unitT
 import { shrink } from "../lib/image";
 import { addDays, todayDate } from "../lib/dates";
 import { Choice, ICONS, NumInput, Sheet, toast } from "./common";
+import { NumBox, SayFields, TextBox } from "./Mic";
 
 const number = (t: string) => { const n = Number(t.trim().replace(",", ".")); return t.trim() && isFinite(n) && n >= 0 ? n : null; };
 const text = (n: number | null) => (n == null ? "" : nice(n));
@@ -31,9 +32,11 @@ function readNumbers(t: Typed): Nutrition | string {
   for (const k of ["protein", "carbs", "fat"] as const) { const n = number(t[k]); if (t[k].trim() && (n == null || n > 5000)) return "Check the " + k + "."; out[k] = n; }
   return out;
 }
+const SAID = [{ key: "kcal", label: "Calories", words: /\b(calories|k?cals?)\b/ }, { key: "protein", label: "Protein", words: /\bprotein\b/ }, { key: "carbs", label: "Carbs", words: /\b(carbs?|carbohydrates?)\b/ }, { key: "fat", label: "Fat", words: /\bfats?\b/ }];
 function NumberFields({ value, onChange }: { value: Typed; onChange: (v: Typed) => void }) {
   const box = (k: keyof Typed, name: string) => <label key={k}><span className="label">{name}</span><NumInput className="field num" value={value[k]} onChange={(v) => onChange({ ...value, [k]: v })} placeholder={k === "kcal" ? "" : "–"} testId={"num-" + k} /></label>;
-  return <div className="four">{box("kcal", "kcal")}{box("protein", "Protein g")}{box("carbs", "Carbs g")}{box("fat", "Fat g")}</div>;
+  return <><div className="four">{box("kcal", "kcal")}{box("protein", "Protein g")}{box("carbs", "Carbs g")}{box("fat", "Fat g")}</div>
+    <SayFields hint="450 calories, 30 protein" testId="num-say" fields={SAID} onFill={(got) => onChange({ ...value, ...got })} /></>;
 }
 export function MealChoice({ value, onChange }: { value: Meal; onChange: (m: Meal) => void }) {
   return <div className="meals"><Choice label="Meal" value={value} options={MEALS.map((m) => ({ v: m.id, text: m.name }))} onChange={onChange} /></div>;
@@ -74,7 +77,7 @@ export function AmountSheet({ pick, entry, meal: meal0, date, onDone, onEditFood
       {!(own && entry?.amount == null) && <>
         <div className="stepper">
           <button className="btn" aria-label="Less" onClick={() => setAmount(nice(Math.max(step, (n || 0) - step)))}>−</button>
-          <NumInput className="field num" value={amount} onChange={setAmount} ariaLabel="Amount" testId="amount" />
+          <NumBox className="field num" value={amount} onChange={setAmount} ariaLabel="Amount" testId="amount" />
           <button className="btn" aria-label="More" onClick={() => setAmount(nice((n || 0) + step))}>+</button>
         </div>
         {units.length > 1 ? <Choice label="Measured in" value={unit} options={[{ v: pick.serving!.name, text: unitText(n && unit !== pick.unit ? n : 2, pick.serving!.name) + " (" + (pick.serving!.about ? "about " : "") + nice(pick.serving!.amount) + " " + pick.unit + (n === 1 && unit !== pick.unit ? ")" : " each)") }, { v: pick.unit, text: pick.unit === "ml" ? "ml" : "grams" }]} onChange={other} />
@@ -118,7 +121,7 @@ export function QuickAddSheet({ meal, date, onDone, onClose }: { meal: Meal; dat
   return (
     <Sheet title="Quick add" onClose={onClose}>
       <NumberFields value={n} onChange={setN} />
-      <input className="field" value={name} placeholder="What was it? (optional)" aria-label="What was it?" maxLength={200} onChange={(e) => setName(e.target.value)} />
+      <TextBox value={name} placeholder="What was it? (optional)" label="What was it?" maxLength={200} onChange={setName} />
       <Choice label="Keep it?" value={keep} options={[{ v: "once", text: "Just this once" }, { v: "keep", text: "Keep in my foods" }]} onChange={setKeep} />
       {say && <p className="bad" role="alert">{say}</p>}
       <button className="btn primary big wide" data-testid="quick-save" onClick={save}>Add to {mealName(meal).toLowerCase()}</button>
@@ -162,12 +165,12 @@ export function OwnFoodSheet({ food, barcode, about, onSaved, onClose }: { food?
       {say && <p className="outcome" role="status">{say}</p>}
       {!food && <button className="btn wide" disabled={busy} onClick={() => photo.current?.click()}>{busy ? "Reading…" : "Photograph the label"}</button>}
       <input ref={photo} type="file" accept="image/*" hidden data-testid="label-photo" onChange={(e) => { void fromLabel(e.target.files?.[0]); e.target.value = ""; }} />
-      <input className="field" value={name} placeholder="Name" aria-label="Name" maxLength={200} data-testid="own-name" onChange={(e) => setName(e.target.value)} />
-      <input className="field" value={brand} placeholder="Brand (optional)" aria-label="Brand" maxLength={80} onChange={(e) => setBrand(e.target.value)} />
+      <TextBox value={name} placeholder="Name" label="Name" maxLength={200} testId="own-name" onChange={setName} />
+      <TextBox value={brand} placeholder="Brand (optional)" label="Brand" maxLength={80} onChange={setBrand} />
       <Choice label="The numbers are for" value={per} options={[{ v: "g", text: "Per 100 g" }, { v: "ml", text: "Per 100 ml" }, { v: "serving", text: "Per serving" }]} onChange={setPer} />
       <NumberFields value={n} onChange={setN} />
-      {per !== "serving" && <div className="serving"><label><span className="label">One serving is (optional)</span><input className="field" value={called} placeholder="slice, pot, bar" maxLength={30} onChange={(e) => setCalled(e.target.value)} /></label>
-        <label><span className="label">{per === "ml" ? "ml" : "Grams"}</span><NumInput className="field num" value={size} onChange={setSize} /></label></div>}
+      {per !== "serving" && <div className="serving"><label><span className="label">One serving is (optional)</span><TextBox value={called} placeholder="slice, pot" maxLength={30} onChange={setCalled} /></label>
+        <label><span className="label">{per === "ml" ? "ml" : "Grams"}</span><NumBox className="field num" value={size} onChange={setSize} /></label></div>}
       <button className="btn primary big wide" data-testid="own-save" onClick={save}>Save</button>
       {food && <button className="btn danger wide" onClick={() => { if (confirm("Delete " + food.name + " from your foods? What you've already logged stays.")) { Store.dropRow("foods", food); onSaved(null); } }}>Delete this food</button>}
     </Sheet>
@@ -175,6 +178,8 @@ export function OwnFoodSheet({ food, barcode, about, onSaved, onClose }: { food?
 }
 
 // ---------------- a photo of your plate ----------------
+/** What you'd call a food out loud: any of the longer words in its name. */
+const nameWords = (name: string) => new RegExp("\\b(" + (name.toLowerCase().match(/[a-z]{4,}/g) || [name.toLowerCase().replace(/[^a-z ]/g, "") || "-"]).join("|") + ")\\b");
 export function PhotoSheet({ meal, date, onDone, onClose }: { meal: Meal; date: string; onDone: (e: FoodEntry[]) => void; onClose: () => void }) {
   const [shot, setShot] = useState<{ blob: Blob; url: string } | null>(null), [words, setWords] = useState(""), [busy, setBusy] = useState(false), [say, setSay] = useState("");
   const [guess, setGuess] = useState<FoodGuess | null>(null), [rows, setRows] = useState<{ on: boolean; name: string; kcal: string }[]>([]);
@@ -207,7 +212,7 @@ export function PhotoSheet({ meal, date, onDone, onClose }: { meal: Meal; date: 
       {!shot ? <><p>Take it from above, with a fork or your hand in the picture for size.</p><button className="btn primary big wide" onClick={() => file.current?.click()}>Take or choose a photo</button></>
         : <img className="shot" src={shot.url} alt="Your photo" />}
       {shot && !guess?.items.length && <>
-        <input className="field" value={words} placeholder="Anything it can't see? Cooked in butter…" aria-label="Anything it can't see?" maxLength={300} onChange={(e) => setWords(e.target.value)} />
+        <TextBox value={words} placeholder="Anything it can't see? Butter…" label="Anything it can't see?" maxLength={300} onChange={setWords} />
         <button className="btn primary big wide" disabled={busy} data-testid="photo-ask" onClick={() => void ask()}>{busy ? "Looking…" : "Estimate it"}</button>
         <button className="btn quiet wide" disabled={busy} onClick={() => file.current?.click()}>Choose another photo</button></>}
       {say && <p className="outcome" role="alert">{say}</p>}
@@ -219,6 +224,7 @@ export function PhotoSheet({ meal, date, onDone, onClose }: { meal: Meal; date: 
             <label className="kcal"><NumInput className="field num" value={rows[x].kcal} onChange={(v) => set(x, { kcal: v })} ariaLabel={"Calories in " + i.name} /><span className="dim">kcal</span></label>
           </div>
         ))}</div>
+        <SayFields name="Say a change" hint={guess.items[0].name.toLowerCase() + " " + Math.round(guess.items[0].kcal + 50)} fields={guess.items.map((i, x) => ({ key: String(x), label: i.name, words: nameWords(i.name) }))} onFill={(got) => setRows(rows.map((r, i) => (got[i] ? { ...r, kcal: got[i] } : r)))} />
         <Numbers n={totals(chosen)} />
         <p className="dim">These are estimates, and can easily be a quarter out either way. {guess.unsure}</p>
         <button className="btn primary big wide" data-testid="photo-save" disabled={!chosen.length} onClick={() => onDone(logItems(chosen, meal, date, "photo"))}>Add {chosen.length === 1 ? "it" : chosen.length + " items"} to {mealName(meal).toLowerCase()}</button>
@@ -260,7 +266,7 @@ export function MealSheet({ meal, date, onClose }: { meal: Meal; date: string; o
     <Sheet title={mealName(meal)} onClose={onClose}>
       <Numbers n={totals(entries)} />
       <form className="typecode" onSubmit={(e) => { e.preventDefault(); save(); }}>
-        <input className="field" value={name} placeholder="Name it to save it as a meal" aria-label="Name for the saved meal" maxLength={100} data-testid="meal-name" onChange={(e) => setName(e.target.value)} />
+        <TextBox value={name} placeholder="Name it to save it" label="Name for the saved meal" maxLength={100} testId="meal-name" onChange={setName} />
         <button className="btn primary" disabled={!name.trim()}>Save</button>
       </form>
       <div className="typecode"><input className="field" type="date" value={to} aria-label="Copy to which day" onChange={(e) => setTo(e.target.value || todayDate())} />

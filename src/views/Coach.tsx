@@ -4,7 +4,8 @@ import * as Api from "../data/coachApi";
 import { latestReview, reviewFor } from "../data/review";
 import { ICONS, toast, useStore } from "../components/common";
 import { actionProblem, carryOut, describeAction, takeBack, turnDown, type ChatAction } from "../coach/actions";
-import { canListen, canSpeak, hush, listen, say, wakeVoice } from "../coach/voice";
+import { useMic } from "../components/Mic";
+import { canSpeak, hush, say, wakeVoice } from "../coach/voice";
 import { todayDate } from "../lib/dates";
 
 const IDEAS = ["Bench 80 for 3 sets of 8, last set was a grind", "I had a chicken wrap and a flat white", "Back squats are hurting my knee", "I've only got 30 minutes today", "Build me a new plan from scratch"];
@@ -24,13 +25,11 @@ function sorePoint() { const s = Store.needsStage1() ? undefined : reviewFor(lat
 export function CoachView({ start }: { start: string }) {
   useStore();
   useSyncExternalStore(Api.subscribe, Api.getTick);
-  const [text, setText] = useState(() => (start === "plan" ? "Help me build a new plan. " : start === "pain" ? sorePoint() : "")), [shown, setShown] = useState(PAGE);
-  const [mic, setMic] = useState<{ stop: () => void } | null>(null), [micSays, setMicSays] = useState<string | null>(null);
-  const box = useRef<HTMLTextAreaElement>(null);
+  const [text, setText] = useState(() => (start === "plan" ? "Help me build a new plan. " : start === "pain" ? sorePoint() : start.startsWith("say:") ? start.slice(4) : "")), [shown, setShown] = useState(PAGE);
+  const box = useRef<HTMLTextAreaElement>(null), mic = useMic(setText, () => { box.current?.focus(); toast("Now tap the mic on your keyboard."); });
   const blocked = Store.needsUpdate();
   useEffect(() => { if (!blocked) void Api.checkStatus(); }, [blocked]);
-  const micOff = useRef(() => {});
-  useEffect(() => () => { hush(); micOff.current(); }, []);   // leaving the screen stops both
+  useEffect(() => hush, []);   // leaving the screen stops it reading out
   const status = Api.getStatus(), messages = Store.chatMessages(), sending = Api.isSending(), problem = Api.getProblem(), last = messages[messages.length - 1];
   useEffect(() => { scrollTo(0, document.documentElement.scrollHeight); }, [messages.length, sending]);
 
@@ -59,16 +58,10 @@ export function CoachView({ start }: { start: string }) {
     if (!t.trim() || sending) return;
     hush();
     if (Store.prefs().speak) wakeVoice();
-    Api.send(t); setText(""); setMicSays(null);
+    Api.send(t); setText(""); mic.quiet();
   };
   const quick = (q: (typeof QUICK)[number]) => { if (!q.finish) return send(q.text); setText(q.text); box.current?.focus(); };
-  const talk = () => {
-    if (mic) return mic.stop();
-    hush(); setMicSays(null);
-    const stop = listen(setText, (bad) => { micOff.current = () => {}; setMic(null); setMicSays(bad); });
-    micOff.current = stop; setMic({ stop });
-  };
-  const speak = Store.prefs().speak, showMic = canListen() && (!!mic || !text.trim());
+  const speak = Store.prefs().speak, showMic = mic.shown && (mic.on || !text.trim());
   const pct = status.state === "ready" && status.limit ? Math.min(100, Math.round(status.spent / status.limit * 100)) : null;
 
   return (
@@ -86,12 +79,12 @@ export function CoachView({ start }: { start: string }) {
         {waiting && <p className="outcome bad" role="alert">{problem || "That message didn't get a reply."} <button className="link" onClick={() => void Api.ask()}>Ask again</button></p>}
       </div>
       <form className="composer" onSubmit={(e) => { e.preventDefault(); send(text); }}>
-        {messages.length > 0 && !text && !mic && !sending && <div className="chips" role="group" aria-label="Quick questions">{QUICK.map((q) => <button type="button" key={q.name} onClick={() => quick(q)}>{q.name}</button>)}</div>}
-        {micSays && <p className="dim" role="status">{micSays}</p>}
-        <textarea ref={box} className="field" rows={Math.min(5, text.split("\n").length + Math.floor(text.length / 42))} value={text} maxLength={5000} placeholder={mic ? "Listening…" : "Message your coach"} aria-label="Message your coach" data-testid="coach-input"
+        {messages.length > 0 && !text && !mic.on && !sending && <div className="chips" role="group" aria-label="Quick questions">{QUICK.map((q) => <button type="button" key={q.name} onClick={() => quick(q)}>{q.name}</button>)}</div>}
+        {mic.says && <p className="dim" role="status">{mic.says}</p>}
+        <textarea ref={box} className="field" rows={Math.min(5, text.split("\n").length + Math.floor(text.length / 42))} value={text} maxLength={5000} placeholder={mic.on ? "Listening…" : "Message your coach"} aria-label="Message your coach" data-testid="coach-input"
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && matchMedia("(hover: hover)").matches) { e.preventDefault(); send(text); } }} />
         {/* The keys matter: without them React turns the one button into the other, and the tap that stops the mic also sends. */}
-        {showMic ? <button key="mic" type="button" className={"sendbtn " + (mic ? "hearing" : "mic")} aria-label={mic ? "Stop listening" : "Speak your message"} aria-pressed={!!mic} disabled={sending} data-testid="mic" onClick={talk}>{mic ? ICONS.stop() : ICONS.mic()}</button>
+        {showMic ? <button key="mic" type="button" className={"sendbtn " + (mic.on ? "hearing" : "mic")} aria-label={mic.on ? "Stop listening" : "Speak your message"} aria-pressed={mic.on} disabled={sending} data-testid="mic" onClick={mic.tap}>{mic.on ? ICONS.stop() : ICONS.mic()}</button>
           : <button key="send" className="sendbtn" aria-label="Send" disabled={!text.trim() || sending} data-testid="coach-send">{ICONS.send()}</button>}
       </form>
     </div>

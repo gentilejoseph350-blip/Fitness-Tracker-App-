@@ -534,8 +534,9 @@ function refreshOpenWorkouts(because: PlanChange) {
     const plan = planOn(w.date), fresh = plan && snapshotOf(plan, w.snapshot.key, w.date);
     if (!fresh) continue;
     const kept = w.snapshot.items.filter((i) => !fresh.items.some((f) => f.name === i.name) && (i.id.startsWith("extra-") || setsOf(w.key, i.name).length > 0));
-    // Keep ids unique: a logged exercise that was swapped out sits next to its replacement.
-    w.snapshot = { ...fresh, items: [...kept.map((i) => ({ ...i, id: /^(kept|extra)-/.test(i.id) ? i.id : "kept-" + i.id })), ...fresh.items] };
+    // Keep ids unique: a logged exercise that was swapped out sits next to its replacement, with
+    // just the sets you did of it.
+    w.snapshot = { ...fresh, items: [...kept.map((i) => (i.id.startsWith("extra-") ? i : { ...i, id: i.id.startsWith("kept-") ? i.id : "kept-" + i.id, sets: setsStarted(w, i.name) })), ...fresh.items] };
     saveWorkout(w);
   }
 }
@@ -589,6 +590,15 @@ export function addToSession(w: Workout, e: Omit<PlanItem, "id">): PlanItem {
   w.snapshot = { ...w.snapshot!, items: [...w.snapshot!.items, item] };
   saveWorkout(w);
   return item;
+}
+/** How many sets of it have anything in them, counting any you skipped on the way. */
+export function setsStarted(w: Workout, exercise: string): number { return setsOf(w.key, exercise).filter((e) => e.done || e.weight || e.amount || e.note).reduce((n, e) => Math.max(n, e.index + 1), 0); }
+/** Put something else in place of an exercise in this one session, or take it out, without
+    touching the plan. Sets you've already logged of it stay. Hands back a way to undo it. */
+export function swapInSession(w0: Workout, id: string, e: Omit<PlanItem, "id"> | null): () => void {
+  const w = keep(w0), before = w.snapshot!.items, put = (items: PlanItem[]) => { w.snapshot = { ...w.snapshot!, items }; saveWorkout(w); };
+  put(before.flatMap((i) => (i.id !== id ? [i] : [...(setsStarted(w, i.name) ? [{ ...i, sets: setsStarted(w, i.name) }] : []), ...(e ? [{ ...e, id: "extra-" + uuid().slice(0, 6) }] : [])])));
+  return () => put([...before, ...w.snapshot!.items.filter((i) => !before.some((b) => b.id === i.id) && setsStarted(w, i.name) > 0)]);
 }
 /** The session with that key: the one already started, or a new one that is only shown on
     screen and not saved until you log something in it. */

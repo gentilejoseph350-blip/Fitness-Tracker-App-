@@ -108,6 +108,8 @@ const shot = async (page, name, fullPage = true) => {
 const pickFile = async (page, testId, name, text) => page.getByTestId(testId).setInputFiles({ name, mimeType: "application/json", buffer: Buffer.from(text) });
 /** Weigh in from the tile on Today. The panel stays open and says what it kept. */
 const weigh = async (page, kg) => { if (!(await page.getByTestId("bodyweight-input").count())) await page.getByTestId("tile-weight").click(); await page.getByTestId("bodyweight-input").fill(kg); await page.getByTestId("bodyweight-log").click(); };
+/** Finish the session on screen, and go from "Done" back to Today. */
+const finish = async (page) => { await page.getByTestId("toggle-done").click(); await page.getByTestId("done-today").click(); await page.waitForURL(/#\/today/); };
 const noSidewaysScroll = async (page) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "page scrolls sideways");
 const open = async (page, key, date) => { await page.goto(BASE + "/#/session/" + encodeURIComponent(key + "@" + date)); };
 
@@ -196,7 +198,13 @@ async function training() {
     await page.getByTestId("notes").fill("felt strong");
     await page.getByTestId("minutes").fill("48");
     await page.getByTestId("toggle-done").click();
-    await page.waitForURL(/#\/today/);
+    // Straight to what you did, with Share as the biggest thing on the screen.
+    const done = page.getByTestId("done"); await done.getByText("minutes").waitFor(); await done.getByText("48").waitFor();
+    assert.match(await done.innerText(), /\b5\s+sets/); assert.match(await done.innerText(), /of 5\ssessions this week|Session 1 this week/);
+    assert.match(await done.getByRole("img", { name: /Muscle map/ }).getAttribute("aria-label"), /Chest, 4 sets/);
+    assert.match(await page.getByTestId("done-share").getAttribute("href"), /#\/share\/session/);
+    await noSidewaysScroll(page); await shot(page, "03-done");
+    await page.getByTestId("done-today").click(); await page.waitForURL(/#\/today/);
     await expectSaved(page);
     const w = session("push", YESTERDAY);
     assert.equal(w.completed, true); assert.equal(w.minutes, 48); assert.equal(w.notes, "felt strong");
@@ -218,33 +226,53 @@ async function training() {
     await shot(page, "04-session");
   });
 
-  await step("swap from today: today's session changes, yesterday's doesn't", async () => {
+  await step("swap in the middle of a session: one tap, for today only, with Undo", async () => {
     await open(page, "legs-a", TODAY);
     const past = structuredClone(session("push", YESTERDAY));
     await page.getByTestId("swap-squat").click();
-    await page.getByRole("button", { name: /^Leg press/ }).click();
-    await page.getByText(/Legs A: Back squat → Leg press, 3 × 8–12\. From .* onwards\. Past sessions stay as they are\./).waitFor();
     await shot(page, "05-swap", false);
-    await page.getByTestId("swap-confirm").click();
+    await page.getByTestId("stand-ins").getByRole("button", { name: /^Leg press/ }).click();
     await page.getByRole("heading", { name: "Leg press" }).waitFor();
     await expectSaved(page);
-    assert.equal(db.plan_changes.length, 1);
-    assert.equal(db.plan_changes[0].effective_from, TODAY);
-    assert.equal(db.plan_changes[0].effective_to, null);
+    assert.deepEqual(db.plan_changes.map((c) => [c.kind, c.effective_from, c.effective_to]), [["set_exercise", TODAY, TODAY]]);
+    assert.equal(db.plan_changes[0].payload.exercise.sets, 3, "same sets and reps");
+    await page.locator("#toast").getByRole("button", { name: "Undo" }).click();
+    await page.getByRole("heading", { name: "Back squat" }).waitFor(); await expectSaved(page);
+    assert.ok(db.plan_changes[0].undone_at); db.plan_changes.length = 0; await page.reload();
+    await page.getByTestId("swap-squat").click(); await page.getByRole("button", { name: "From now on" }).click();
+    await page.getByTestId("stand-ins").getByRole("button", { name: /^Leg press/ }).click();
+    await page.getByRole("heading", { name: "Leg press" }).waitFor(); await expectSaved(page);
+    assert.deepEqual(db.plan_changes.map((c) => [c.effective_from, c.effective_to]), [[TODAY, null]]);
     assert.equal(db.plans[0].doc.sessions[0].items[0].name, "Back squat", "the original plan is never edited");
     await open(page, "legs-a", YESTERDAY);
     await page.getByRole("heading", { name: "Back squat" }).waitFor();
     assert.equal(await page.getByTestId("swap-squat").count(), 0, "past days can't be changed");
-    // A swap in a session with sets already logged keeps what was logged.
+    // Part-way through: what you've done stays, and the new one takes the sets that are left.
     await open(page, "push", TODAY);
     await page.getByTestId("swap-bench").click();
-    await page.getByTestId("swap-name").fill("Floor press");
-    await page.getByTestId("swap-confirm").click();
+    await page.getByText("You've done 1 of 3 sets. They stay, and the new one takes over.").waitFor();
+    await page.getByTestId("swap-own").fill("Floor press");
+    await page.getByTestId("swap-own-go").click();
     await page.getByRole("heading", { name: "Floor press" }).waitFor();
     await page.getByRole("heading", { name: "Bench press" }).waitFor();
     await expectSaved(page);
-    assert.deepEqual(session("push", TODAY).plan_snapshot.items.map((i) => i.name), ["Bench press", "Floor press", "Dips", "Lateral raise"]);
+    assert.deepEqual(session("push", TODAY).plan_snapshot.items.map((i) => [i.name, i.sets]), [["Bench press", 1], ["Floor press", 2], ["Dips", 3], ["Lateral raise", 2]]);
+    // Sets and reps are a tap further, and start out as a change for that day too.
+    await page.getByTestId("swap-dips").click(); await page.getByTestId("swap-more").click();
+    await page.getByRole("textbox", { name: "Sets" }).fill("4"); await page.getByText(/4 × 6–10\. Only on /).waitFor(); await page.getByRole("button", { name: "Close", exact: true }).click();
     assert.deepEqual(session("push", YESTERDAY), past, "yesterday's row is byte-for-byte the same");
+  });
+
+  await step("how to do it: two pictures and a few tips on every exercise, and the coach for the rest", async () => {
+    await open(page, "push", TODAY);
+    const dialog = page.locator("dialog[open]"), how = (id) => page.getByTestId("ex-" + id).getByTestId("how-to").click();
+    await how("dips"); await dialog.getByTestId("how-tips").waitFor();
+    assert.match(await dialog.getByTestId("how-works").innerText(), /^Works your .+, helped by your .+\.$/);
+    assert.equal(await dialog.locator("svg.pose").count(), 2); assert.ok((await dialog.locator("svg.pose .p-work").count()) > 0, "what's working is lit up");
+    const n = await dialog.getByTestId("how-tips").locator("li").count(); assert.ok(n >= 2 && n <= 3); await shot(page, "05-howto", false);
+    await page.setViewportSize({ width: 320, height: 640 }); await noSidewaysScroll(page); await page.setViewportSize({ width: 390, height: 844 });
+    await dialog.getByRole("button", { name: "Got it" }).click();
+    await page.goto(BASE + "/#/plan/swim"); await page.getByRole("button", { name: "How to do Front float" }).first().click(); await dialog.getByTestId("how-tips").or(dialog.getByTestId("how-ask")).waitFor(); await page.keyboard.press("Escape");
   });
 
   await step("undo puts the plan back", async () => {
@@ -264,8 +292,7 @@ async function training() {
     await open(page, "swim", TODAY);
     await page.getByTestId("drill-float").click();
     await shot(page, "08-swim");
-    await page.getByTestId("toggle-done").click();
-    await page.waitForURL(/#\/today/);
+    await finish(page);
     await expectSaved(page);
     assert.equal(session("swim", TODAY).minutes, 30);
     assert.equal(setsIn(session("swim", TODAY), "Front float")[0].done, true);
@@ -535,7 +562,7 @@ async function fixing() {
 
   await step("correct the date of a logged session: same session, new day, no duplicate", async () => {
     await page.getByTestId("session-date").fill(YESTERDAY);
-    await page.getByTestId("toggle-done").click();
+    await finish(page);
     await expectSaved(page);
     const rows = db.workouts.filter((w) => w.plan_session_key?.startsWith("push@"));
     assert.deepEqual(rows.map((w) => [w.performed_on, w.completed]), [[YESTERDAY, true]]);
@@ -787,7 +814,7 @@ async function byHand() {
     await page.getByTestId("extra-name").fill("5-a-side"); await dialog.getByRole("button", { name: "Class or sport" }).click(); await shot(page, "60-extra", false);
     await page.getByTestId("extra-go").click(); await page.getByText(/not in your plan/).waitFor();
     await page.getByTestId("minutes").fill("60"); await page.goto(BASE + "/#/today"); await page.getByRole("heading", { name: "5-a-side" }).waitFor(); await page.getByTestId("start").click();
-    await page.getByTestId("toggle-done").click(); await page.getByText("5-a-side done, 60 min").waitFor(); await expectSaved(page);
+    await finish(page); await page.getByText("5-a-side done, 60 min").waitFor(); await expectSaved(page);
     const w = db.workouts.find((x) => x.title === "5-a-side");
     assert.deepEqual([w.plan_version, w.minutes, w.completed, w.session_type], ["extra", 60, true, "class"]);
     await page.locator(".thisweek").getByText("1 of 5 sessions").waitFor();
@@ -810,7 +837,7 @@ async function fresh() {
   await step("no plan yet: says how to get one, and sessions, food and weight still work", async () => {
     await page.getByText("You don't have a plan yet").waitFor(); await shot(page, "61-no-plan");
     await page.getByTestId("log-extra").click(); await page.getByTestId("extra-name").fill("Practice run"); await page.getByTestId("extra-go").click();
-    await page.getByTestId("minutes").fill("25"); await page.getByTestId("toggle-done").click(); await page.getByText("Practice run done, 25 min").waitFor();
+    await page.getByTestId("minutes").fill("25"); await finish(page); await page.getByText("Practice run done, 25 min").waitFor();
     await weigh(page, "83"); await page.getByText(/last: 83 kg/).waitFor();
     await page.goto(BASE + "/#/add/lunch@" + TODAY); await page.getByTestId("food-search").fill("banana"); await page.getByTestId("food-plus").first().click(); await expectSaved(page);
     assert.deepEqual([db.workouts.length, db.bodyweight.length, db.food_entries.length], [2, 1, 1]);
@@ -992,7 +1019,31 @@ async function theCoach() {
     await page.getByTestId("coach-input").fill("");
     await page.getByTestId("mic").click(); await page.evaluate(() => window.__heard.onerror({ error: "not-allowed" }));
     await page.getByText(/Tap the microphone on your keyboard instead/).waitFor();
-    assert.equal(await page.getByTestId("mic").count(), 0, "a mic that doesn't work isn't offered again");
+    // From then on, the same button opens the keyboard, which has a microphone of its own.
+    await page.getByTestId("mic").click(); assert.equal(await page.evaluate(() => document.activeElement.dataset.testid), "coach-input");
+    await page.reload(); await page.getByTestId("mic").waitFor();
+  });
+
+  await step("say a set instead of typing it: the boxes fill in, and the tick is still yours", async () => {
+    const hears = (said) => page.evaluate((x) => { const r = window.__heard; r.onstart(); r.onresult({ results: [[{ transcript: x }]] }); r.onend(); }, said);
+    await open(page, "legs-a", TODAY); const w = () => session("legs-a", TODAY);
+    await page.getByTestId("say-squat").click(); await hears("a hundred kilos for five");
+    await page.getByText(/Set 1: 100\skg, 5\sreps\. Tick it if that's right\./).waitFor(); await expectSaved(page);
+    assert.deepEqual([await page.getByTestId("weight-squat-0").inputValue(), await page.getByTestId("amount-squat-0").inputValue(), setsIn(w(), "Back squat")[0].done], ["100", "5", false]);
+    await page.getByTestId("tick-squat-0").click(); await page.getByTestId("say-squat").click(); await hears("same again, that was a grind"); await page.getByText(/Set 2: 100\skg, 5\sreps/).waitFor(); await expectSaved(page);
+    assert.deepEqual(setsIn(w(), "Back squat").map((x) => [Number(x.weight_kg), x.reps, x.done, x.effort]), [[100, 5, true, null], [100, 5, false, "grind"]]);
+    await page.getByTestId("say-squat").click(); await hears("my knee hurts"); await page.getByText(/That didn't sound like numbers I can use/).waitFor();
+    // Words go in a word box: added to what's there in a big one.
+    await page.getByTestId("notes").fill("Felt good."); await page.locator(".boxed", { has: page.getByTestId("notes") }).getByRole("button", { name: "Say it instead of typing" }).click(); await hears("bar path was better."); await expectSaved(page);
+    await page.waitForFunction(() => document.querySelector('[data-testid="notes"]').value === "Felt good. Bar path was better.");
+    await page.locator(".boxed", { has: page.getByTestId("minutes") }).getByRole("button", { name: "Say it instead of typing" }).click(); await hears("forty five minutes"); assert.equal(await page.getByTestId("minutes").inputValue(), "45"); await expectSaved(page);
+    // A phone that won't listen: a box for the keyboard's own microphone, with the same result.
+    await page.getByTestId("say-squat").click(); await page.evaluate(() => window.__heard.onerror({ error: "service-not-allowed" })); await page.getByText(/won't let the app use the microphone/).waitFor();
+    await page.getByTestId("say-squat").click(); await page.getByTestId("say-squat-words").fill("105 for 3"); await page.getByRole("button", { name: "Fill in" }).click(); await page.getByText(/Set 2: 105\skg, 3\sreps/).waitFor(); await expectSaved(page);
+    await page.goto(BASE + "/#/today"); await page.getByTestId("tile-weight").click(); await page.locator(".boxed", { has: page.getByTestId("bodyweight-input") }).getByRole("button", { name: "Say it instead of typing" }).click();
+    await page.getByPlaceholder("Say it").fill("eighty two point five"); await page.keyboard.press("Enter"); assert.equal(await page.getByTestId("bodyweight-input").inputValue(), "82.5");
+    const gone = w(); db.workouts.splice(db.workouts.indexOf(gone), 1); for (let i = db.sets.length - 1; i >= 0; i--) if (db.sets[i].workout_id === gone.id) db.sets.splice(i, 1);
+    await page.goto(BASE + "/#/coach"); await page.reload(); await page.getByTestId("mic").waitFor();
   });
 
   await step("reading replies out: off until you ask, new replies only, and it's remembered", async () => {
@@ -1724,7 +1775,7 @@ async function backup() {
   const { fake, db, old, page } = await world();
   await open(page, "swim", TODAY);
   await page.getByTestId("drill-float").click();
-  await page.getByTestId("toggle-done").click();
+  await finish(page);
   await expectSaved(page);
   await page.goto(BASE + "/#/plan/push");
   await page.getByTestId("swap-dips").click();

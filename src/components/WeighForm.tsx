@@ -2,8 +2,10 @@
    sending when there's signal). */
 import { useEffect, useState } from "react";
 import * as Store from "../data/store";
-import { NumInput, useStore } from "./common";
+import { useStore } from "./common";
+import { NumBox } from "./Mic";
 import { relativeDate, todayDate } from "../lib/dates";
+import { spokenWeight } from "../lib/spoken";
 
 /** Your last weigh-in, and whether it's still waiting for signal. */
 export function LastWeighed() {
@@ -21,7 +23,7 @@ export function WeighForm() {
   return (
     <form className="weigh" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { Store.logBodyweight(date, text); setSubmitted(key); } }}>
       <input className="field" type="date" value={date} max={today} aria-label="Date" onChange={(e) => setDate(e.target.value || today)} />
-      <NumInput className="field num" value={text} onChange={setText} placeholder="kg" ariaLabel="Weight in kg" testId="bodyweight-input" saveKeys={submitted ? [submitted] : []} />
+      <NumBox className="field num" value={text} onChange={setText} read={spokenWeight} placeholder="kg" ariaLabel="Weight in kg" testId="bodyweight-input" saveKeys={submitted ? [submitted] : []} />
       <button className={"btn" + (text.trim() ? " primary" : "")} data-testid="bodyweight-log" disabled={busy}>{busy ? "Saving…" : "Log"}</button>
     </form>
   );

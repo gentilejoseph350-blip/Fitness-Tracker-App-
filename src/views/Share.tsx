@@ -7,6 +7,7 @@ import { picture } from "../data/files";
 import { poseName } from "../data/photos";
 import { KINDS, optionsFor, posterFor, readShare, type ShareKind } from "../data/share";
 import { Choice, goBack, ICONS, Sheet, toast } from "../components/common";
+import { TextBox } from "../components/Mic";
 import { useGarmin } from "../components/Watch";
 import { shortDate } from "../lib/dates";
 import { openImage, shrink } from "../lib/image";
@@ -72,7 +73,7 @@ export function ShareView({ arg }: { arg: string }) {
           <h2>Add to it</h2>
           {made.extras.length > 0 && <><p className="dim">These are private, so they're only on this picture if you turn them on.</p>
             <div className="adds">{made.extras.map((x) => <button key={x.id} aria-pressed={added.includes(x.id)} data-testid={"add-" + x.id} onClick={() => setAdded(added.includes(x.id) ? added.filter((y) => y !== x.id) : [...added, x.id])}><b>{x.name}</b><span>{x.value}</span></button>)}</div></>}
-          <input className="field" value={words} maxLength={120} placeholder="Your own words" aria-label="Your own words" data-testid="share-words" onChange={(e) => setWords(e.target.value)} />
+          <TextBox value={words} maxLength={120} placeholder="Your own words" label="Your own words" testId="share-words" onChange={setWords} />
         </section>
         <details className="old"><summary>Putting it on Strava</summary><p>Strava takes pictures from your photos. Hold your finger on the picture above and save it. Then in Strava, open the activity, tap the three dots, Edit Activity, Add Photos.</p></details>
       </>}

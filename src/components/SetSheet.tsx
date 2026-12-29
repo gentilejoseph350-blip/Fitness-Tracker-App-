@@ -1,6 +1,7 @@
 /* Everything about one set that isn't its numbers: a note, how it felt, and delete. */
 import * as Store from "../data/store";
 import { Choice, Sheet } from "./common";
+import { TextBox } from "./Mic";
 import type { PlanItem } from "../lib/plan";
 import { setsText, type Effort } from "../lib/training";
 
@@ -21,7 +22,7 @@ export function SetSheet({ w, item, index, onRemoveBlank, onDeleted, onClose }: 
     <Sheet title={item.name + ", set " + n} onClose={onClose}>
       {Store.needsStage1() ? <p className="dim">Notes on sets start working once you've run the database update on the Today screen.</p> : <>
         <label className="label" htmlFor="set-note">Note on this set</label>
-        <textarea id="set-note" className="field" rows={3} maxLength={1000} placeholder="Grip, pain, form, anything" value={e?.note || ""} data-testid="set-note" onChange={(x) => Store.editSet(w, item, index, { note: x.target.value }, TYPE_DELAY)} />
+        <TextBox id="set-note" rows={3} maxLength={1000} placeholder="Grip, pain, form, anything" value={e?.note || ""} testId="set-note" onChange={(note) => Store.editSet(w, item, index, { note }, TYPE_DELAY)} />
       </>}
       {e?.done && <><p className="label">How it felt</p><Choice label={"How set " + n + " felt"} value={e.effort} options={EFFORTS} onChange={(v) => Store.editSet(w, item, index, { effort: e.effort === v ? null : v })} /></>}
       <button className="btn primary wide" onClick={onClose}>Done</button>

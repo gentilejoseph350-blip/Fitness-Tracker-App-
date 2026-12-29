@@ -65,7 +65,7 @@ const LIST: [string, RegExp, string, string, string, Kit, Load, string, Unit?][]
   ["Leg extension", /(leg|knee|quad) extension/, "quads", "", "quads", "Machine", "kg", "legextension"],
   ["Box jump", /box jump/, "quads glutes", "calves", "power", "Bodyweight", "none", "stepup"],
   ["Wall sit", /wall sit/, "quads", "glutes", "quads", "Bodyweight", "none", "wallsit", "seconds"],
-  ["Sled push", /sled|prowler/, "quads glutes", "calves", "carry", "Machine", "kg", "carry"],
+  ["Sled push", /sled|prowler/, "quads glutes", "calves", "carry", "Machine", "kg", "sled"],
   // ---- back of the legs, and picking things up ----
   ["Dumbbell Romanian deadlift", /(dumbbell|db) (romanian|rdl)|(dumbbell|db).*stiff/, "hamstrings glutes", "lower_back forearms", "hinge", "Dumbbells", "per_hand", "dbrdl"],
   ["Romanian deadlift", /romanian|\brdls?\b|stiff leg/, "hamstrings glutes", "lower_back forearms", "hinge", "Barbell", "kg", "rdl"],
@@ -183,15 +183,18 @@ export function known(name: string): Known | null {
   return seen.get(n)!;
 }
 
+/** Words that make it a different angle on the same lift, or a much harder one. A stand-in
+    without them comes first. */
+const twists = (name: string) => (name.toLowerCase().match(/incline|decline|close|wide|single|one-|reverse|sumo|front|deficit|paused/g)?.length || 0) + (/handstand|nordic|pistol|muscle-up/i.test(name) ? 3 : 0);
 /** What could stand in for an exercise, best match first: the ones your plan already lists, then
     others that work the same muscles, on different kit first because the usual reason is that
     something's busy. `not` = already in the session. */
-export function standIns(item: Pick<PlanItem, "name" | "alts" | "unit">, not: string[] = [], most = 8): { name: string; kit: Kit | null; yours: boolean }[] {
+export function standIns(item: Pick<PlanItem, "name" | "alts" | "unit">, not: string[] = [], most = 6): { name: string; kit: Kit | null; yours: boolean }[] {
   const k = known(item.name), out: { name: string; kit: Kit | null; yours: boolean }[] = [], taken = new Set([item.name, ...not].map(plain));
   const add = (name: string, kit: Kit | null, yours: boolean) => { if (!taken.has(plain(name))) { taken.add(plain(name)); out.push({ name, kit, yours }); } };
   for (const a of item.alts || []) add(a.name, known(a.name)?.kit || null, true);
   if (k) {
-    const near = (x: Known) => (x.family === k.family ? 4 : 0) + x.main.filter((m) => k.main.includes(m)).length * 2 - x.main.filter((m) => !k.main.includes(m) && !k.also.includes(m)).length * 2 + (x.kit !== k.kit ? 1 : 0) - (x.unit !== k.unit ? 1 : 0);
+    const near = (x: Known) => (x.family === k.family ? 4 : 0) + x.main.filter((m) => k.main.includes(m)).length * 2 - x.main.filter((m) => !k.main.includes(m) && !k.also.includes(m)).length * 2 + (x.kit !== k.kit ? 1 : 0) - (x.unit !== k.unit ? 1 : 0) - Math.max(0, twists(x.name) - twists(k.name));
     KNOWN.filter((x) => x !== k && x.unit !== "metres" && x.main.some((m) => k.main.includes(m)) && near(x) >= 3)
       .map((x, i) => ({ x, i, n: near(x) })).sort((a, b) => b.n - a.n || a.i - b.i).forEach(({ x }) => { if (out.length < most) add(x.name, x.kit, false); });
   }

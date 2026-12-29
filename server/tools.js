@@ -19,7 +19,7 @@ const maybe = (schema) => { emptied.add(schema); return schema; };
 const DATE = (d) => text(d + " As YYYY-MM-DD.");
 const WHY = () => text("One short sentence saying why, written to them.");
 const FROM = () => DATE("First day it applies. Today or later.");
-const ONLY = () => yes("true = just that one day; false = from that day onwards.");
+const ONLY = () => yes("true = just that one day; false = from that day onwards. Use true unless they've said it's for good.");
 const DAYS = () => list(whole(), "Which weekdays: 1 = Monday to 7 = Sunday. Empty = any day.");
 const effort = () => maybe(one(["easy", "solid", "grind", "not_said"], "How it felt, only if they said. A grind = barely made it."));
 const exercise = () => obj({
@@ -66,7 +66,7 @@ export function buildTools(cat) {
       fields: { session: session(), date: DATE("Today or later."), minutes: maybe(whole("How long they've got. 0 = the usual length.")), lighter: yes("true = about 10% off the weights and a set fewer."), why: WHY() } },
     { name: "lighter_week", plan, loose: true, description: "Make every weights session lighter for the next 7 days: about 10% off and a set fewer. For after several hard weeks, or when they're run down.", fields: { why: WHY() } },
     { name: "push_plan_back", plan, loose: true, description: "For after a week or more off. They do those weeks again, and the rest of the plan moves back, so it ends later.", fields: { weeks: whole("How many weeks to move it by. 1 to 8."), why: WHY() } },
-    { name: "swap_exercise", plan: plan && cat.targets.length > 0, description: "Replace an exercise, or change its sets or reps (keep the name the same for that). Past sessions never change.", fields: { target: target(), exercise: exercise(), from: FROM(), only_that_day: ONLY(), why: WHY() } },
+    { name: "swap_exercise", plan: plan && cat.targets.length > 0, description: "Replace an exercise, or change its sets or reps (keep the name the same for that). A busy machine or a sore day is one day's problem, so it's for that day only unless they say otherwise. Past sessions never change.", fields: { target: target(), exercise: exercise(), from: FROM(), only_that_day: ONLY(), why: WHY() } },
     { name: "add_exercise", plan, description: "Add an exercise to a session.", fields: { session: session(), exercise: exercise(), from: FROM(), only_that_day: ONLY(), why: WHY() } },
     { name: "remove_exercise", plan: plan && cat.targets.length > 0, description: "Take an exercise out of a session.", fields: { target: target(), from: FROM(), only_that_day: ONLY(), why: WHY() } },
     { name: "move_session", plan, description: "Put one session on another day, once. The rest of the plan stays where it is.", fields: { session: session(), day: DATE("The day to do it."), why: WHY() } },

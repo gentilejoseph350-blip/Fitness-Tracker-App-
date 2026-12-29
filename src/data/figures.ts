@@ -146,9 +146,10 @@ export function stuckLifts(today: string) {
 export interface MusclesWas extends ReturnType<typeof countSets> { total: number; /** Sessions with no sets to go by, such as a class. */ blank: string[] }
 /** Which muscles the sets you logged those days worked, an estimate from each exercise's name.
     Classes, swims and cardio have no sets to count, so they're listed instead of guessed at. */
-export function musclesIn(from: string, to: string): MusclesWas {
+export const musclesIn = (from: string, to: string): MusclesWas => musclesOf(Store.workoutsNewestFirst().filter((x) => !x.legacy && x.date >= from && x.date <= to));
+export function musclesOf(ws: Store.Workout[]): MusclesWas {
   const done: { name: string; sets: number }[] = [], blank: string[] = [];
-  for (const w of Store.workoutsNewestFirst().filter((x) => !x.legacy && x.date >= from && x.date <= to)) {
+  for (const w of ws) {
     const sets = w.type === "swim" ? [] : Store.workoutSets(w.key).filter((e) => e.done && ["reps", "seconds", "metres"].includes(e.unit));
     for (const name of new Set(sets.map((e) => e.exercise))) done.push({ name, sets: sets.filter((e) => e.exercise === name).length });
     if (!sets.length && w.completed) blank.push(w.title);

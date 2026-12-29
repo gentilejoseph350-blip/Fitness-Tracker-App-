@@ -3,12 +3,14 @@
 import { useState } from "react";
 import * as Store from "../data/store";
 import { Choice, NumInput, Sheet, toast } from "./common";
+import { NumBox, SayFields, TextBox } from "./Mic";
 import { PlanLoader } from "./PlanLoader";
 import { UpdateNeeded } from "./UpdateNeeded";
 import { addDays, dayDate, daysBetween, relativeDate, todayDate } from "../lib/dates";
 import { foodTargets } from "../lib/food";
 import { goalWeight, schemeText, snapshotOf, type ChangeBody, type Phase, type PlannedCheckIn, type PlanSession, type SessionFields, type SessionType } from "../lib/plan";
 import { slug } from "../lib/planBuild";
+import { spokenWeight } from "../lib/spoken";
 import { num } from "../lib/training";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -79,7 +81,7 @@ export function ExtraSheet({ date, onClose }: { date: string; onClose: () => voi
   return (
     <Sheet title="Something not in your plan" onClose={onClose}>
       <label className="label" htmlFor="extra-name">What is it?</label>
-      <input id="extra-name" className="field" value={name} maxLength={60} autoComplete="off" placeholder="5-a-side, a run, arms" data-testid="extra-name" onChange={(e) => setName(e.target.value)} />
+      <TextBox id="extra-name" value={name} maxLength={60} placeholder="5-a-side, a run, arms" testId="extra-name" onChange={setName} />
       <div className="two-by-two"><Choice label="Kind" value={type} options={TYPES} onChange={setType} /></div>
       <p className="dim">{date === todayDate() ? "It" : "It's for " + dayDate(date) + ". It"} goes in your history and counts towards your week.</p>
       <button className="btn primary wide" disabled={!name.trim()} onClick={go} data-testid="extra-go">Open it</button>
@@ -100,8 +102,8 @@ export function GoalSheet({ onClose }: { onClose: () => void }) {
   return (
     <PlanSheet title="Your goal" onClose={onClose}>
       <label className="label" htmlFor="goal-text">In your own words</label>
-      <textarea id="goal-text" className="field" rows={3} maxLength={400} value={goal} data-testid="goal-text" onChange={(e) => setGoal(e.target.value)} />
-      <label className="inline"><span>Goal weight<span className="dim">kg, drawn on your weight chart</span></span><NumInput className="field num" value={kg} onChange={setKg} testId="goal-kg" /></label>
+      <TextBox id="goal-text" rows={3} maxLength={400} value={goal} testId="goal-text" onChange={setGoal} />
+      <label className="inline"><span>Goal weight<span className="dim">kg, drawn on your weight chart</span></span><NumBox className="field num" value={kg} onChange={setKg} read={spokenWeight} testId="goal-kg" /></label>
       {error}
       <button className="btn primary wide" onClick={save} data-testid="goal-save">Save goal</button>
     </PlanSheet>
@@ -123,7 +125,7 @@ export function CheckInEditor({ checkin, onClose }: { checkin?: PlannedCheckIn; 
       <label className="label" htmlFor="ci-date">Date</label>
       <input id="ci-date" type="date" className="field" value={date} min={plan.startsOn} max={plan.endsOn} data-testid="ci-date" onChange={(e) => setDate(e.target.value || date)} />
       <label className="label" htmlFor="ci-items">What to check, one per line</label>
-      <textarea id="ci-items" className="field" rows={5} value={text} placeholder={"InBody\n2 km row\nBlood pressure"} data-testid="ci-items" onChange={(e) => setText(e.target.value)} />
+      <TextBox id="ci-items" rows={5} lines value={text} placeholder={"InBody\n2 km row\nBlood pressure"} testId="ci-items" onChange={setText} />
       {error}
       <button className="btn primary wide" onClick={save} data-testid="ci-save">{checkin ? "Save check-in" : "Add it"}</button>
       {checkin && <button className="btn danger wide" onClick={() => { if (confirm("Take the check-in on " + dayDate(checkin.date) + " out of your plan? Results you've filled in stay. You can undo this.")) change({ kind: "remove_checkin", payload: { id } }, "Check-in removed"); }}>Remove this check-in</button>}
@@ -138,7 +140,7 @@ export function RulesSheet({ onClose }: { onClose: () => void }) {
   return (
     <PlanSheet title="Your rules" onClose={onClose}>
       <label className="label" htmlFor="rules">One per line</label>
-      <textarea id="rules" className="field" rows={8} value={text} data-testid="rules-text" onChange={(e) => setText(e.target.value)} />
+      <TextBox id="rules" rows={8} lines value={text} testId="rules-text" onChange={setText} />
       {error}
       <button className="btn primary wide" data-testid="rules-save" onClick={() => { if (lines(text).join("\n") === was.join("\n")) onClose(); else change({ kind: "set_rules", payload: { rules: lines(text) } }, "Rules changed"); }}>Save rules</button>
     </PlanSheet>
@@ -172,15 +174,15 @@ export function SessionSheet({ session, onClose }: { session?: PlanSession; onCl
   return (
     <PlanSheet title={session ? "Edit " + session.name : "Add a session"} onClose={onClose}>
       <label className="label" htmlFor="ss-name">Name</label>
-      <input id="ss-name" className="field" value={name} maxLength={60} autoComplete="off" data-testid="ss-name" onChange={(e) => setName(e.target.value)} />
+      <TextBox id="ss-name" value={name} maxLength={60} testId="ss-name" onChange={setName} />
       {!session && <div className="two-by-two"><Choice label="Kind" value={type} options={TYPES} onChange={setType} /></div>}
-      <label className="inline"><span>Minutes</span><NumInput className="field num" decimal={false} value={mins} onChange={setMins} testId="ss-minutes" /></label>
-      <label className="inline"><span>Times a week<span className="dim">0.5 = every other week, 0 = an extra</span></span><NumInput className="field num" value={often} onChange={setOften} testId="ss-often" /></label>
+      <label className="inline"><span>Minutes</span><NumBox className="field num" decimal={false} value={mins} onChange={setMins} testId="ss-minutes" /></label>
+      <label className="inline"><span>Times a week<span className="dim">0.5 = every other week, 0 = an extra</span></span><NumBox className="field num" value={often} onChange={setOften} testId="ss-often" /></label>
       <p className="label">Only on these days</p>
       <div className="week" role="group" aria-label="Only on these days">{DAYS.map((d, i) => <button type="button" key={d} aria-pressed={days.includes(i + 1)} onClick={() => setDays(days.includes(i + 1) ? days.filter((x) => x !== i + 1) : [...days, i + 1])}>{d}</button>)}</div>
       <p className="dim">{days.length && days.length < 7 ? "The app won't suggest it on any other day." : "None picked, so it can be any day."}</p>
       <label className="label" htmlFor="ss-where">Where</label>
-      <input id="ss-where" className="field" value={where} maxLength={60} autoComplete="off" placeholder="Optional" onChange={(e) => setWhere(e.target.value)} />
+      <TextBox id="ss-where" value={where} maxLength={60} placeholder="Optional" onChange={setWhere} />
       {error}
       <button className="btn primary wide" onClick={save} data-testid="ss-save">{session ? "Save session" : "Add it"}</button>
       {session && <button className="btn danger wide" data-testid="ss-remove" onClick={() => { if (confirm("Take " + session.name + " out of your plan from today? Everything you've logged stays, and you can undo it.")) { if (change({ kind: "remove_session", payload: { session: session.key } }, "Session taken out")) location.hash = "#/plan"; } }}>Take it out of the plan</button>}
@@ -190,6 +192,7 @@ export function SessionSheet({ session, onClose }: { session?: PlanSession; onCl
 
 // ---------------- phases ----------------
 const NUMBERS = [["kcal", "Calories"], ["protein", "Protein (g)"], ["fat", "Fat (g)"], ["steps", "Steps"], ["target", "Sessions a week"], ["floor", "Minimum a week"]] as const;
+const PHASE_WORDS = { kcal: /\b(calories|k?cals?)\b/, protein: /\bprotein\b/, fat: /\bfat\b/, steps: /\bsteps\b/, target: /\b(sessions?|workouts?)\b/, floor: /\b(minimum|least)\b/ };
 /** The plan keeps these two for two weeks: see "Monday to Sunday" in lib/plan.ts. */
 const TWO = ["target", "floor"];
 /** A phase's targets, name and last day. Later phases keep their length and move with it. */
@@ -228,12 +231,13 @@ export function PhaseSheet({ phase, onClose }: { phase?: Phase; onClose: () => v
     <PlanSheet title={phase ? phase.name : "Add a phase"} onClose={onClose}>
       {over ? <p className="dim">{dayDate(base.from)} to {dayDate(base.to)}. {base.aim}. This phase is over.</p> : <>
         <label className="label" htmlFor="ph-name">Name</label>
-        <input id="ph-name" className="field" value={name} maxLength={40} autoComplete="off" data-testid="phase-name" onChange={(e) => setName(e.target.value)} />
+        <TextBox id="ph-name" value={name} maxLength={40} testId="phase-name" onChange={setName} />
         <label className="label" htmlFor="ph-aim">What it's for</label>
-        <input id="ph-aim" className="field" value={aim} maxLength={120} autoComplete="off" onChange={(e) => setAim(e.target.value)} />
+        <TextBox id="ph-aim" value={aim} maxLength={120} onChange={setAim} />
         <label className="inline"><span>Last day<span className="dim">starts {relativeDate(base.from, today)}</span></span><input type="date" className="field date" value={to} min={base.from > today ? base.from : today} data-testid="phase-to" onChange={(e) => setTo(e.target.value || to)} /></label>
         {phase && shift !== 0 && <p className="outcome" role="status">{later.length ? "The phases after it keep their length and move too. " : ""}Your plan would end on {dayDate(addDays(plan.endsOn, shift))}.</p>}
       </>}
+      {!over && <SayFields hint="2,400 calories, 160 protein" testId="phase-say" fields={NUMBERS.map(([key, label]) => ({ key, label, words: PHASE_WORDS[key] }))} onFill={(got) => setT({ ...t, ...got })} />}
       {NUMBERS.map(([k, label]) => <label className="inline" key={k}><span>{label}</span><NumInput className="field num" decimal={TWO.includes(k)} value={t[k]} placeholder={k === "fat" ? String(guess) : ""} onChange={(v) => setT({ ...t, [k]: v })} testId={"phase-" + k} /></label>)}
       {error}
       <button className="btn primary wide" onClick={save} disabled={over} data-testid="phase-save">{over ? "This phase is over" : phase ? "Save phase" : "Add it"}</button>

@@ -5,6 +5,7 @@ import * as Store from "../data/store";
 import { weekSoFar } from "../data/call";
 import { sessionsIn } from "../data/figures";
 import { goBack, ICONS, toast, useStore } from "../components/common";
+import { HowToButton } from "../components/HowTo";
 import { SwapSheet } from "../components/SwapSheet";
 import { PlanLoader } from "../components/PlanLoader";
 import { UpdateNeeded } from "../components/UpdateNeeded";
@@ -146,9 +147,9 @@ function SessionPlan({ id, plan, when }: { id: string; plan: Plan; when: string 
   if (!x) return <div className="view"><p>That session isn't in your plan. <a href="#/plan">Back to the plan</a></p></div>;
   const at = stageIndex(plan, x, when);
   const row = (i: PlanItem) => (
-    <button key={i.id} className="listrow" onClick={() => setSwap(i)} data-testid={"swap-" + i.id} aria-label={"Swap or change " + i.name}>
+    <div key={i.id} className="planrow"><button className="listrow" onClick={() => setSwap(i)} data-testid={"swap-" + i.id} aria-label={"Swap or change " + i.name}>
       <span><b>{i.name}</b><span className="dim">{schemeText(i)}{i.note && ". " + i.note}</span></span><span className="chev">{ICONS.swap()}</span>
-    </button>
+    </button><HowToButton name={i.name} small /></div>
   );
   const stage = (n: number) => {
     const body = { kind: "set_stage" as const, payload: { session: x.key, stage: n } };

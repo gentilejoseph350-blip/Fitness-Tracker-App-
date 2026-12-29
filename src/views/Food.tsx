@@ -8,6 +8,7 @@ import { MEALS, mealName, type Food, type FoodEntry, type Meal, type SavedMeal }
 import { AmountSheet, EntrySheet, MealSheet, OwnFoodSheet, PhotoSheet, QuickAddSheet, SavedMealSheet } from "../components/FoodSheets";
 import { ICONS, toast, useStore } from "../components/common";
 import { MfpSheet } from "../components/MfpSheet";
+import { TextBox } from "../components/Mic";
 import { Scanner } from "../components/Scanner";
 import { UpdateNeeded } from "../components/UpdateNeeded";
 import { amountText, litres, mealAt, nice, pickOf, portion, realBarcode, recentFoods, sameBarcode, searchFoods, totals, wordsOf, type FoodPick, type FoodTargets, type Totals } from "../lib/food";
@@ -155,7 +156,7 @@ export function AddView({ arg }: { arg: string }) {
         <label className="titlepick"><span>Add to</span><select value={meal} aria-label="Meal" data-testid="meal-pick" onChange={(e) => setMeal(e.target.value as Meal)}>{MEALS.map((m) => <option key={m.id} value={m.id}>{m.name.toLowerCase()}</option>)}</select></label>
         {date !== today && <span className="dim">{relativeDate(date, today)}</span>}</header>
       <form className="searchbar" role="search" onSubmit={(e) => { e.preventDefault(); (document.activeElement as HTMLElement)?.blur(); if (search) void online(); }}>
-        <input className="field" type="search" enterKeyHint="search" value={typed} placeholder="Search for a food" aria-label="Search for a food" autoComplete="off" autoCorrect="off" data-testid="food-search" onChange={(e) => { setTyped(e.target.value); setMore(false); setBrands(null); setLost(null); }} />
+        <TextBox search value={typed} placeholder="Search for a food" label="Search for a food" testId="food-search" onChange={(t) => { setTyped(t); setMore(false); setBrands(null); setLost(null); }} />
       </form>
       {!search && <div className="ways">
         <button className="btn" onClick={() => setSheet({ k: "scan" })}>{ICONS.scan()}Scan</button>
