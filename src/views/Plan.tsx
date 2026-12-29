@@ -12,7 +12,7 @@ import { UpdateNeeded } from "../components/UpdateNeeded";
 import { CheckInEditor, GoalSheet, MoveSheet, NewPlanSheet, PhaseSheet, RulesSheet, SessionSheet } from "../components/PlanSheets";
 import { weekLine } from "../lib/call";
 import { addDays, dayDate, daysBetween, longDate, mondayOf, relativeDate, shortDate, todayDate } from "../lib/dates";
-import { aWeek, daysText, goalWeight, oftenText, phaseOn, schemeText, stageIndex, weekOf, weekOn, type Phase, type Plan, type PlanItem, type PlannedCheckIn } from "../lib/plan";
+import { aWeek, daysText, goalWeight, oftenText, phaseOn, programme, schemeText, stageIndex, weekOf, type Phase, type Plan, type PlanItem, type PlannedCheckIn } from "../lib/plan";
 import { startToSuggest } from "../lib/planRead";
 import { num } from "../lib/training";
 
@@ -42,7 +42,7 @@ function Overview({ plan, when }: Now) {
   const row = (id: string, name: string, text: string) => <a className="listrow" key={id} href={"#/plan/@" + id} data-testid={"to-" + id}><span><b>{name}</b><span className="dim">{text}</span></span><span className="chev">{ICONS.right()}</span></a>;
   return (
     <div className="view">
-      <header className="top"><div><h1>Plan</h1><p className="dim">{plan.name}. {over ? "Finished " + relativeDate(plan.endsOn, today) : today < plan.startsOn ? "Starts " + dayDate(plan.startsOn) : "Week " + weekOn(plan, when) + " of " + weekOn(plan, plan.endsOn)}</p></div></header>
+      <header className="top"><div><h1>Plan</h1><p className="dim">{plan.name}. {programme(plan, today).text}</p></div></header>
       {over ? <section className="panel"><h2>That's your plan done</h2><p>Everything you logged stays. Build the next one when you're ready.</p><button className="btn primary wide" onClick={() => setOpen({ k: "plan" })}>Start a new plan</button></section> : <ThisWeek plan={plan} when={when} />}
       {now && !over && <section aria-label="Each day"><div className="split"><h2>Each day</h2><button className="btn small" data-testid="edit-targets" onClick={() => setOpen({ k: "phase", phase: now })}>Change</button></div>
         <dl className="numbers"><div><dt>calories</dt><dd>{n0(now.kcal)}</dd></div><div><dt>protein</dt><dd>{now.protein} <i>g</i></dd></div><div><dt>steps</dt><dd>{n0(now.steps)}</dd></div></dl>
@@ -67,7 +67,7 @@ function Overview({ plan, when }: Now) {
 
 /** Monday to Sunday: what you did, and what the days ahead could look like. */
 function ThisWeek({ plan, when }: Now) {
-  const today = todayDate(), from = mondayOf(when), w = weekOf(plan, when)!, soFar = weekSoFar(when), done = sessionsIn(from, addDays(from, 6)), ahead = new Map(Store.daysAhead(when).map((d) => [d.date, d]));
+  const today = todayDate(), from = mondayOf(when), w = weekOf(plan, when)!, soFar = weekSoFar(when), done = sessionsIn(w.first, addDays(from, 6)), ahead = new Map(Store.daysAhead(when).map((d) => [d.date, d]));
   const name = (key: string) => plan.sessions.find((x) => x.key === key), left = daysBetween(today, w.to) + (done.some((x) => x.date === today) ? 0 : 1);
   return (
     <section aria-label="This week"><div className="split"><h2>{when === today ? "This week" : "Your first week"}</h2><p><b>{soFar?.done || 0}</b> of {w.target} sessions</p></div>
@@ -79,7 +79,7 @@ function ThisWeek({ plan, when }: Now) {
           <li key={d} className={(now ? "now" : d < today ? "past" : "") + (mine.length ? " done" : "")} aria-label={longDate(d)} data-testid={"day-" + d}>{day}
             <span className="grow">
               {mine.map((x) => <a key={x.key} href={"#/session/" + encodeURIComponent(x.sessionKey!)}><b>{x.title}</b></a>)}
-              {!mine.length && (s ? <a href={"#/plan/" + s.key}><b>{s.name}</b><span className="dim">{next!.moved ? "You moved it here" : now ? "Suggested for today" : s.minutes + " min"}</span></a> : <span className="dim">{!inside ? "Not in your plan" : d < today || !now ? "Rest day" : "Rest today"}</span>)}
+              {!mine.length && (s ? <a href={"#/plan/" + s.key}><b>{s.name}</b><span className="dim">{next!.moved ? "You moved it here" : now ? "Suggested for today" : s.minutes + " min"}</span></a> : <span className="dim">{!inside ? (d < plan.startsOn ? "Before your plan" : "After your plan") : d < today || !now ? "Rest day" : "Rest today"}</span>)}
             </span>
             {mine.length ? <span className="tick">{ICONS.check()}</span> : s ? <span className="chev">{ICONS.right()}</span> : null}
           </li>

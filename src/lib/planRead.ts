@@ -48,9 +48,10 @@ export function draftOf(read: PlanRead, start: string, now: Plan | null, typed: 
     guessed = true;
     return { ...s, minutes: s.exercises.length ? minutesFor(s.exercises.map((e) => toExercise(e, s.legs))) : 45 };
   });
-  if (kept.size) says.push("It doesn't say your " + list([...kept]) + ", so " + (kept.size > 1 ? "they're" : "it's") + " carried over from the plan you're on.");
+  if (kept.size) says.push("It doesn't say your " + list([...kept]) + ", so " + (kept.size > 1 || !kept.has("protein") ? "they're" : "it's") + " carried over from the plan you're on.");
   if (guessed) says.push("It doesn't say how long every session takes, so some times are estimates.");
-  for (const m of read.missing) if (m.trim()) says.push(m.trim().replace(/\.?$/, "."));
+  const gone = read.missing.map((m) => m.trim().replace(/\.$/, "").replace(/^[A-Z](?=[a-z ])/, (c) => c.toLowerCase())).filter(Boolean);
+  if (gone.length) says.push("It leaves out " + list(gone) + ".");
   // A check-in with neither a week nor a date has nowhere to go.
   const checkins = read.checkins.flatMap((c) => (c.week || isDate(c.on) ? [{ week: c.week || 1, on: c.on, items: c.items }] : []));
   return { spec: { name: read.name.trim() || "My plan", goal: read.goal.trim() || read.name.trim() || "Follow the plan", goal_kg: read.goal_kg, starts_on, phases, sessions, checkins, rules: read.rules }, needs: NEEDS.map((n) => n.key).filter((k) => needs.has(k)), says };

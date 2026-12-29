@@ -51,7 +51,7 @@ export function FreshView() {
       <section className="card in-train"><label className="inline"><span><b>Day one</b><span className="dim">the first day of your new programme</span></span><input type="date" className="field date" value={dayOne} data-testid="fresh-date" onChange={(e) => { if (isDate(e.target.value)) { setDayOne(e.target.value); setDid(null); setBad(null); } }} /></label>
         <p className="dim">You can erase anything from before {longDate(dayOne)}. From then on, only new entries count.</p></section>
 
-      <Step n={1} title="Keep a copy" done={exported}><p className="dim">{exported ? "You exported everything today." : "Erased means gone, so save a copy first if you might want any of it."}</p><ExportButton /></Step>
+      <Step n={1} title="Keep a copy" done={exported}><p className="dim">{exported ? "You exported everything today." : "Erased means gone, so save a copy first if you might want any of it."}</p><ExportButton quiet={exported} /></Step>
 
       <Step n={2} title="Choose what to erase" done={erased}>{boxes(true)}
         <details className="old"><summary>More you can erase</summary>{boxes(false)}</details>

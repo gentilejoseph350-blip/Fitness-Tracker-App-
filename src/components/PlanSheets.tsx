@@ -6,6 +6,7 @@ import { Choice, NumInput, Sheet, toast } from "./common";
 import { FileBox } from "./FileBox";
 import { NumBox, SayFields, TextBox } from "./Mic";
 import { PlanUpload } from "./PlanUpload";
+import { startToSuggest } from "../lib/planRead";
 import { UpdateNeeded } from "./UpdateNeeded";
 import { addDays, dayDate, daysBetween, relativeDate, todayDate } from "../lib/dates";
 import { foodTargets } from "../lib/food";
@@ -253,7 +254,7 @@ export function NewPlanSheet({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title="Start a new plan" onClose={onClose}>
       <p>Your current plan stays, so you can go back to it. Everything you've logged stays in History.</p>
-      <PlanUpload onDone={(p) => p && onClose()} />
+      <PlanUpload suggest={startToSuggest(todayDate(), Store.prefs().startedOn, null)} onDone={(p) => p && onClose()} />
       <a className="btn wide" href="#/coach/plan" data-testid="plan-with-coach">Build one with the coach</a>
       <a className="btn quiet wide" href="#/fresh">Erase practice data first</a>
       {before.length > 0 && <><h3>Earlier plans</h3><div className="list">{before.map((p) => (

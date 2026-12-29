@@ -848,24 +848,54 @@ async function fresh() {
   await step("start fresh: names exactly what goes, asks, and leaves the rest alone", async () => {
     db.bodyweight.push({ id: "66666666-0000-4000-8000-000000000001", user_id: USER.id, measured_on: YESTERDAY, weight_kg: 84 }); await page.reload();
     await page.goto(BASE + "/#/settings"); await page.getByTestId("start-fresh").click();
-    await page.getByText("2 weigh-ins").waitFor(); await page.getByTestId("fresh-date").fill(YESTERDAY); await page.getByText("1 weigh-in").waitFor();
-    await page.getByTestId("fresh-date").fill(TODAY); await page.getByTestId("fresh-food").uncheck(); await shot(page, "62-fresh");
-    accept = false; await page.getByTestId("fresh-go").click();
-    assert.equal(answers.at(-1), "Delete 1 session and 2 weigh-ins? This can't be undone."); assert.equal(db.bodyweight.length, 2, "said no: nothing deleted");
-    accept = true; await page.getByTestId("fresh-go").click(); await page.getByTestId("fresh-says").getByText("Cleared. 1 session and 2 weigh-ins deleted.").waitFor();
-    assert.deepEqual([db.workouts.length, db.bodyweight.length, db.food_entries.length, db.plans.length], [1, 0, 1, 1]);
-    assertOldDataUntouched();
+    const day = page.getByTestId("fresh-date"), box = (id) => page.getByTestId("fresh-" + id), TOMORROW = add(TODAY, 1), sheet = page.getByRole("dialog");
+    await day.fill(TODAY); await box("weight").getByText("1 weigh-in").waitFor(); await day.fill(TOMORROW); await box("weight").getByText("2 weigh-ins").waitFor();   // only what's from before day one
+    assert.deepEqual(await Promise.all(["sessions", "weight", "food", "plans", "chat"].map((id) => box(id).getAttribute("aria-checked"))), ["true", "true", "true", "true", "false"], "nothing to erase isn't ticked");
+    await page.getByText("More you can erase").click(); assert.equal(await box("old").getAttribute("aria-checked"), "false", "the old programme stays unless you ask");
+    await box("food").click(); await noSidewaysScroll(page); await shot(page, "62-fresh");
+    await page.getByTestId("fresh-go").click(); await sheet.getByText("1 session").waitFor(); await sheet.getByText("2 weigh-ins").waitFor(); await sheet.getByText("1 plan").waitFor(); await sheet.getByText("You're keeping 1 food entry and 1 old session.").waitFor(); await shot(page, "62-fresh-sure", false);
+    await sheet.getByRole("button", { name: "Keep it all" }).click(); assert.deepEqual([db.bodyweight.length, db.plans.length], [2, 1], "said no: nothing deleted");
+    await page.getByTestId("fresh-go").click(); await page.getByTestId("fresh-yes").click(); await page.getByTestId("fresh-says").getByText("Erased: 1 session, 2 weigh-ins and 1 plan.").waitFor(); await expectSaved(page);
+    assert.deepEqual([db.workouts.length, db.bodyweight.length, db.food_entries.length, db.plans.length], [1, 0, 1, 0]); assert.equal(db.user_settings[0].prefs.startedOn, TOMORROW);
+    assertOldDataUntouched(); assert.equal(answers.length, 0);
+  });
+
+  await step("then the same plan again from day one, beginning with the phase you pick, and it's week 1", async () => {
+    const TOMORROW = add(TODAY, 1), monday = (d) => add(d, -((new Date(d + "T12:00:00Z").getUTCDay() + 6) % 7));
+    await page.getByTestId("plan-again").click(); await page.getByTestId("plan-phase").selectOption({ label: "Phase two" }); assert.equal(await page.getByTestId("plan-start").inputValue(), TOMORROW); await shot(page, "62-fresh-plan");
+    await page.getByTestId("plan-load").click(); await page.getByTestId("fresh-ready").getByText(/Example planWeek 1 starts/).waitFor(); await expectSaved(page);
+    const { doc, starts_on, id } = db.plans[0]; assert.equal(starts_on, TOMORROW); assert.notEqual(id, JSON.parse(planFile(PLAN_START)).plan.id); assert.deepEqual(doc.phases.map((f) => [f.name, f.from]), [["Phase two", TOMORROW]]);
+    assert.equal(new Date(doc.endsOn + "T12:00:00Z").getUTCDay(), 0, "it still ends on a Sunday");
+    await page.goto(BASE + "/#/plan"); await page.getByText(new RegExp("Starts " + new Date(TOMORROW + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" }))).first().waitFor();
+    // Move the clock on a day, and it's week 1, however late in the week that is.
+    const all = (Date.parse(monday(doc.endsOn)) - Date.parse(monday(TOMORROW))) / 6048e5 + 1; await page.clock.install({ time: new Date(TOMORROW + "T12:00:00") }); await page.reload(); await page.getByText("Week 1 of " + all).first().waitFor();
     await page.goto(BASE + "/#/history"); await page.getByText("Finished sessions show up here.").waitFor();
+    await page.goto(BASE + "/#/fresh"); await page.getByTestId("fresh-all").click(); await expectSaved(page); assert.equal(db.user_settings[0].prefs.startedOn, null); await page.locator("#toast").getByRole("button", { name: "Undo" }).click(); await expectSaved(page); assert.equal(db.user_settings[0].prefs.startedOn, TOMORROW);
+    db.plans.length = 0; const { plan } = JSON.parse(planFile(PLAN_START)); db.plans.push({ id: plan.id, user_id: USER.id, name: plan.name, starts_on: plan.startsOn, ends_on: plan.endsOn, doc: plan, activated_at: PLAN_START + "T08:00:00Z", created_at: PLAN_START + "T08:00:00Z" });
+    db.user_settings[0].prefs = { ...db.user_settings[0].prefs, startedOn: null }; await page.clock.setFixedTime(new Date()); await page.reload(); await page.getByText("Start fresh").first().waitFor();
   });
 
   await step("a second plan takes over, and you can go back to the first", async () => {
     const file = JSON.parse(planFile(PLAN_START)); file.plan = { ...file.plan, id: "bbbbbbbb-0000-4000-8000-000000000002", name: "Real plan", goal: "The real one." };
     await page.goto(BASE + "/#/plan"); await page.getByTestId("new-plan").click(); await shot(page, "63-new-plan-sheet", false);
-    await pickFile(page, "plan-file", "real.json", JSON.stringify(file)); await page.getByTestId("plan-load").click(); await expectSaved(page);
-    await page.getByRole("dialog").getByText("Example plan").first().waitFor(); await page.getByRole("button", { name: "Close" }).click(); await page.getByText("The real one.").waitFor();
+    await pickFile(page, "plan-file", "real.json", JSON.stringify(file)); await page.getByTestId("plan-ready").getByText("It takes over from Example plan, which stays under Earlier plans.").waitFor(); assert.equal(db.plans.length, 1, "only shown so far");
+    await page.getByTestId("plan-load").click(); await expectSaved(page); await page.getByText("The real one.").waitFor();
     await page.reload(); await page.getByText("The real one.").waitFor();
-    await page.getByTestId("new-plan").click(); await page.getByRole("dialog").getByRole("button", { name: "Use it" }).click(); await page.getByText("Get stronger.").waitFor(); await expectSaved(page);
+    await page.getByTestId("new-plan").click(); await page.getByRole("dialog").getByText("Example plan").first().waitFor(); await page.getByRole("dialog").getByRole("button", { name: "Use it" }).click(); await page.getByText("Get stronger.").waitFor(); await expectSaved(page);
     assert.match(answers.at(-1), /Go back to Example plan\? Real plan stays in this list\./); assert.equal(db.plans.length, 2);
+  });
+
+  await step("a plan from any document: Claude copies it, asks for what's missing, and you see it before it's used", async () => {
+    const words = "NEW YEAR CUT\nMonday: Lower. Squat 4 x 5-8\nTuesday and Thursday: Class", file = { name: "plan.txt", mimeType: "text/plain", buffer: Buffer.from(words) };
+    await page.goto(BASE + "/#/plan"); await page.getByTestId("new-plan").click(); coach.state.planReply = null;
+    await page.getByTestId("plan-file").setInputFiles(file); await page.getByText("There was no training plan in that. Try another file, or build one with the coach.").waitFor(); assert.equal(db.plans.length, 2);
+    coach.state.planReply = { found: true, name: "New year cut", goal: "Lose fat", phases: [{ name: "Cut", kcal: 2300, aim: "Steady" }], sessions: [{ name: "Lower", kind: "weights", minutes: 50, per_week: 1, days: [1], legs: true, exercises: [{ name: "Back squat", sets: 4, min: 5, max: 8, unit: "reps", load: "kg" }] }, { name: "Class", kind: "class", minutes: 45, per_week: 2, days: [2, 4] }], checkins: [], rules: [], missing: ["Rest times"] };
+    await page.getByTestId("plan-file").setInputFiles(file); await page.getByTestId("need-weeks").fill("6");   // the one thing it can't carry over from the plan you're on
+    const seen = page.getByTestId("plan-ready"); await seen.getByText("New year cut").waitFor(); await seen.getByText("It doesn't say your protein and steps, so they're carried over from the plan you're on.").waitFor(); await seen.getByText("It leaves out rest times.").waitFor();
+    const asked = coach.state.plans.at(-1), said = JSON.stringify(asked.messages); assert.match(said, /Squat 4 x 5-8/); assert.match(said, /<document>/); assert.equal(asked.tools[0].name, "copy_plan"); assert.ok(!said.includes("joe@example.com"));
+    await noSidewaysScroll(page); await shot(page, "64-plan-preview", false); assert.equal(db.plans.length, 2, "nothing changes until you say so");
+    const start = add(TODAY, 2); await page.getByTestId("plan-start").fill(start); await seen.getByRole("switch").waitFor(); await page.getByTestId("plan-load").click(); await expectSaved(page);
+    const got = db.plans.at(-1); assert.equal(got.name, "New year cut"); assert.equal(got.starts_on, start); assert.equal(got.doc.phases[0].protein, 150); assert.equal(db.user_settings[0].prefs.startedOn, start, "progress counts from its first day");
   });
 }
 
@@ -1641,10 +1671,10 @@ async function photos() {
   });
 
   await step("clearing practice data can take photos too: pictures first, then their entries", async () => {
-    await page.goto(BASE + "/#/fresh"); const box = page.getByTestId("fresh-photos"); await box.waitFor(); assert.equal(await box.isChecked(), false);
-    for (const b of await page.locator('[data-testid^="fresh-"][type=checkbox]:checked').all()) await b.uncheck();
-    await box.check(); await page.getByTestId("fresh-date").fill(add(TODAY, -5)); await page.getByTestId("fresh-go").click(); await page.getByTestId("fresh-says").getByText(/3 photos deleted/).waitFor();
-    assert.match(answers.at(-1), /Delete 3 photos, up to/); assert.equal(files.size, 2); assert.equal(db.progress_photos.length, 2); assert.ok(db.workouts.length > 0);
+    await page.goto(BASE + "/#/fresh"); await page.getByTestId("fresh-date").fill(add(TODAY, -4)); await page.getByText("More you can erase").click(); const box = page.getByTestId("fresh-photos"); await box.waitFor(); assert.equal(await box.getAttribute("aria-checked"), "false");
+    for (let on = page.locator('.pick[aria-checked="true"]'); await on.count(); ) await on.first().click();
+    await box.click(); await page.getByTestId("fresh-go").click(); await page.getByRole("dialog").getByText("3 photos").waitFor(); await page.getByTestId("fresh-yes").click(); await page.getByTestId("fresh-says").getByText("Erased: 3 photos.").waitFor();
+    assert.equal(files.size, 2); assert.equal(db.progress_photos.length, 2); assert.ok(db.workouts.length > 0);
   });
 
   await step("photos: before the folder exists the screen says what to do; signing out forgets every picture", async () => {

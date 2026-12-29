@@ -406,7 +406,7 @@ export function setPrefs(patch: Partial<Prefs>, delayMs = 0) {
 
 /** The first day that counts, once it's come, or "". Anything from before it stays in History, but
     no total, average, chart or target includes it. */
-export function dayOne(today = todayDate()): string { const d = s.prefs.startedOn; return d && d <= today ? d : ""; }
+export function dayOne(today?: string): string { const d = s.prefs.startedOn; return d && d <= (today || todayDate()) ? d : ""; }
 
 // ---------------- the plan ----------------
 export function basePlan(): Plan | null { return s.plan; }

@@ -87,7 +87,7 @@ export function PlanUpload({ file, from, suggest, onDone, quiet }: { file?: File
       let plan: Plan | null = null;
       for (const f of files.slice(0, 4)) {
         const x = await openFile(f);
-        if (!isKnown(x)) { papers.push(x); continue; }
+        if (!isKnown(x)) { if (/\.json$/i.test(f.name)) throw new Error("That isn't a FAT2FIT plan file."); papers.push(x); continue; }
         if (x.kind === "plan") plan = parsePlanFile(await f.text());
         else if (x.kind === "export") { plan = planInExport((await openImport(f)).data); if (!plan) throw new Error("There's no training plan in that export."); }
         else throw new Error("That's " + (x.kind === "diary" ? "a food diary" : "body scan results") + ", not a training plan.");
@@ -117,7 +117,7 @@ export function PlanUpload({ file, from, suggest, onDone, quiet }: { file?: File
       {wrong && <p className="outcome bad" role="alert">{wrong} Change it in your file and try again, or build it with the coach.</p>}
       {plan && <PlanPreview key={plan.id + plan.startsOn} plan={plan} from={from} copied={draft?.says} onCancel={stop} onUse={(p) => { setGot(null); toast("Plan loaded"); onDone?.(p); }} />}
       {!got && <><button type="button" className={"btn wide withicon" + (quiet ? "" : " primary")} disabled={!!busy} data-testid="plan-pick" onClick={() => input.current?.click()}>{!busy && ICONS.upload()}{busy || "Upload a plan"}</button>
-        <p className="dim below">A PDF, Word or Excel file, photos of it, or a FAT2FIT plan file. You'll see it before it's used.</p></>}
+        <p className="dim below">A PDF, Word or Excel file, photos of it, or a FAT2FIT plan or export. You'll see it before it's used.</p></>}
       {error && <p className="outcome bad" role="alert">{error}</p>}
       <input ref={input} type="file" accept={ACCEPT} multiple hidden data-testid="plan-file" onChange={(e) => { const list = [...(e.target.files || [])]; e.target.value = ""; void open(list); }} />
     </div>

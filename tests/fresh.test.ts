@@ -92,9 +92,9 @@ describe("a plan copied out of your own document", () => {
     expect(d.says).toEqual([]); expect(plan.phases.map((f) => [f.name, f.from, f.to, f.kcal])).toEqual([["Build", "2027-03-03", "2027-03-28", 2300], ["Peak", "2027-03-29", "2027-04-18", 2300]]);
   });
   test("a session with no length gets an estimate, and it says that too", () => {
-    const d = draftOf({ ...doc, sessions: [{ ...session, minutes: 0, exercises: Array(6).fill(0).map((_, i) => ({ ...lift, name: "Lift " + i })) }], missing: ["Rest times"] }, FRIDAY, null);
+    const d = draftOf({ ...doc, sessions: [{ ...session, minutes: 0, exercises: Array(6).fill(0).map((_, i) => ({ ...lift, name: "Lift " + i })) }], missing: ["Rest times.", " BMR ", ""] }, FRIDAY, null);
     expect(d.spec.sessions[0].minutes).toBeGreaterThanOrEqual(35); expect(d.spec.sessions[0].minutes).toBeLessThanOrEqual(75); expect(d.spec.sessions[0].minutes % 5).toBe(0);
-    expect(d.says).toEqual(["It doesn't say how long every session takes, so some times are estimates.", "Rest times."]);
+    expect(d.says).toEqual(["It doesn't say how long every session takes, so some times are estimates.", "It leaves out rest times and BMR."]);
   });
   test("too little to eat is refused, wherever the plan came from", () => { expect(specProblem(draftOf({ ...doc, phases: [{ ...phase, kcal: 1100 }] }, FRIDAY, null).spec, "2026-12-29")).toMatch(/GP or a dietitian/); });
 });

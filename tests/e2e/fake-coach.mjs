@@ -5,7 +5,7 @@ import http from "node:http";
 import { randomUUID } from "node:crypto";
 
 export function startFakeCoach(port, user) {
-  const state = { spent: 0, holds: new Map(), requests: [], /** Replies to give first, before `reply`. */ first: [], wait: 0, reply: null, httpError: null, reads: [], readReply: null, scans: [], scanReply: null, looks: [], photosReply: "", results: [], resultReply: null, words: [], wordsReply: null, loginSays: null };
+  const state = { spent: 0, holds: new Map(), requests: [], /** Replies to give first, before `reply`. */ first: [], wait: 0, reply: null, httpError: null, reads: [], readReply: null, scans: [], scanReply: null, looks: [], photosReply: "", results: [], resultReply: null, words: [], wordsReply: null, plans: [], planReply: null, loginSays: null };
   const server = http.createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
@@ -32,6 +32,12 @@ export function startFakeCoach(port, user) {
       state[seen].push(body);
       const answer = state[reply], text = typeof answer === "string" ? answer : JSON.stringify(answer);
       return send(200, { id: "msg_2", type: "message", role: "assistant", model: body.model, content: [{ type: "text", text }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 2000, output_tokens: 300 } });
+    }
+    // A whole plan to copy out comes back as a tool call, because of its size.
+    if (path === "/v1/messages" && body.tools[0].name === "copy_plan") {
+      state.plans.push(body);
+      const content = state.planReply ? [{ type: "tool_use", id: "toolu_plan", name: "copy_plan", input: state.planReply }] : [{ type: "text", text: "There's no plan in that." }];
+      return send(200, { id: "msg_3", type: "message", role: "assistant", model: body.model, content, stop_reason: state.planReply ? "tool_use" : "end_turn", stop_sequence: null, usage: { input_tokens: 4000, output_tokens: 1500 } });
     }
     if (path === "/v1/messages") {
       state.requests.push({ headers: req.headers, body });

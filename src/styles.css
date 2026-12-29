@@ -626,7 +626,7 @@ button.more { border: 0; background: none; cursor: pointer; }
 .fact { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 10px 10px 11px; border: 0; border-radius: 16px; background: linear-gradient(165deg, var(--tint), var(--surface) 90%); color: inherit; text-align: left; text-decoration: none; }
 .card .fact, .outcome .fact, .sheet .fact { background: var(--tint); }
 .fact b { font-family: var(--display); font-weight: 400; font-size: 23px; line-height: 1.3; letter-spacing: .01em; overflow-wrap: anywhere; }
-.factname { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); }
+.factname { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .factname svg { width: 16px; height: 16px; flex: none; color: var(--hi); }
 .factnote { font-size: 13px; line-height: 1.3; color: var(--muted); }
 .ring { position: relative; flex: none; display: grid; place-items: center; }
@@ -650,6 +650,7 @@ button.more { border: 0; background: none; cursor: pointer; }
 .upload, .preplan { display: grid; gap: 14px; }
 .upload .btn.withicon { justify-content: center; }
 .upload .below { margin-top: -6px; }
+.upload:has(.preplan) ~ .btn { display: none; }
 .big { margin: 0; font-size: 21px; line-height: 1.25; font-weight: 700; color: var(--text); }
 .legs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; font-size: 14px; }
 .legs li { display: flex; justify-content: space-between; gap: 8px; min-width: 0; }

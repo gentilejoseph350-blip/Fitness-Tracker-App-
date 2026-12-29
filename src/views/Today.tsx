@@ -22,7 +22,7 @@ import { TodayNumbers } from "./Food";
 import { NoPlan } from "./Plan";
 import { weekLine } from "../lib/call";
 import { addDays, dayDate, daysBetween, longDate, mondayOf, relativeDate, todayDate } from "../lib/dates";
-import { phaseOn, quota, schemeText, snapshotOf, weekOf, weekOn, type Phase, type Plan } from "../lib/plan";
+import { phaseOn, programme, quota, schemeText, snapshotOf, weekOf, type Phase, type Plan } from "../lib/plan";
 import { weekAverage } from "../lib/training";
 import { CHECKS, hoursText, isCheckKind, pressureAverage, pressureLevel, pressureNote, resultText, tileText, whatFor, type CheckKind } from "../lib/checkins";
 
@@ -110,7 +110,7 @@ function TodaySession({ plan, today, phase, called }: { plan: Plan; today: strin
 
   return (
     <section className="hero">
-      <p className="kicker">{phase ? phase.name + ", week " + weekOn(plan, today) : today < plan.startsOn ? "Starts " + dayDate(plan.startsOn) : "Plan finished"}</p>
+      <p className="kicker">{programme(plan, today).text}{phase && ", " + phase.name}</p>
       <DoneRows list={finished} />
       {(name || !called) && <h1>{name || (finished.length ? "Done for today" : suggestion ? "Rest day" : "Pick a session")}</h1>}
       {snap && snap.items.length > 0 && (
@@ -138,7 +138,7 @@ function TodaySession({ plan, today, phase, called }: { plan: Plan; today: strin
 
 /** Monday to Sunday: the days you trained, against the week's target. */
 function WeekStrip({ plan, today }: { plan: Plan | null | undefined; today: string }) {
-  const w = plan && weekOf(plan, today), from = mondayOf(today), to = addDays(from, 6), done = sessionsIn(from, to), daysLeft = daysBetween(today, to) + (done.some((d) => d.date === today) ? 0 : 1);
+  const w = plan && weekOf(plan, today), from = mondayOf(today), to = addDays(from, 6), done = sessionsIn(w ? w.first : from, to), daysLeft = daysBetween(today, to) + (done.some((d) => d.date === today) ? 0 : 1);
   if (!w && !done.length) return null;
   return (
     <section className="thisweek" aria-label="This week">

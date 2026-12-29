@@ -7,7 +7,7 @@ import { friendlyError, isNoConnection } from "../lib/supabase";
 
 const size = (bytes: number) => (bytes < 1e6 ? Math.max(1, Math.round(bytes / 1000)) + " KB" : (bytes / 1e6).toFixed(1) + " MB");
 
-export function ExportButton() {
+export function ExportButton({ quiet }: { quiet?: boolean }) {
   const [busy, setBusy] = useState(""), [ready, setReady] = useState<{ file: File; data: ExportFile; lost: number } | null>(null);
   const prepare = async () => {
     setBusy("Reading…"); setReady(null);
@@ -24,7 +24,7 @@ export function ExportButton() {
   };
   return <>
     {Store.queue.unsavedCount() > 0 && <p className="outcome">Entries that haven't been sent yet won't be in the file. Wait until the top of the screen says Saved.</p>}
-    <button className={"btn wide" + (ready ? "" : " primary")} data-testid="export" onClick={prepare} disabled={!!busy}>{busy || "Export my data"}</button>
+    <button className={"btn wide" + (ready || quiet ? "" : " primary")} data-testid="export" onClick={prepare} disabled={!!busy}>{busy || "Export my data"}</button>
     {ready && <div className="outcome" data-testid="export-ready"><p>Ready: {tally(ready.data.counts)}. {size(ready.file.size)}.</p>
       {ready.lost > 0 && <p><b>{ready.lost === 1 ? "1 photo" : ready.lost + " photos"} couldn't be fetched, so {ready.lost === 1 ? "it isn't" : "they aren't"} in the file.</b> Everything else is. Tap Export my data to try again.</p>}
       <button className="btn primary" data-testid="export-save" onClick={save}>Save file</button></div>}
