@@ -7,6 +7,8 @@ import { TodayView } from "./views/Today";
 import { AddView, FoodView } from "./views/Food";
 import { SessionView } from "./views/Session";
 import { PlanView } from "./views/Plan";
+import { ChangesView } from "./views/Changes";
+import { MusclesView } from "./views/Muscles";
 import { CoachView } from "./views/Coach";
 import { HistoryView, LogView } from "./views/History";
 import { ProgressView } from "./views/Progress";
@@ -98,6 +100,8 @@ function Main() {
     case "history": content = <HistoryView />; tab = "progress"; break;
     case "body": content = <BodyView />; tab = "progress"; break;
     case "photos": content = <PhotosView />; tab = "progress"; break;
+    case "muscles": content = <MusclesView arg={r.arg} />; tab = "progress"; break;
+    case "changes": content = <ChangesView />; tab = "settings"; break;
     case "lifts": content = <LiftsView />; tab = "progress"; break;
     case "review": content = <ReviewView />; tab = "progress"; break;
     case "garmin": content = <GarminView />; tab = "progress"; break;

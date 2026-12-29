@@ -4,7 +4,7 @@
    this public repo). It is not edited in place: each edit is a dated PlanChange, and the
    plan for any day is the original plus every change that covers that day and hasn't been
    undone. So "from this date on" and "undo" both work, and nothing is ever overwritten. */
-import { addDays, dayDate, daysBetween, isDate, weekday } from "./dates";
+import { addDays, dayDate, daysBetween, isDate, mondayOf, weekday } from "./dates";
 
 export type Unit = "reps" | "seconds" | "metres" | "widths" | "lengths";
 export type Load = "kg" | "per_hand" | "added" | "none";
@@ -19,7 +19,7 @@ export interface PlanItem extends Exercise { id: string; alts?: Exercise[] }
 export interface Stage { from: number; to: number; name: string; moveOn?: string; note?: string; items: PlanItem[] }
 export interface PlanSession {
   key: string; name: string; type: SessionType; minutes: number;
-  perBlock: number;       // how many a fortnight; 0 = optional extra
+  perBlock: number;       // how many in TWO weeks (see "Monday to Sunday" below); 0 = optional extra
   days?: number[];        // only on these weekdays (1 = Monday)
   legs?: boolean;         // not the day after a hard class
   where?: string; note?: string; items: PlanItem[]; stages?: Stage[]; stage?: number;
@@ -28,7 +28,7 @@ export interface PlanSession {
 }
 export interface Phase {
   id: string; name: string; from: string; to: string; kcal: number; kcalNote?: string; protein: number; fat?: number; steps: number;
-  target: number; floor: number; aim: string;   // target, floor = sessions a fortnight
+  target: number; floor: number; aim: string;   // target, floor = sessions in TWO weeks
 }
 export interface Plan {
   id: string; name: string; startsOn: string; endsOn: string; goal: string; goalKg?: number | null;
@@ -250,7 +250,7 @@ export function weekOn(plan: Plan, date: string): number {
   return Math.floor((daysBetween(plan.startsOn, date) - held) / 7) + 1;
 }
 /** Everything from today on, moved back by some days, to do what you missed again. The phase
-    you're in carries on from today with a fresh fortnight. Null if there's nothing to move. */
+    you're in carries on from today. Null if there's nothing to move. */
 export function pushedBack(plan: Plan, today: string, days: number): ChangeBody | null {
   let at = plan.phases.findIndex((f) => f.from <= today && today <= f.to);
   if (at === -1 || plan.startsOn >= today) return null;
@@ -282,26 +282,34 @@ export function snapshotOf(plan: Plan, key: string, date: string): Snapshot | nu
   });
 }
 
-// ---------------- two-week blocks ----------------
-export interface Block { from: string; to: string; days: number; target: number; floor: number }
-/** The two-week block `date` falls in. Blocks start with each phase, so a one-week phase
-    (Christmas) is a one-week block with half the fortnight's numbers. */
-export function blockOn(plan: Plan, date: string): Block | null {
-  const f = phaseOn(plan, date);
-  if (!f) return null;
-  const from = addDays(f.from, Math.floor(daysBetween(f.from, date) / 14) * 14);
-  const full = addDays(from, 13);
-  const to = full < f.to ? full : f.to;
-  const days = daysBetween(from, to) + 1;
-  return { from, to, days, target: Math.round(f.target * days / 14), floor: Math.round(f.floor * days / 14) };
+// ---------------- Monday to Sunday ----------------
+/* Plans are saved with their numbers for two weeks (perBlock, target, floor), because the first
+   ones were written that way. Everything on screen is a week, Monday to Sunday, so this is where
+   one becomes the other. An odd number is fine: 3 in two weeks is one, then two. */
+export interface Week { from: string; to: string; days: number; target: number; floor: number }
+/** The week that day is in, and how many sessions the plan asks for in it. When the plan starts
+    or ends part-way through, or two phases share the week, it asks for its share. Null outside
+    the plan. */
+export function weekOf(plan: Plan, date: string): Week | null {
+  if (!phaseOn(plan, date)) return null;
+  const from = mondayOf(date), on = Array.from({ length: 7 }, (_, i) => phaseOn(plan, addDays(from, i))).filter((f): f is Phase => !!f);
+  const share = (k: "target" | "floor") => on.reduce((n, f) => n + f[k] / 14, 0);
+  return { from, to: addDays(from, 6), days: on.length, target: Math.round(share("target") + 1e-9), floor: Math.floor(share("floor") + 1e-9) };
 }
-export function quota(s: PlanSession, b: Block): number { return Math.ceil(s.perBlock * b.days / 14); }
+/** How many of one session a week asks for. With an odd number, the extra one is due when the
+    week before didn't have it. */
+export function quota(s: Pick<PlanSession, "perBlock">, w: Week, weekBefore = 0): number {
+  const most = Math.ceil(s.perBlock * w.days / 14);
+  return w.days === 7 && s.perBlock % 2 && weekBefore >= most ? most - 1 : most;
+}
+/** A number for two weeks, said as a week: "3", "2 or 3". */
+export const aWeek = (inTwo: number) => (inTwo % 2 ? Math.floor(inTwo / 2) + " or " + Math.ceil(inTwo / 2) : String(inTwo / 2));
 
 // ---------------- checking and describing a change ----------------
 function fieldsProblem(s: Pick<PlanSession, "name" | "minutes" | "perBlock" | "days">): string | null {
   if (!s.name?.trim() || s.name.length > 60) return "Give the session a short name.";
   if (!Number.isInteger(s.minutes) || s.minutes < 5 || s.minutes > 300) return "Minutes must be from 5 to 300.";
-  if (!Number.isInteger(s.perBlock) || s.perBlock < 0 || s.perBlock > 14) return "Times a fortnight must be from 0 to 14.";
+  if (!Number.isInteger(s.perBlock) || s.perBlock < 0 || s.perBlock > 14) return "Times a week must be from 0 to 7.";
   return (s.days || []).every((d) => Number.isInteger(d) && d >= 1 && d <= 7) ? null : "One of those days doesn't make sense.";
 }
 /** Why a change can't be made to `plan` (already planAt its date), or null if it's fine. */
@@ -385,13 +393,13 @@ export function unitWord(u: Unit): string { return u === "seconds" ? "secs" : u;
 
 const DAYS = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export const daysText = (d: number[] | undefined) => (d?.length && d.length < 7 ? [...d].sort().map((x) => DAYS[x]).join(", ") : "any day");
-/** "2 a week", "3 a fortnight", "optional" */
-export const oftenText = (perBlock: number) => (!perBlock ? "optional" : perBlock % 2 ? perBlock + " a fortnight" : perBlock / 2 + " a week");
-const FIELD_TEXT: Record<string, string> = { kcal: "calories", protein: "protein (g)", fat: "fat (g)", steps: "steps", target: "sessions a fortnight", floor: "minimum sessions" };
+/** "2 a week", "every other week", "optional" */
+export const oftenText = (perBlock: number) => (!perBlock ? "optional" : perBlock === 1 ? "every other week" : aWeek(perBlock) + " a week");
+const FIELD_TEXT: Record<string, string> = { kcal: "calories", protein: "protein (g)", fat: "fat (g)", steps: "steps", target: "sessions a week", floor: "minimum a week" };
 export function describeChange(plan: Plan, c: ChangeBody): string {
   if (c.kind === "set_phase") {
     const f = plan.phases.find((x) => x.id === c.payload.phase);
-    return (f?.name || "Phase") + ": " + Object.entries(c.payload.fields).map(([k, v]) => FIELD_TEXT[k] + " " + v.toLocaleString("en-GB")).join(", ");
+    return (f?.name || "Phase") + ": " + Object.entries(c.payload.fields).map(([k, v]) => FIELD_TEXT[k] + " " + (k === "target" || k === "floor" ? aWeek(v) : v.toLocaleString("en-GB"))).join(", ");
   }
   if (c.kind === "set_phases" && c.payload.shift) {
     const { days, from } = c.payload.shift, xs = c.payload.phases;

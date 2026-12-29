@@ -1,5 +1,5 @@
-/* Small forms that edit the plan. Each says what it will do first, and each can be undone on
-   the Plan screen. The coach makes the same changes through coach/actions.ts. */
+/* Small forms that edit the plan. Each says what it will do first, and each can be undone,
+   straight away or later in Settings. The coach makes the same changes through coach/actions.ts. */
 import { useState } from "react";
 import * as Store from "../data/store";
 import { Choice, NumInput, Sheet, toast } from "./common";
@@ -14,11 +14,12 @@ import { num } from "../lib/training";
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const planNow = () => Store.currentPlan()!.plan;
 
-/** Make a change, close the panel and say so, or say what's wrong and stay open. */
+/** Make a change, close the panel and say so with Undo beside it, or say what's wrong and stay
+    open. What `go` gives back is the change to undo. */
 function useChange(onClose: () => void) {
   const [error, setError] = useState<string | null>(null);
   /** True if it went through. */
-  const act = (go: () => void, done: string): boolean => { try { go(); toast(done); onClose(); return true; } catch (e) { setError((e as Error).message); return false; } };
+  const act = (go: () => string | void, done: string): boolean => { try { const id = go(); toast(done, id ? () => Store.undoChange(id) : undefined); onClose(); return true; } catch (e) { setError((e as Error).message); return false; } };
   return { error: error && <p className="outcome bad" role="alert">{error}</p>, act, change: (body: ChangeBody, done: string) => act(() => Store.changePlan(body, todayDate(), null), done) };
 }
 /** Every one of these needs the stage 1 database update. */
@@ -80,7 +81,7 @@ export function ExtraSheet({ date, onClose }: { date: string; onClose: () => voi
       <label className="label" htmlFor="extra-name">What is it?</label>
       <input id="extra-name" className="field" value={name} maxLength={60} autoComplete="off" placeholder="5-a-side, a run, arms" data-testid="extra-name" onChange={(e) => setName(e.target.value)} />
       <div className="two-by-two"><Choice label="Kind" value={type} options={TYPES} onChange={setType} /></div>
-      <p className="dim">{date === todayDate() ? "It" : "It's for " + dayDate(date) + ". It"} goes in your history and doesn't count towards the plan's sessions.</p>
+      <p className="dim">{date === todayDate() ? "It" : "It's for " + dayDate(date) + ". It"} goes in your history and counts towards your week.</p>
       <button className="btn primary wide" disabled={!name.trim()} onClick={go} data-testid="extra-go">Open it</button>
     </Sheet>
   );
@@ -145,10 +146,12 @@ export function RulesSheet({ onClose }: { onClose: () => void }) {
 }
 
 // ---------------- sessions ----------------
+/** A number of times a week, typed in, as the plan keeps it: for two weeks. "2.5" is 5 in two. */
+const inTwo = (t: string) => { const n = Number(t.replace(",", ".")); return /^\d+([.,]\d)?$/.test(t.trim()) ? Math.round(n * 2) : NaN; };
 /** Change a session's details, or add a new one. Its exercises are edited on its own page. */
 export function SessionSheet({ session, onClose }: { session?: PlanSession; onClose: () => void }) {
   const [name, setName] = useState(session?.name || ""), [type, setType] = useState<SessionType>(session?.type || "weights");
-  const [mins, setMins] = useState(String(session?.minutes || 45)), [often, setOften] = useState(String(session?.perBlock ?? 2)), [days, setDays] = useState<number[]>(session?.days || []);
+  const [mins, setMins] = useState(String(session?.minutes || 45)), [often, setOften] = useState(num((session?.perBlock ?? 2) / 2)), [days, setDays] = useState<number[]>(session?.days || []);
   const [where, setWhere] = useState(session?.where || "");
   const { error, change } = useChange(onClose);
   const whole = (t: string) => (/^\d+$/.test(t.trim()) ? Number(t) : NaN);
@@ -156,12 +159,12 @@ export function SessionSheet({ session, onClose }: { session?: PlanSession; onCl
     const on = days.length < 7 ? [...days].sort() : [];
     if (!session) {
       const key = slug(name, planNow().sessions.map((x) => x.key));
-      return change({ kind: "add_session", payload: { session: { key, name: name.trim(), type, minutes: whole(mins), perBlock: whole(often), ...(on.length ? { days: on } : {}), ...(where.trim() ? { where: where.trim() } : {}), items: [] } } }, type === "weights" ? "Added. Open it to add exercises." : "Added");
+      return change({ kind: "add_session", payload: { session: { key, name: name.trim(), type, minutes: whole(mins), perBlock: inTwo(often), ...(on.length ? { days: on } : {}), ...(where.trim() ? { where: where.trim() } : {}), items: [] } } }, type === "weights" ? "Added. Open it to add exercises." : "Added");
     }
     const f: SessionFields = {};
     if (name.trim() !== session.name) f.name = name.trim();
     if (whole(mins) !== session.minutes) f.minutes = whole(mins);
-    if (whole(often) !== session.perBlock) f.perBlock = whole(often);
+    if (inTwo(often) !== session.perBlock) f.perBlock = inTwo(often);
     if (on.join() !== (session.days || []).join()) f.days = on;
     if (where.trim() !== (session.where || "")) f.where = where.trim();
     if (Object.keys(f).length) change({ kind: "set_session", payload: { session: session.key, fields: f } }, "Session changed"); else onClose();
@@ -172,7 +175,7 @@ export function SessionSheet({ session, onClose }: { session?: PlanSession; onCl
       <input id="ss-name" className="field" value={name} maxLength={60} autoComplete="off" data-testid="ss-name" onChange={(e) => setName(e.target.value)} />
       {!session && <div className="two-by-two"><Choice label="Kind" value={type} options={TYPES} onChange={setType} /></div>}
       <label className="inline"><span>Minutes</span><NumInput className="field num" decimal={false} value={mins} onChange={setMins} testId="ss-minutes" /></label>
-      <label className="inline"><span>Times a fortnight<span className="dim">0 = an optional extra</span></span><NumInput className="field num" decimal={false} value={often} onChange={setOften} testId="ss-often" /></label>
+      <label className="inline"><span>Times a week<span className="dim">0.5 = every other week, 0 = an extra</span></span><NumInput className="field num" value={often} onChange={setOften} testId="ss-often" /></label>
       <p className="label">Only on these days</p>
       <div className="week" role="group" aria-label="Only on these days">{DAYS.map((d, i) => <button type="button" key={d} aria-pressed={days.includes(i + 1)} onClick={() => setDays(days.includes(i + 1) ? days.filter((x) => x !== i + 1) : [...days, i + 1])}>{d}</button>)}</div>
       <p className="dim">{days.length && days.length < 7 ? "The app won't suggest it on any other day." : "None picked, so it can be any day."}</p>
@@ -186,30 +189,32 @@ export function SessionSheet({ session, onClose }: { session?: PlanSession; onCl
 }
 
 // ---------------- phases ----------------
-const NUMBERS = [["kcal", "Calories"], ["protein", "Protein (g)"], ["fat", "Fat (g)"], ["steps", "Steps"], ["target", "Sessions a fortnight"], ["floor", "Minimum sessions"]] as const;
+const NUMBERS = [["kcal", "Calories"], ["protein", "Protein (g)"], ["fat", "Fat (g)"], ["steps", "Steps"], ["target", "Sessions a week"], ["floor", "Minimum a week"]] as const;
+/** The plan keeps these two for two weeks: see "Monday to Sunday" in lib/plan.ts. */
+const TWO = ["target", "floor"];
 /** A phase's targets, name and last day. Later phases keep their length and move with it. */
 export function PhaseSheet({ phase, onClose }: { phase?: Phase; onClose: () => void }) {
   const today = todayDate(), plan = planNow(), at = phase ? plan.phases.findIndex((f) => f.id === phase.id) : plan.phases.length, last = plan.phases[plan.phases.length - 1];
   const base: Phase = phase || { ...last, id: slug("phase", plan.phases.map((f) => f.id)), name: "", from: addDays(last.to, 1), to: addDays(last.to, 28), aim: "" };
-  const [t, setT] = useState<Record<string, string>>(() => Object.fromEntries(NUMBERS.map(([k]) => [k, base[k] == null ? "" : String(base[k])])));
+  const [t, setT] = useState<Record<string, string>>(() => Object.fromEntries(NUMBERS.map(([k]) => [k, base[k] == null ? "" : TWO.includes(k) ? num(base[k]! / 2) : String(base[k])])));
   const [name, setName] = useState(base.name), [aim, setAim] = useState(base.aim), [to, setTo] = useState(base.to);
   const { error, act, change } = useChange(onClose);
   const over = base.to < today, shift = daysBetween(base.to, to), later = plan.phases.slice(at + 1);
-  const n = (k: string) => (t[k].trim() === "" ? NaN : Number(t[k].replace(/[,\s]/g, "")));
+  const n = (k: string) => (t[k].trim() === "" ? NaN : TWO.includes(k) ? inTwo(t[k]) : Number(t[k].replace(/[,\s]/g, "")));
   /** The whole list again, with everything after this one moved along. */
   const relaid = (mine: Phase[], by: number): Phase[] => [...plan.phases.slice(0, at), ...mine, ...later.map((f) => ({ ...f, from: addDays(f.from, by), to: addDays(f.to, by) }))];
   const save = () => {
     const numbers = Object.fromEntries(NUMBERS.filter(([k]) => k !== "fat" || t.fat.trim()).map(([k]) => [k, n(k)])), changed = Object.fromEntries(Object.entries(numbers).filter(([k, v]) => v !== base[k as keyof Phase]));
     const same = phase && name.trim() === base.name && aim.trim() === base.aim && !shift && (t.fat.trim() !== "" || base.fat == null);
     if (same && !Object.keys(changed).length) return onClose();
-    if (same) return change({ kind: "set_phase", payload: { phase: base.id, fields: changed } }, "Targets changed. Undo it any time below.");
+    if (same) return change({ kind: "set_phase", payload: { phase: base.id, fields: changed } }, "Targets changed");
     act(() => {
       if (!name.trim()) throw new Error("Give the phase a name.");
       if (Object.values(numbers).some((v) => !Number.isInteger(v))) throw new Error("Targets must be whole numbers.");
       if (to < base.from) throw new Error("It has to end on or after " + dayDate(base.from) + ".");
       const { fat: _fat, ...rest } = base, mine: Phase = { ...rest, ...numbers, name: name.trim(), aim: aim.trim().replace(/\.$/, "") || "Keep going", to };
-      Store.changePlan({ kind: "set_phases", payload: { phases: relaid([mine], shift) } }, today, null);
-    }, phase ? "Phase changed. Undo it any time below." : "Phase added");
+      return Store.changePlan({ kind: "set_phases", payload: { phases: relaid([mine], shift) } }, today, null);
+    }, phase ? "Phase changed" : "Phase added");
   };
   const remove = () => {
     const days = daysBetween(base.from, base.to) + 1;
@@ -229,7 +234,7 @@ export function PhaseSheet({ phase, onClose }: { phase?: Phase; onClose: () => v
         <label className="inline"><span>Last day<span className="dim">starts {relativeDate(base.from, today)}</span></span><input type="date" className="field date" value={to} min={base.from > today ? base.from : today} data-testid="phase-to" onChange={(e) => setTo(e.target.value || to)} /></label>
         {phase && shift !== 0 && <p className="outcome" role="status">{later.length ? "The phases after it keep their length and move too. " : ""}Your plan would end on {dayDate(addDays(plan.endsOn, shift))}.</p>}
       </>}
-      {NUMBERS.map(([k, label]) => <label className="inline" key={k}><span>{label}</span><NumInput className="field num" decimal={false} value={t[k]} placeholder={k === "fat" ? String(guess) : ""} onChange={(v) => setT({ ...t, [k]: v })} testId={"phase-" + k} /></label>)}
+      {NUMBERS.map(([k, label]) => <label className="inline" key={k}><span>{label}</span><NumInput className="field num" decimal={TWO.includes(k)} value={t[k]} placeholder={k === "fat" ? String(guess) : ""} onChange={(v) => setT({ ...t, [k]: v })} testId={"phase-" + k} /></label>)}
       {error}
       <button className="btn primary wide" onClick={save} disabled={over} data-testid="phase-save">{over ? "This phase is over" : phase ? "Save phase" : "Add it"}</button>
       {phase && !over && plan.phases.length > 1 && <button className="btn danger wide" onClick={remove}>Remove this phase</button>}

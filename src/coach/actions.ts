@@ -5,18 +5,18 @@
    To add a kind: its shape in Shapes, an entry in KINDS, and a tool in server/tools.js. */
 import * as Store from "../data/store";
 import { logItems } from "../data/foodList";
-import { HOME, homeParts, setHome } from "../data/home";
+import { HOME, homeId, homeParts, setHome } from "../data/home";
 import { mealName, type Meal, type MealItem } from "../data/tables";
 import { CHECKS, isCheckKind, PRESSURE_ADVICE, pressureLevel, resultProblem, resultText, type CheckKind } from "../lib/checkins";
 import { addDays, dayDate, isDate, relativeDate, todayDate } from "../lib/dates";
 import { amountText, pickOf, portion, timesOver, totals } from "../lib/food";
-import { describeChange, phaseOn, planAt, schemeText, snapshotOf, type ChangeBody, type Phase, type SessionFields, type SessionType } from "../lib/plan";
-import { buildPlan, describePlan, slug, specProblem, toExercise, toSession, type PlanSpec, type SpecExercise, type SpecSession } from "../lib/planBuild";
+import { aWeek, describeChange, phaseOn, planAt, schemeText, snapshotOf, type ChangeBody, type Phase, type SessionFields, type SessionType } from "../lib/plan";
+import { buildPlan, countInTwo, describePlan, slug, specProblem, timesInTwo, toExercise, toSession, type PlanSpec, type SpecCount, type SpecExercise, type SpecSession } from "../lib/planBuild";
 import { num, setsText, type Effort } from "../lib/training";
 
 export type ActionStatus = "proposed" | "confirmed" | "dismissed" | "undone" | "replaced";
 export interface ProposedFood { name: string; amount: number; unit: string; kcal: number; protein_g: number; carbs_g: number; fat_g: number; saved: string }
-interface ProposedPhase { id: string; name: string; ends_on: string; kcal: number; protein: number; fat: number | null; steps: number; sessions: number; minimum: number; aim: string }
+type ProposedPhase = { id: string; name: string; ends_on: string; kcal: number; protein: number; fat: number | null; steps: number; aim: string } & SpecCount;
 type Shapes =
   | { type: "log_workout"; session: string; title?: string; kind?: SessionType; date: string; minutes: number | null; effort: Effort | null; notes: string; finished: boolean;
       exercises: { name: string; sets: { weight_kg: number | null; reps: number | null; seconds: number | null; effort: Effort | null }[] }[] }
@@ -30,11 +30,11 @@ type Shapes =
   | { type: "add_exercise"; session: string; exercise: SpecExercise; from: string; only_that_day: boolean; why: string }
   | { type: "remove_exercise"; target: string; from: string; only_that_day: boolean; why: string }
   | { type: "move_session"; session: string; day: string; why: string }
-  | { type: "edit_session"; session: string; name: string; minutes: number; per_fortnight: number; days: number[]; from: string; why: string }
+  | { type: "edit_session"; session: string; name: string; minutes: number; per_week?: number; per_fortnight?: number; days: number[]; from: string; why: string }
   | ({ type: "add_session"; from: string; why: string } & SpecSession)
   | { type: "remove_session"; session: string; from: string; why: string }
   | { type: "set_stage"; session: string; stage: number; why: string }
-  | { type: "set_targets"; phase: string; kcal: number | null; protein: number | null; fat?: number | null; steps: number | null; sessions: number | null; why: string }
+  | { type: "set_targets"; phase: string; kcal: number | null; protein: number | null; fat?: number | null; steps: number | null; sessions_a_week?: number | null; /** For two weeks, on older cards. */ sessions?: number | null; why: string }
   | { type: "set_phases"; starts_on: string; phases: ProposedPhase[]; why: string }
   | { type: "set_goal"; goal: string; kg: number | null; why: string }
   | { type: "set_checkin"; checkin: string; date: string; items: string[]; remove: boolean; why: string }
@@ -86,7 +86,7 @@ function sessionFields(a: Of<"edit_session">): SessionFields {
   const days = Array.from(new Set(a.days)).sort(), now = days.length < 7 ? days : [];
   if (a.name.trim() && a.name.trim() !== s.name) out.name = a.name.trim();
   if (a.minutes && a.minutes !== s.minutes) out.minutes = a.minutes;
-  if (a.per_fortnight !== s.perBlock) out.perBlock = a.per_fortnight;
+  if (timesInTwo(a) !== s.perBlock) out.perBlock = timesInTwo(a);
   if (now.join() !== (s.days || []).join()) out.days = now;
   return out;
 }
@@ -100,7 +100,7 @@ export function phasesFrom(a: Pick<Of<"set_phases">, "phases" | "starts_on">): P
   for (const f of a.phases) {
     const was = plan.phases.find((x) => x.id === f.id) || plan.phases.find((x) => x.name.toLowerCase() === f.name.trim().toLowerCase()), taken = out.map((x) => x.id);
     if (!isDate(f.ends_on)) return null;
-    out.push({ id: was && !taken.includes(was.id) ? was.id : slug(f.name, [...taken, ...plan.phases.map((x) => x.id)]), name: f.name.trim(), from, to: f.ends_on, kcal: f.kcal, ...(was?.kcalNote && was.kcal === f.kcal ? { kcalNote: was.kcalNote } : {}), protein: f.protein, ...(f.fat ? { fat: f.fat } : {}), steps: f.steps, target: f.sessions, floor: Math.min(f.minimum, f.sessions), aim: f.aim.trim().replace(/\.$/, "") });
+    out.push({ id: was && !taken.includes(was.id) ? was.id : slug(f.name, [...taken, ...plan.phases.map((x) => x.id)]), name: f.name.trim(), from, to: f.ends_on, kcal: f.kcal, ...(was?.kcalNote && was.kcal === f.kcal ? { kcalNote: was.kcalNote } : {}), protein: f.protein, ...(f.fat ? { fat: f.fat } : {}), steps: f.steps, ...countInTwo(f), aim: f.aim.trim().replace(/\.$/, "") });
     from = addDays(f.ends_on, 1);
   }
   return out;
@@ -125,7 +125,7 @@ const isMeal = (m: string) => ["breakfast", "lunch", "dinner", "snacks", "drinks
 
 // ---------------- the kinds ----------------
 const result = (a: Of<"log_result">) => Object.fromEntries((a.figures || []).filter((f) => isCheckKind(a.what) && CHECKS[a.what].fields.some((x) => x.key === f.name) && (f.value || a.what === "sleep")).map((f) => [f.name, f.value]));
-const partName = (id: string) => HOME.find((h) => h.id === id)?.name || id;
+const partName = (id: string) => HOME.find((h) => h.id === homeId(id))?.name || id, shows = (a: Of<"arrange_home">) => a.show.map(homeId);
 
 const KINDS: { [T in ChatAction["type"]]: Kind<Of<T>> } = {
   log_workout: {
@@ -225,11 +225,11 @@ const KINDS: { [T in ChatAction["type"]]: Kind<Of<T>> } = {
   set_stage: change((a) => ({ body: { kind: "set_stage", payload: { session: a.session, stage: a.stage - 1 } }, from: todayDate() })),
   set_targets: change((a) => {
     const fields: Record<string, number> = {};
-    for (const [k, v] of [["kcal", a.kcal], ["protein", a.protein], ["fat", a.fat], ["steps", a.steps], ["target", a.sessions]] as const) if (v != null) fields[k] = v;
+    for (const [k, v] of [["kcal", a.kcal], ["protein", a.protein], ["fat", a.fat], ["steps", a.steps], ["target", a.sessions_a_week != null ? Math.round(a.sessions_a_week * 2) : a.sessions]] as const) if (v != null) fields[k] = v;
     return { body: { kind: "set_phase", payload: { phase: a.phase, fields } }, from: todayDate() };
   }, "Change your targets"),
   set_phases: change((a) => { const phases = phasesFrom(a); return phases && { body: { kind: "set_phases", payload: { phases } }, from: todayDate() }; }, "Change your phases",
-    (a) => (phasesFrom(a) || []).filter((f) => f.to >= todayDate()).map((f) => f.name + ", " + dayDate(f.from) + " to " + dayDate(f.to) + ": " + f.kcal.toLocaleString("en-GB") + " kcal, " + f.protein + " g protein, " + f.target + " sessions a fortnight")),
+    (a) => (phasesFrom(a) || []).filter((f) => f.to >= todayDate()).map((f) => f.name + ", " + dayDate(f.from) + " to " + dayDate(f.to) + ": " + f.kcal.toLocaleString("en-GB") + " kcal, " + f.protein + " g protein, " + aWeek(f.target) + " sessions a week")),
   set_goal: change((a) => ({ body: { kind: "set_goal", payload: { goal: a.goal.trim(), kg: a.kg } }, from: todayDate() }), "Change your goal"),
   set_checkin: change((a) => {
     const fresh = !Store.planOn(todayDate())?.checkins.some((c) => c.id === a.checkin), id = fresh && !a.remove ? "c-" + a.id.slice(0, 8) : a.checkin;
@@ -249,11 +249,11 @@ const KINDS: { [T in ChatAction["type"]]: Kind<Of<T>> } = {
     },
   },
   arrange_home: {
-    says: (a) => ({ title: "Change your Today screen", lines: ["Shows: " + a.show.map(partName).join(", "), ...(((off) => (off.length ? ["Hides: " + off.map((p) => p.name).join(", ")] : []))(homeParts().filter((p) => !a.show.includes(p.id)))), a.why].filter(Boolean), confirm: "Change it", done: "Today screen changed" }),
-    wrong: (a) => (Store.needsStage1() ? "Run the database update on the Today screen first." : a.show.length && a.show.every((id) => HOME.some((h) => h.id === id)) ? null : "That part doesn't exist on the Today screen."),
+    says: (a) => ({ title: "Change your Today screen", lines: ["Shows: " + a.show.map(partName).join(", "), ...(((off) => (off.length ? ["Hides: " + off.map((p) => p.name).join(", ")] : []))(homeParts().filter((p) => p.shown && !shows(a).includes(p.id)))), a.why].filter(Boolean), confirm: "Change it", done: "Today screen changed" }),
+    wrong: (a) => (Store.needsStage1() ? "Run the database update on the Today screen first." : a.show.length && shows(a).every((id) => HOME.some((h) => h.id === id)) ? null : "That part doesn't exist on the Today screen."),
     go(a) {
       const home = Store.prefs().home;
-      setHome([...a.show.map((id) => ({ id, shown: true })), ...homeParts().filter((p) => !a.show.includes(p.id)).map((p) => ({ id: p.id, shown: false }))]);
+      setHome([...shows(a).map((id) => ({ id, shown: true })), ...homeParts().filter((p) => !shows(a).includes(p.id)).map((p) => ({ id: p.id, shown: false }))]);
       return { home };
     },
   },

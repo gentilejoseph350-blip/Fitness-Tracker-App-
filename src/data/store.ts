@@ -21,7 +21,7 @@ import { noRows, ROW_KINDS, ROWS, toItem, toRow, type RowKind, type Rows, type R
 import { addDays, dayDate, todayDate, localDay } from "../lib/dates";
 import { LEGACY_VERSION, legacyName } from "../lib/programme";
 import { changeProblem, describeChange, isLive, numbered, planAt, pushedBack, snapshotOf, type ChangeBody, type Load, type Plan, type PlanChange, type PlanItem, type SessionType, type Snapshot, type Unit } from "../lib/plan";
-import { LIGHTER, nextTarget, shorten, suggest, type Done, type Effort, type LoggedSet, type Move, type NextTarget, type Suggestion, type WeighIn } from "../lib/training";
+import { LIGHTER, nextTarget, shorten, suggest, weekAhead, type DayAhead, type Done, type Effort, type LoggedSet, type Move, type NextTarget, type Suggestion, type WeighIn } from "../lib/training";
 import { CHECKS, isCheckKind, type CheckKind, type CheckResult } from "../lib/checkins";
 import type { ChatAction } from "../coach/actions";
 
@@ -49,15 +49,15 @@ export interface Prefs {
   rest: { on: boolean; main: number; other: number; sound: boolean };   // seconds
   lastExportAt: string | null; exportLaterUntil: string | null;
   /** The Today screen: what order its parts are in, and which are switched off. */
-  home: { order: string[]; hidden: string[] };
+  home: { order: string[]; hidden: string[]; /** Which of the small tiles are switched off. */ tiles: string[]; /** Layouts from before this number get the new order: see data/home.ts. */ v: number };
   /** Coach reads its replies out loud. */
   speak: boolean;
   /** When Garmin last sent anything, and the day its key runs out. */
   garmin: { lastSyncAt: string | null; keyEnds: string | null };
   /** The last weekly check-in you dealt with: that week's Monday, and what you chose. */
   review: { week: string; did: string } | null;
-  /** The day you said you were fine to train as planned after a poor night. */
-  fineOn: string | null;
+  /** The day you said you were fine to train as planned after a poor night, and the last day you chose to rest. */
+  fineOn: string | null; restOn: string | null;
 }
 
 export interface StoredPlan { plan: Plan; activated: string }   // the one activated last is in use
@@ -87,8 +87,8 @@ function readPrefs(p: unknown): Prefs {
   // Settings this version doesn't know about are kept: a newer version may have written them.
   return {
     ...o, rest: { on: r.on !== false, main: secs(r.main, 120), other: secs(r.other, 90), sound: r.sound !== false }, lastExportAt: o.lastExportAt || null, exportLaterUntil: o.exportLaterUntil || null,
-    home: { order: words(o.home?.order), hidden: words(o.home?.hidden) }, speak: o.speak === true,
-    garmin: { lastSyncAt: word(o.garmin?.lastSyncAt), keyEnds: word(o.garmin?.keyEnds) }, review: word(o.review?.week) ? { week: o.review!.week, did: word(o.review!.did) || "" } : null, fineOn: word(o.fineOn),
+    home: { order: words(o.home?.order), hidden: words(o.home?.hidden), tiles: words(o.home?.tiles), v: typeof o.home?.v === "number" ? o.home.v : 0 }, speak: o.speak === true,
+    garmin: { lastSyncAt: word(o.garmin?.lastSyncAt), keyEnds: word(o.garmin?.keyEnds) }, review: word(o.review?.week) ? { week: o.review!.week, did: word(o.review!.did) || "" } : null, fineOn: word(o.fineOn), restOn: word(o.restOn),
   };
 }
 const empty = (): Loaded => ({ level: 3, partial: false, coachNotes: "", prefs: readPrefs(null), plan: null, plans: [], changes: [], chat: [], workouts: new Map(), sets: new Map(), bodyweight: new Map(), oneRepMaxes: [], checks: [], rows: noRows() });
@@ -547,11 +547,15 @@ export function workoutsNewestFirst(): Workout[] {
 }
 /** Has anything actually been recorded in it? (Opening a session doesn't count.) */
 export function hasContent(w: Workout): boolean { return w.completed || isExtra(w) || !!w.notes || workoutSets(w.key).some((x) => x.done || x.weight || x.amount || x.note); }
+/** Finished sessions. Ones that aren't in today's plan have no key: they count towards the
+    week, but not towards any one of the plan's sessions. */
 export function finished(): Done[] {
-  return Array.from(s.workouts.values()).filter((w) => w.completed && w.planVersion === planVersion() && w.snapshot)
-    .map((w) => ({ key: w.snapshot!.key, date: w.date, effort: w.effort }));
+  return Array.from(s.workouts.values()).filter((w) => w.completed && !w.legacy && w.snapshot)
+    .map((w) => ({ key: w.planVersion === planVersion() ? w.snapshot!.key : "", date: w.date, effort: w.effort }));
 }
 export function suggestion(date: string): Suggestion | null { const p = planOn(date); return p && suggest(p, finished(), date, moves(date)); }
+/** The rest of this week, day by day. */
+export function daysAhead(date: string): DayAhead[] { const p = planOn(date); return p ? weekAhead(p, finished(), date, moves(date), s.prefs.restOn === date) : []; }
 
 /** The session of this kind on that day, under whatever name it was first logged: its own
     date may have been corrected since. The unfinished one first. */

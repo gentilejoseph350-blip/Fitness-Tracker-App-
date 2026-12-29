@@ -1,7 +1,7 @@
 /* training.ts — "what should I do today?" and "what weight should I use?".
    Plain rules taken from the plan, no AI. Pure functions. */
-import { addDays, daysBetween, mondayOf, weekday } from "./dates";
-import { blockOn, quota, type Block, type Exercise, type Plan, type PlanItem, type PlanSession } from "./plan";
+import { addDays, daysBetween, weekday } from "./dates";
+import { quota, weekOf, type Exercise, type Plan, type PlanItem, type PlanSession } from "./plan";
 
 export type Effort = "easy" | "solid" | "grind";
 export interface Done { key: string; date: string; effort: Effort | null }
@@ -11,54 +11,50 @@ export interface Move { id: string; key: string; day: string }
 export interface Suggestion {
   key: string | null;                     // null = nothing left that has to be done
   reason: string;
+  bonus: boolean;                         // it would be on top of what the week asks for
   options: { session: PlanSession; done: number; quota: number; available: boolean }[];
 }
 
-/** Pick today's session from what's left in the two-week block. `done` = finished
+/** Pick today's session from what's left of the week, Monday to Sunday. `done` = finished
     sessions of this plan (any date); `plan` = the plan as it stands today. A session you
     moved to today comes first; one you moved to a later day is left out until then. */
 export function suggest(plan: Plan, done: Done[], today: string, moves: Move[] = []): Suggestion | null {
-  const block = blockOn(plan, today);
-  if (!block) return null;
-  const inBlock = done.filter((d) => d.date >= block.from && d.date <= block.to);
-  const count = (key: string) => inBlock.filter((d) => d.key === key).length;
+  const week = weekOf(plan, today);
+  if (!week) return null;
+  const inWeek = done.filter((d) => d.date >= week.from && d.date <= week.to);
+  const count = (key: string, from = week.from) => done.filter((d) => d.key === key && d.date >= from && d.date < addDays(from, 7)).length;
   const typeOf = new Map(plan.sessions.map((s) => [s.key, s.type]));
   const doneToday = done.filter((d) => d.date === today);
   const yesterday = addDays(today, -1);
   const classYesterday = done.find((d) => d.date === yesterday && typeOf.get(d.key) === "class");
   const hardYesterday = !!classYesterday && classYesterday.effort !== "easy";
+  const hit = inWeek.length >= week.target;
 
   const options = plan.sessions.map((s) => ({
-    session: s, done: count(s.key), quota: quota(s, block),
+    session: s, done: count(s.key), quota: quota(s, week, count(s.key, addDays(week.from, -7))),
     available: !s.days || s.days.includes(weekday(today)),
   }));
+  type Option = (typeof options)[number];
+  const pick = (o: Option, reason: string, bonus = hit): Suggestion => ({ key: o.session.key, reason, bonus, options }), rest = (reason: string): Suggestion => ({ key: null, reason, bonus: false, options });
   const later = (key: string) => moves.filter((m) => m.key === key && m.day > today).length;
   const open = options.filter((o) => o.available && o.done + later(o.session.key) < o.quota && !doneToday.some((d) => d.key === o.session.key));
-  const text = (o: (typeof options)[number]) => "You've done " + o.done + " of " + o.quota + " this " + span(block) + ".";
+  const text = (o: Option) => (o.done || o.quota > 1 ? "You've done " + o.done + " of " + o.quota + " this week." : "You haven't done it yet this week.");
 
   const due = moves.find((m) => m.day === today && !doneToday.some((d) => d.key === m.key));
   const dueToday = due && options.find((o) => o.session.key === due.key);
-  if (dueToday) return { key: dueToday.session.key, reason: "You moved this one to today. " + text(dueToday), options };
+  if (dueToday) return pick(dueToday, "You moved this one to today. " + text(dueToday), false);
 
   const swim = open.find((o) => o.session.type === "swim");
   if (doneToday.length) {
-    if (swim && !doneToday.some((d) => typeOf.get(d.key) === "swim") && doneToday.some((d) => typeOf.get(d.key) === "weights")) {
-      return { key: swim.session.key, reason: "Weights are done, and a short swim can follow. " + text(swim), options };
-    }
-    return { key: null, reason: "That's today done. Doubling up counts if you want another.", options };
+    if (swim && !doneToday.some((d) => typeOf.get(d.key) === "swim") && doneToday.some((d) => typeOf.get(d.key) === "weights")) return pick(swim, "Weights are done, and a short swim can follow. " + text(swim));
+    return rest("That's today done. Doubling up counts if you want another.");
   }
-  const hit = inBlock.length >= block.target;
   const cls = open.find((o) => o.session.type === "class");
   if (cls && !hit) {
     // Classes only run on some days, so take one unless there's slack left this week.
     const days = (cls.session.days || [1, 2, 3, 4, 5, 6, 7]).filter((d) => d >= weekday(today)).length;
-    const perWeek = Math.ceil(cls.session.perBlock / 2);
-    const thisWeek = done.filter((d) => d.key === cls.session.key && d.date >= mondayOf(today) && d.date < today).length;
-    const need = perWeek - thisWeek;
     const runs = cls.session.days ? " Classes run " + dayRange(cls.session.days) + ", so take one while you can." : "";
-    if (need > 0 && (!classYesterday || need >= days)) {
-      return { key: cls.session.key, reason: text(cls) + runs, options };
-    }
+    if (!classYesterday || cls.quota - cls.done >= days) return pick(cls, text(cls) + runs);
   }
 
   const lastDone = (key: string) => done.filter((d) => d.key === key && d.date < today).reduce<string | null>((m, d) => (!m || d.date > m ? d.date : m), null);
@@ -69,28 +65,45 @@ export function suggest(plan: Plan, done: Done[], today: string, moves: Move[] =
     if (last === yesterday) score -= 20;
     return { o, score };
   }).sort((a, b) => b.score - a.score);
-  const best = weights[0]?.o;
+  const best = weights[0]?.o, fresh = best && !(best.session.legs && hardYesterday);
   if (hit) {
-    const line = "You've hit " + block.target + " sessions this " + span(block) + ". ";
-    return best && !(best.session.legs && hardYesterday)
-      ? { key: best.session.key, reason: line + "This one's a bonus, and " + best.session.name + " is the one you're short on.", options }
-      : { key: null, reason: line + "Anything else is a bonus.", options };
+    const line = "You've hit " + week.target + " sessions this week. ";
+    return best && fresh ? pick(best, line + "This one's a bonus, and " + best.session.name + " is the one you're short on.") : rest(line + "Anything else is a bonus.");
   }
-  if (best && !(best.session.legs && hardYesterday)) {
+  if (best && fresh) {
     const legsHeld = hardYesterday && weights.some((w) => w.o.session.legs);
-    return { key: best.session.key, reason: text(best) + (legsHeld ? " Legs can wait, as you did a class yesterday." : ""), options };
+    return pick(best, text(best) + (legsHeld ? " Legs can wait, as you did a class yesterday." : ""));
   }
-  if (swim) return { key: swim.session.key, reason: text(swim), options };
-  if (cls) return { key: cls.session.key, reason: text(cls), options };
-  if (best) return { key: null, reason: "Only legs are left, and you did a class yesterday. Rest today, or go lighter if you feel fresh.", options };
-  return { key: null, reason: "Nothing left that has to be done today. Rest, or pick an extra.", options };
+  if (swim) return pick(swim, text(swim));
+  if (cls) return pick(cls, text(cls));
+  if (best) return rest("Only legs are left, and you did a class yesterday. Rest today, or go lighter if you feel fresh.");
+  return rest("Nothing left that has to be done today. Rest, or pick an extra.");
 }
 const DAY = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 function dayRange(d: number[]): string {
   const run = d.length > 2 && d.every((x, i) => i === 0 || x === d[i - 1] + 1);
   return run ? DAY[d[0]] + " to " + DAY[d[d.length - 1]] : d.map((x) => DAY[x]).join(", ");
 }
-export function span(b: Block): string { return b.days > 7 ? "fortnight" : "week"; }
+
+/** One day still to come this week, and the session that would suit it. null = a rest day. */
+export interface DayAhead { date: string; key: string | null; /** You moved it to that day yourself. */ moved: boolean }
+/** The rest of the week, day by day: what's left of the target spread over the days that are
+    left, by the same rules as today's suggestion. It's a guide, so nothing is saved. `resting` =
+    you've chosen to rest today. */
+export function weekAhead(plan: Plan, done: Done[], today: string, moves: Move[] = [], resting = false): DayAhead[] {
+  const week = weekOf(plan, today);
+  if (!week) return [];
+  const all = [...done], first = done.some((d) => d.date === today) ? addDays(today, 1) : today, days: string[] = [];
+  for (let d = first; d <= week.to && d <= plan.endsOn; d = addDays(d, 1)) days.push(d);
+  const put = new Set(moves.map((m) => m.day).filter((d) => days.includes(d))), free = days.filter((d) => !put.has(d) && !(resting && d === today));
+  const left = Math.min(free.length, Math.max(0, week.target - done.filter((d) => d.date >= week.from && d.date <= week.to).length - put.size));
+  const train = new Set(free.filter((_, i) => Math.ceil((i + 1) * left / free.length) > Math.ceil(i * left / free.length)));
+  return days.map((date) => {
+    const s = put.has(date) || train.has(date) ? suggest(plan, all, date, moves) : null, key = s && !s.bonus ? s.key : null;
+    if (key) all.push({ key, date, effort: null });
+    return { date, key, moved: put.has(date) && !!key };
+  });
+}
 
 // ---------------- short on time, or not up to much ----------------
 /** Roughly how long one set and its rest take, in minutes. */

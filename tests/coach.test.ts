@@ -43,17 +43,17 @@ const SENT: Record<ChatAction["type"], Row> = {
   add_exercise: { session: "push", exercise: { ...press, name: "Face pull" }, from: today, only_that_day: false, why: "Your shoulders need it." },
   remove_exercise: { target: "push/raise", from: today, only_that_day: false, why: "You asked." },
   move_session: { session: "push", day: day(2), why: "You're busy tomorrow." },
-  edit_session: { session: "push", name: "Push", minutes: 40, per_fortnight: 3, days: [], from: today, why: "Shorter and more often." },
-  add_session: { name: "Arms", kind: "weights", minutes: 30, per_fortnight: 2, days: [5], legs: false, where: "", note: "", exercises: [{ ...press, name: "Curl" }], from: today, why: "You asked." },
+  edit_session: { session: "push", name: "Push", minutes: 40, per_week: 1.5, days: [], from: today, why: "Shorter and more often." },
+  add_session: { name: "Arms", kind: "weights", minutes: 30, per_week: 1, days: [5], legs: false, where: "", note: "", exercises: [{ ...press, name: "Curl" }], from: today, why: "You asked." },
   remove_session: { session: "class", from: today, why: "You hate it." },
   set_stage: { session: "swim", stage: 2, why: "You can float now." },
-  set_targets: { phase: "one", kcal: 2300, protein: 0, fat: 70, steps: 0, sessions: 0, why: "Weight has stalled." },
-  set_phases: { starts_on: "", phases: [{ id: "one", name: "Phase one", ends_on: day(20), kcal: 2400, protein: 150, fat: 0, steps: 9000, sessions: 10, minimum: 6, aim: "Build the habit" }, { id: "", name: "Holiday", ends_on: day(27), kcal: 2700, protein: 140, fat: 0, steps: 8000, sessions: 4, minimum: 2, aim: "Enjoy it." }], why: "You're away." },
+  set_targets: { phase: "one", kcal: 2300, protein: 0, fat: 70, steps: 0, sessions_a_week: 0, why: "Weight has stalled." },
+  set_phases: { starts_on: "", phases: [{ id: "one", name: "Phase one", ends_on: day(20), kcal: 2400, protein: 150, fat: 0, steps: 9000, sessions_a_week: 5, fewest_a_week: 3, aim: "Build the habit" }, { id: "", name: "Holiday", ends_on: day(27), kcal: 2700, protein: 140, fat: 0, steps: 8000, sessions_a_week: 2, fewest_a_week: 1, aim: "Enjoy it." }], why: "You're away." },
   set_goal: { goal: "Get to 78 kg", kg: 78, why: "New goal." },
   set_checkin: { checkin: "", date: day(5), items: ["Weigh in"], remove: false, why: "You asked." },
   set_rules: { rules: ["Sleep first.", "Protein at every meal."], why: "You asked." },
-  build_plan: { name: "New year", goal: "Lose fat, keep strength.", goal_kg: 78, starts_on: day(3), phases: [{ name: "Cut", weeks: 6, kcal: 2200, protein: 160, fat: 0, steps: 10000, sessions: 8, minimum: 5, aim: "Steady loss." }, { name: "Hold", weeks: 2, kcal: 2600, protein: 160, fat: 80, steps: 9000, sessions: 8, minimum: 5, aim: "Hold" }],
-    sessions: [{ name: "Upper", kind: "weights", minutes: 55, per_fortnight: 4, days: [], legs: false, where: "Gym", note: "", exercises: [{ ...press, name: "Bench press", min: 5, max: 8 }] }, { name: "Lower", kind: "weights", minutes: 60, per_fortnight: 4, days: [1, 4], legs: true, where: "", note: "", exercises: [press] }], checkins: [{ week: 4, items: ["Weigh in", "InBody"] }, { week: 40, items: ["Photos"] }], rules: ["Sleep first."] },
+  build_plan: { name: "New year", goal: "Lose fat, keep strength.", goal_kg: 78, starts_on: day(3), phases: [{ name: "Cut", weeks: 6, kcal: 2200, protein: 160, fat: 0, steps: 10000, sessions_a_week: 4, fewest_a_week: 2.5, aim: "Steady loss." }, { name: "Hold", weeks: 2, kcal: 2600, protein: 160, fat: 80, steps: 9000, sessions_a_week: 4, fewest_a_week: 2.5, aim: "Hold" }],
+    sessions: [{ name: "Upper", kind: "weights", minutes: 55, per_week: 2, days: [], legs: false, where: "Gym", note: "", exercises: [{ ...press, name: "Bench press", min: 5, max: 8 }] }, { name: "Lower", kind: "weights", minutes: 60, per_week: 2, days: [1, 4], legs: true, where: "", note: "", exercises: [press] }], checkins: [{ week: 4, items: ["Weigh in", "InBody"] }, { week: 40, items: ["Photos"] }], rules: ["Sleep first."] },
   arrange_home: { show: ["weight", "targets"], why: "You asked." },
   remember: { note: "Left knee is dodgy on deep squats." },
 };
@@ -116,7 +116,7 @@ describe("what the cards say and do", () => {
     expect(describeAction(a).title).toBe("Log 5-a-side, today"); carryOut(a);
     const w = Store.workoutsNewestFirst()[0];
     expect([w.title, w.type, w.minutes, w.completed, Store.isExtra(w)]).toEqual(["5-a-side", "class", "60", true, true]);
-    expect(Store.finished()).toEqual([]);   // it doesn't count towards the plan
+    expect(Store.finished().map((x) => x.key)).toEqual([""]);   // it counts towards the week, but not as any of the plan's sessions
   });
   test("food is marked as an estimate, unless it's one you've saved", () => {
     expect(words(card("log_food"))).toMatch(/Chicken wrap: 520 kcal, 32 g protein\nAn estimate/);
@@ -185,7 +185,7 @@ describe("what the cards say and do", () => {
     expect(bad("move_session", { day: day(-1) })).toMatch(/today or a later day/);
     expect(bad("swap_exercise", { from: day(-3) })).toMatch(/start today at the earliest/);
     expect(bad("swap_exercise", { exercise: { ...press, name: "Plank" } })).toMatch(/already in/);
-    expect(bad("edit_session", { minutes: 50, per_fortnight: 2 })).toMatch(/Nothing would change/);
+    expect(bad("edit_session", { minutes: 50, per_week: 1 })).toMatch(/Nothing would change/);
     expect(bad("remove_session", { session: "nope" })).toMatch(/isn't in your plan/);
     expect(bad("arrange_home", { show: [] })).toMatch(/doesn't exist/);
   });
@@ -223,7 +223,7 @@ describe("what the coach is told", () => {
 describe("the Today screen", () => {
   test("keeps your order, hides what you hid, and a new part turns up in its usual place", () => {
     setHome([{ id: "weight", shown: true }, { id: "targets", shown: true }, { id: "session", shown: false }]);
-    expect(homeParts().map((p) => p.id + (p.shown ? "" : " off"))).toEqual(["weight", "targets", "session off", "recovery", "review", "block", "checkin"]);
+    expect(homeParts().map((p) => p.id + (p.shown ? "" : " off"))).toEqual(["call", "weight", "targets", "recovery off", "session off", "week", "glance", "muscles", "review", "checkin"]);
   });
 });
 

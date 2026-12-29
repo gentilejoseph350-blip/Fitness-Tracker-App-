@@ -5,6 +5,7 @@ import * as Garmin from "./garmin";
 import * as Store from "./store";
 import { addDays, dayDate, daysBetween, mondayOf, shortDate, todayDate, localDay } from "../lib/dates";
 import { hoursText } from "../lib/checkins";
+import { countSets } from "../lib/exercises";
 import { totals, type Totals } from "../lib/food";
 import { phaseOn, type Load, type Phase, type PlanItem } from "../lib/plan";
 import { bestBy, isMainLift, stalledSince, weekAverage, type LoggedSet } from "../lib/training";
@@ -41,8 +42,8 @@ const known = <T>(xs: (T | null | undefined)[]) => xs.filter((x): x is T => x !=
 export function sessionsIn(from: string, to: string): Store.Workout[] { return Store.workoutsNewestFirst().filter((w) => w.completed && !w.legacy && w.date >= from && w.date <= to).reverse(); }
 export const minutesIn = (ws: Store.Workout[]) => ws.reduce((n, w) => n + (Garmin.minutesFor(w)?.n || 0), 0);
 const phaseFor = (d: string): Phase | null => { const p = Store.planOn(d); return p && phaseOn(p, d); };
-/** How many sessions the plan asks for between those days (or its minimum), a fourteenth of a
-    fortnight at a time. The plan is looked up week by week, as it was then. */
+/** How many sessions the plan asks for between those days (or its minimum), a day's share at a
+    time. The plan is looked up week by week, as it was then. */
 export function aimIn(from: string, to: string, which: "target" | "floor" = "target"): number {
   let n = 0;
   for (let d = from; d <= to;) {
@@ -136,6 +137,20 @@ export function stuckLifts(today: string) {
     const best = days.find((d) => d.date === since.since)!;
     return [{ ...l, load: x!.load, best: best.set, since: since.since, sessions: since.sessions, weeks: Math.max(3, Math.round(daysBetween(since.since, today) / 7)) }];
   });
+}
+
+// ---------------- muscles ----------------
+export interface MusclesWas extends ReturnType<typeof countSets> { total: number; /** Sessions with no sets to go by, such as a class. */ blank: string[] }
+/** Which muscles the sets you logged those days worked, an estimate from each exercise's name.
+    Classes, swims and cardio have no sets to count, so they're listed instead of guessed at. */
+export function musclesIn(from: string, to: string): MusclesWas {
+  const done: { name: string; sets: number }[] = [], blank: string[] = [];
+  for (const w of Store.workoutsNewestFirst().filter((x) => !x.legacy && x.date >= from && x.date <= to)) {
+    const sets = w.type === "swim" ? [] : Store.workoutSets(w.key).filter((e) => e.done && ["reps", "seconds", "metres"].includes(e.unit));
+    for (const name of new Set(sets.map((e) => e.exercise))) done.push({ name, sets: sets.filter((e) => e.exercise === name).length });
+    if (!sets.length && w.completed) blank.push(w.title);
+  }
+  return { ...countSets(done), total: done.reduce((n, d) => n + d.sets, 0), blank };
 }
 
 // ---------------- weight ----------------

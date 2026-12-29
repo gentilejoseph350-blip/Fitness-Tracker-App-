@@ -29,7 +29,7 @@ export function ReviewView() {
           <p>If it's sharp, getting worse or has gone on for more than two weeks, see a physio or your GP. Until then, swap whatever brings it on for something that doesn't.</p>
           <a className="btn wide" href="#/coach/pain">Ask the coach for a swap</a></section>}
         <section className="panel" data-testid="advice">
-          {r.chosen ? <><h2>What you chose</h2><p>{r.chosen}.</p>{done?.undo ? <button className="btn wide" onClick={undo}>Undo</button> : <p className="dim">Changes to your plan can be undone on the <a href="#/plan">Plan screen</a>.</p>}</>
+          {r.chosen ? <><h2>What you chose</h2><p>{r.chosen}.</p>{done?.undo ? <button className="btn wide" onClick={undo}>Undo</button> : <p className="dim">Changes to your plan can be undone in <a href="#/changes">Settings</a>.</p>}</>
             : <><p className="kicker">One suggestion</p><h2>{a.title}</h2><p>{tie(a.why)}</p>
               {a.choices.length > 0 && <div className="list">{a.choices.map((c) => {
                 const words = <><span><b>{c.label}</b>{c.note && <span className="dim">{c.note}</span>}</span><span className="chev">{ICONS.right()}</span></>;

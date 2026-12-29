@@ -19,15 +19,24 @@ export function useHash(): { name: string; arg: string } {
 
 // ---------- toast ----------
 /* Short messages. They have their own strip at the top of the screen (the same one as the
-   save indicator), so they can't cover a button. Keep them under about 45 letters. */
+   save indicator), so they can't cover a button. Keep them under about 45 letters, or 30 with
+   Undo beside them. */
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
-export function toast(msg: string) {
+export function toast(msg: string, undo?: () => void) {
   let t = document.getElementById("toast");
   if (!t) { t = document.createElement("div"); t.id = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
-  t.textContent = msg;
+  const words = document.createElement("span"), hide = () => t.classList.remove("show");
+  words.textContent = msg;
+  t.replaceChildren(words);
+  if (undo) {
+    const b = document.createElement("button");
+    b.textContent = "Undo";
+    b.onclick = () => { hide(); undo(); toast("Undone"); };
+    t.append(b);
+  }
   t.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t && t.classList.remove("show"), 2600);
+  toastTimer = setTimeout(hide, undo ? 7000 : 2600);
 }
 
 // ---------- icons ----------
@@ -62,6 +71,8 @@ export const ICONS = {
   bin: () => svg('<path d="M5 7h14M10 4h4M7 7l.8 12.5h8.4L17 7M10.3 11v5M13.7 11v5"/>'),
   body: () => svg('<circle cx="12" cy="5.4" r="2.4"/><path d="M5 11c2.2-.9 4.6-1.4 7-1.4s4.8.5 7 1.4M12 9.6v5.2M12 14.8l-2.6 5.7M12 14.8l2.6 5.7"/>'),
   watch: () => svg('<circle cx="12" cy="12" r="5.6"/><path d="M9 7.1l.7-3.6h4.6l.7 3.6M9 16.9l.7 3.6h4.6l.7-3.6M12 9.6V12l1.7 1.1"/>'),
+  moon: () => svg('<path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7z"/>'),
+  leaf: () => svg('<path d="M5 19c0-9 5-14 15-14 0 10-5 14.5-11.5 14.5-1.3 0-2.5-.5-3.5-.5zM5 19c2-4.5 5-7.5 9-9"/>'),
   close: () => svg('<path d="M6 6l12 12M18 6L6 18"/>', { sw: "2.2" }),
   share: () => svg('<path d="M12 15V3.8M8.2 7.2L12 3.5l3.8 3.7M8.5 10.5H6v10h12v-10h-2.5"/>'),
 };

@@ -28,13 +28,14 @@ const exercise = () => obj({
   load: one(["kg", "per_hand", "added", "none"], "kg = bar, machine or cable; per_hand = one dumbbell; added = bodyweight plus extra; none = no weight."),
   per_side: yes("true if it's done one side at a time."),
 });
+const OFTEN = "How many times a week, Monday to Sunday. 0.5 = every other week. 0 = an optional extra.";
 const KIND = () => one(["weights", "class", "swim", "cardio"]);
 const sessionShape = () => ({
-  name: text("Short, like Upper A."), kind: KIND(), minutes: whole(), per_fortnight: whole("How many times a fortnight. 0 = an optional extra."), days: DAYS(),
+  name: text("Short, like Upper A."), kind: KIND(), minutes: whole(), per_week: number(OFTEN), days: DAYS(),
   legs: yes("true if it works the legs hard."), where: text("Empty if it doesn't matter."), note: text("Anything they should know about it, or empty."),
   exercises: list(exercise(), "In order, main lifts first. Empty for a class or a walk."),
 });
-const HOME = ["targets", "session", "recovery", "review", "block", "checkin", "weight"];
+const HOME = ["call", "session", "week", "glance", "muscles", "review", "checkin", "targets", "recovery", "weight"];   // as in src/data/home.ts
 
 export function buildTools(cat) {
   const plan = cat.sessions.length > 0, session = () => one(cat.sessions, "The [id] of the session."), target = () => one(cat.targets, "The [session/exercise] id.");
@@ -70,16 +71,16 @@ export function buildTools(cat) {
     { name: "remove_exercise", plan: plan && cat.targets.length > 0, description: "Take an exercise out of a session.", fields: { target: target(), from: FROM(), only_that_day: ONLY(), why: WHY() } },
     { name: "move_session", plan, description: "Put one session on another day, once. The rest of the plan stays where it is.", fields: { session: session(), day: DATE("The day to do it."), why: WHY() } },
     { name: "edit_session", plan, loose: true, description: "Change a session's name, length, how often it comes up or its weekdays. Fill in every value, including the ones that stay the same.",
-      fields: { session: session(), name: text(), minutes: whole(), per_fortnight: whole("0 = an optional extra."), days: DAYS(), from: FROM(), why: WHY() } },
+      fields: { session: session(), name: text(), minutes: whole(), per_week: number(OFTEN), days: DAYS(), from: FROM(), why: WHY() } },
     { name: "add_session", plan, loose: true, description: "Add a new session to the plan.", fields: { ...sessionShape(), from: FROM(), why: WHY() } },
     { name: "remove_session", plan, loose: true, description: "Take a whole session out of the plan.", fields: { session: session(), from: FROM(), why: WHY() } },
     { name: "set_stage", plan, loose: true, description: "Move a session that has stages on to another stage, or back.", fields: { session: session(), stage: whole("Its number in the list of stages."), why: WHY() } },
-    { name: "set_targets", plan, description: "New daily targets, or sessions a fortnight, for one phase. 0 = leave that one as it is.",
-      fields: { phase: one(cat.phases, "The [id] of the phase."), kcal: maybe(whole()), protein: maybe(whole("Grams.")), fat: maybe(whole("Grams.")), steps: maybe(whole()), sessions: maybe(whole("Sessions a fortnight.")), why: WHY() } },
+    { name: "set_targets", plan, description: "New daily targets, or sessions a week, for one phase. 0 = leave that one as it is.",
+      fields: { phase: one(cat.phases, "The [id] of the phase."), kcal: maybe(whole()), protein: maybe(whole("Grams.")), fat: maybe(whole("Grams.")), steps: maybe(whole()), sessions_a_week: maybe(number()), why: WHY() } },
     { name: "set_phases", plan, loose: true, description: "Change the phases themselves: their dates, names or order, or add or drop one. List every phase from the current one to the end of the plan, in order. Ones already over stay as they are. If only the numbers change, use set_targets.",
       fields: {
         starts_on: text("Only if the plan hasn't started and they want to move its start, as YYYY-MM-DD. Otherwise empty."),
-        phases: list(obj({ id: text("Its [id], or empty for a new one."), name: text(), ends_on: DATE("Its last day."), kcal: whole(), protein: whole("Grams."), fat: maybe(whole("Grams, or 0 to let the app work it out.")), steps: whole(), sessions: whole("A fortnight."), minimum: whole("Fewest sessions a fortnight."), aim: text("A few words.") })), why: WHY(),
+        phases: list(obj({ id: text("Its [id], or empty for a new one."), name: text(), ends_on: DATE("Its last day."), kcal: whole(), protein: whole("Grams."), fat: maybe(whole("Grams, or 0 to let the app work it out.")), steps: whole(), sessions_a_week: number(), fewest_a_week: number("The fewest that still counts as a good week."), aim: text("A few words.") })), why: WHY(),
       } },
     { name: "set_goal", plan, description: "Change what the plan is for.", fields: { goal: text("In their words, one or two sentences."), kg: maybe(number("Goal weight in kg. 0 if there isn't one.")), why: WHY() } },
     { name: "set_checkin", plan, description: "Add, change or remove a check-in date in the plan.", fields: { checkin: text("Its [id], or empty for a new one."), date: DATE("The day."), items: list(text(), "What to check, like Weigh in or 2 km row."), remove: yes("true to take it out."), why: WHY() } },
@@ -87,7 +88,7 @@ export function buildTools(cat) {
     { name: "build_plan", loose: true, description: "A whole new plan from scratch. Only when they've asked for one and you know enough to write it. To change a plan card they haven't answered yet, send the whole plan again with the change made.",
       fields: {
         name: text("Short."), goal: text("One or two sentences, in their words."), goal_kg: maybe(number("Goal weight in kg. 0 if there isn't one.")), starts_on: DATE("First day. A Monday works best."),
-        phases: list(obj({ name: text(), weeks: whole(), kcal: whole("A day."), protein: whole("Grams a day."), fat: maybe(whole("Grams a day, or 0 to let the app work it out.")), steps: whole("A day."), sessions: whole("Sessions a fortnight. What the sessions below add up to, or fewer."), minimum: whole("The fewest that still counts as a good fortnight."), aim: text("A few words.") }), "In order. Each starts when the one before ends."),
+        phases: list(obj({ name: text(), weeks: whole(), kcal: whole("A day."), protein: whole("Grams a day."), fat: maybe(whole("Grams a day, or 0 to let the app work it out.")), steps: whole("A day."), sessions_a_week: number("What the sessions below add up to in a week, or fewer."), fewest_a_week: number("The fewest that still counts as a good week."), aim: text("A few words.") }), "In order. Each starts when the one before ends."),
         sessions: list(obj(sessionShape())), checkins: list(obj({ week: whole("At the end of which week."), items: list(text()) })), rules: list(text(), "A few short rules, or none."),
       } },
     { name: "arrange_home", description: "Choose what their Today screen shows, and in what order.", fields: { show: list(one(cat.home?.length ? cat.home : HOME), "The [id]s to show, top to bottom. Anything left out is hidden."), why: WHY() } },
@@ -143,7 +144,7 @@ Food
 
 A new plan
 - First find out, one or two questions at a time: the goal, when it starts and how long it runs, days a week, time per session, kit, injuries, and what they love or hate. Don't ask for anything the data or their notes already tell you.
-- Then send the whole thing with build_plan, and say in a few sentences why it's built that way. Every weights session needs real exercises with sets and rep ranges. The sessions in a fortnight should add up to each phase's number, and the minimum should be about two thirds of it.
+- Then send the whole thing with build_plan, and say in a few sentences why it's built that way. Every weights session needs real exercises with sets and rep ranges. Weeks run Monday to Sunday. The sessions in a week should add up to each phase's number, and the minimum should be about two thirds of it.
 - Start from what they lift, eat and weigh now. To lose weight, plan on about 0.5% to 1% of bodyweight a week, with 1.6 to 2.2 g of protein per kg of bodyweight.
 
 Health

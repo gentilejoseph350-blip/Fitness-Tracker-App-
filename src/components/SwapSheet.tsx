@@ -1,5 +1,5 @@
 /* Swap or change an exercise, from a date you choose. Shows exactly what will happen
-   before anything changes; every change can be undone on the Plan screen. */
+   before anything changes; every change can be undone, straight away or later in Settings. */
 import { useState } from "react";
 import * as Store from "../data/store";
 import { Choice, Sheet, toast } from "./common";
@@ -35,7 +35,7 @@ export function SwapSheet({ session, item, add, into, onClose }: { session: stri
   const planThen = Store.planOn(from);
 
   const go = (b: ChangeBody) => {
-    try { Store.changePlan(b, from, when === "day" ? from : null); toast("Plan changed. You can undo it in Plan."); onClose(); }
+    try { const c = Store.changePlan(b, from, when === "day" ? from : null); toast(when === "day" ? "Changed for that day" : "Plan changed", () => Store.undoChange(c)); onClose(); }
     catch (err) { setError((err as Error).message); }
   };
   const remove = () => {

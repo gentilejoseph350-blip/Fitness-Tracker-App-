@@ -4,17 +4,25 @@
    exercises, check-ins by week. This works out the dates, ids and weight steps, and refuses
    anything that doesn't add up or isn't safe. Pure functions. */
 import { addDays, dayDate, isDate } from "./dates";
-import { daysText, newPlanProblem, oftenText, schemeText, type Exercise, type Load, type Phase, type Plan, type PlanItem, type PlanSession, type SessionType, type Unit } from "./plan";
+import { aWeek, daysText, newPlanProblem, oftenText, schemeText, type Exercise, type Load, type Phase, type Plan, type PlanItem, type PlanSession, type SessionType, type Unit } from "./plan";
 
 export interface SpecExercise { name: string; sets: number; min: number | null; max: number | null; unit: Unit; load: Load; per_side: boolean; note?: string }
-export interface SpecSession { name: string; kind: SessionType; minutes: number; per_fortnight: number; days: number[]; legs: boolean; where?: string; note?: string; exercises: SpecExercise[] }
+/** `per_week` can be a half: 2.5 is five in two weeks. Cards from before weekly plans said it for
+    two weeks instead, under the older names, and still have to work. */
+export interface SpecSession { name: string; kind: SessionType; minutes: number; per_week?: number; per_fortnight?: number; days: number[]; legs: boolean; where?: string; note?: string; exercises: SpecExercise[] }
 export interface PlanSpec {
   name: string; goal: string; goal_kg: number | null; starts_on: string;
-  phases: { name: string; weeks: number; kcal: number; protein: number; fat: number | null; steps: number; sessions: number; minimum: number; aim: string }[];
+  phases: ({ name: string; weeks: number; kcal: number; protein: number; fat: number | null; steps: number; aim: string } & SpecCount)[];
   sessions: SpecSession[];
   checkins: { week: number; items: string[] }[];
   rules: string[];
 }
+
+export interface SpecCount { sessions_a_week?: number; fewest_a_week?: number; sessions?: number; minimum?: number }
+/** How many in two weeks, which is how a plan keeps it (see lib/plan.ts). */
+const inTwo = (week: number | null | undefined, two: number | null | undefined) => (week != null ? Math.round(week * 2) : two || 0);
+export const timesInTwo = (x: Pick<SpecSession, "per_week" | "per_fortnight">) => inTwo(x.per_week, x.per_fortnight);
+export const countInTwo = (f: SpecCount) => { const target = inTwo(f.sessions_a_week, f.sessions); return { target, floor: Math.min(inTwo(f.fewest_a_week, f.minimum), target) }; };
 
 /** "Upper A (heavy)" → "upper-a-heavy", made different from any already taken. */
 export function slug(name: string, taken: Iterable<string> = []): string {
@@ -34,7 +42,7 @@ export function toSession(x: SpecSession, taken: Iterable<string> = []): PlanSes
   const items: PlanItem[] = [], days = Array.from(new Set(x.days)).sort();
   for (const e of x.exercises) items.push({ ...toExercise(e, x.legs), id: slug(e.name, items.map((i) => i.id)) });
   const where = x.where?.trim(), note = x.note?.trim();
-  return { key: slug(x.name, taken), name: x.name.trim(), type: x.kind, minutes: x.minutes, perBlock: x.per_fortnight, ...(days.length && days.length < 7 ? { days } : {}), ...(x.legs ? { legs: true } : {}), ...(where ? { where } : {}), ...(note ? { note } : {}), items };
+  return { key: slug(x.name, taken), name: x.name.trim(), type: x.kind, minutes: x.minutes, perBlock: timesInTwo(x), ...(days.length && days.length < 7 ? { days } : {}), ...(x.legs ? { legs: true } : {}), ...(where ? { where } : {}), ...(note ? { note } : {}), items };
 }
 
 export function buildPlan(p: PlanSpec, id: string): Plan {
@@ -42,7 +50,7 @@ export function buildPlan(p: PlanSpec, id: string): Plan {
   let from = p.starts_on;
   for (const f of p.phases) {
     const to = addDays(from, Math.max(1, Math.round(f.weeks)) * 7 - 1);
-    phases.push({ id: slug(f.name, phases.map((x) => x.id)), name: f.name.trim(), from, to, kcal: f.kcal, protein: f.protein, ...(f.fat ? { fat: f.fat } : {}), steps: f.steps, target: f.sessions, floor: Math.min(f.minimum, f.sessions), aim: f.aim.trim().replace(/\.$/, "") });
+    phases.push({ id: slug(f.name, phases.map((x) => x.id)), name: f.name.trim(), from, to, kcal: f.kcal, protein: f.protein, ...(f.fat ? { fat: f.fat } : {}), steps: f.steps, ...countInTwo(f), aim: f.aim.trim().replace(/\.$/, "") });
     from = addDays(to, 1);
   }
   for (const s of p.sessions) sessions.push(toSession(s, sessions.map((x) => x.key)));
@@ -65,7 +73,7 @@ export function specProblem(p: PlanSpec, today: string): string | null {
   if (!p.phases.length || !p.sessions.length) return "The plan needs at least one phase and one session.";
   if (p.phases.some((f) => !(f.weeks >= 1 && f.weeks <= 52)) || p.phases.reduce((n, f) => n + f.weeks, 0) > 104) return "The phases need to be from 1 to 52 weeks each.";
   if (p.phases.some((f) => f.fat && f.protein * 4 + f.fat * 9 > f.kcal)) return "In one phase, protein and fat add up to more than the calories.";
-  if (p.sessions.some((s) => !(s.minutes >= 5 && s.minutes <= 300) || !(s.per_fortnight >= 0 && s.per_fortnight <= 14) || s.days.some((d) => !(d >= 1 && d <= 7)))) return "One of the sessions has a number that doesn't look right.";
+  if (p.sessions.some((s) => !(s.minutes >= 5 && s.minutes <= 300) || !(timesInTwo(s) >= 0 && timesInTwo(s) <= 14) || s.days.some((d) => !(d >= 1 && d <= 7)))) return "One of the sessions has a number that doesn't look right.";
   return newPlanProblem(buildPlan(p, "00000000-0000-4000-8000-000000000000"));
 }
 
@@ -75,7 +83,7 @@ export function describePlan(plan: Plan): { lines: string[]; more: { title: stri
     lines: [
       plan.goal + (plan.goalKg ? " (" + plan.goalKg + " kg)" : ""),
       "Starts " + dayDate(plan.startsOn) + ", ends " + dayDate(plan.endsOn),
-      ...plan.phases.map((f) => f.name + ", " + dayDate(f.from) + " to " + dayDate(f.to) + ": " + f.kcal.toLocaleString("en-GB") + " kcal, " + f.protein + " g protein, " + f.steps.toLocaleString("en-GB") + " steps, " + f.target + " sessions a fortnight"),
+      ...plan.phases.map((f) => f.name + ", " + dayDate(f.from) + " to " + dayDate(f.to) + ": " + f.kcal.toLocaleString("en-GB") + " kcal, " + f.protein + " g protein, " + f.steps.toLocaleString("en-GB") + " steps, " + aWeek(f.target) + " sessions a week"),
     ],
     more: [
       ...plan.sessions.map((s) => ({ title: s.name + ", " + s.minutes + " min, " + oftenText(s.perBlock) + (s.days ? " (" + daysText(s.days) + ")" : ""), lines: s.items.length ? s.items.map((i) => i.name + ", " + schemeText(i)) : [s.note || "Log the time and how it felt."] })),

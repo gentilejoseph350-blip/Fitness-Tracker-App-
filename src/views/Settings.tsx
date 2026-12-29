@@ -4,6 +4,7 @@ import * as Api from "../data/coachApi";
 import * as Garmin from "../data/garmin";
 import { Backup } from "../components/Backup";
 import { Choice, ICONS, toast, useStore } from "../components/common";
+import { HomeSheet } from "../components/HomeSheet";
 import { MfpSheet } from "../components/MfpSheet";
 import { NewPlanSheet } from "../components/PlanSheets";
 import { PlanLoader } from "../components/PlanLoader";
@@ -21,6 +22,7 @@ export function SettingsView() {
   return (
     <div className="view">
       <header className="top"><a className="iconbtn" href="#/today" aria-label="Back to Today">{ICONS.back()}</a><div className="grow"><h1>Settings</h1></div></header>
+      <TodayScreen />
       <RestSettings />
       {!Store.needsUpdate() && <AboutYou />}
       <Backup />
@@ -34,10 +36,20 @@ export function SettingsView() {
   );
 }
 
+function TodayScreen() {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="panel"><h2>Today screen</h2><p className="dim">Choose what it shows, and in what order.</p>
+      <button className="btn wide" data-testid="arrange" onClick={() => setOpen(true)}>Change your Today screen</button>
+      {open && <HomeSheet onClose={() => setOpen(false)} />}
+    </section>
+  );
+}
 function YourPlan() {
   const [picking, setPicking] = useState(false), plan = Store.currentPlan()?.plan;
   return (
     <section className="panel"><h2>Training plan</h2><p>{plan ? "Using " + plan.name + "." : "No plan loaded yet."}</p>
+      {plan && <a className="btn wide" href="#/changes" data-testid="to-changes">Changes you've made</a>}
       {plan ? <button className="btn wide" onClick={() => setPicking(true)}>Start a new plan</button> : <PlanLoader />}
       <a className="btn wide" href="#/fresh" data-testid="start-fresh">Clear practice data</a>
       {picking && <NewPlanSheet onClose={() => setPicking(false)} />}

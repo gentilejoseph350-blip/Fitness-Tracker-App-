@@ -10,7 +10,7 @@ import { mealName, type FoodEntry } from "../data/tables";
 import { CHECKS, KINDS, pressureAverage, pressureNote, resultText } from "../lib/checkins";
 import { addDays, dayDate, daysBetween, longDate, todayDate, localDay } from "../lib/dates";
 import { amountText, foodKey, nice, pickOf, totals, WATER } from "../lib/food";
-import { blockOn, daysText, phaseOn, schemeText, snapshotOf, stageIndex, weekOn } from "../lib/plan";
+import { aWeek, daysText, oftenText, phaseOn, schemeText, snapshotOf, stageIndex, weekOf, weekOn } from "../lib/plan";
 import { bestBy, num, setsText, weekAverage } from "../lib/training";
 import { activityText, typeName } from "../lib/watch";
 import { describeAction, type ChatAction } from "./actions";
@@ -33,17 +33,17 @@ type Tag = (id: string) => string;
 function thePlan(L: string[], today: string, tag: Tag) {
   const plan = Store.planOn(today);
   if (!plan) { L.push("", "No training plan is loaded."); return; }
-  const f = phaseOn(plan, today), b = blockOn(plan, today), done = Store.finished();
+  const f = phaseOn(plan, today), b = weekOf(plan, today), done = Store.finished();
   L.push("", "## Plan: " + plan.name + " (" + plan.startsOn + " to " + plan.endsOn + ")", "Goal: " + plan.goal + (plan.goalKg ? " (goal weight " + plan.goalKg + " kg)" : ""));
   if (today < plan.startsOn) L.push("It hasn't started yet.");
   if (today > plan.endsOn) L.push("It has finished.");
   if (f && b) {
     L.push("Now: week " + weekOn(plan, today) + ", phase " + f.name + ". Aim: " + f.aim + ".",
-      "This block (" + b.from + " to " + b.to + "): " + done.filter((d) => d.date >= b.from && d.date <= b.to).length + " sessions done, target " + b.target + ", minimum " + b.floor + ".");
+      "This week (Monday " + b.from + " to Sunday " + b.to + "): " + done.filter((d) => d.date >= b.from && d.date <= b.to).length + " sessions done, target " + b.target + ", minimum " + b.floor + ".");
     const sg = Store.suggestion(today);
     if (sg) L.push("App's suggestion today: " + (plan.sessions.find((s) => s.key === sg.key)?.name || "nothing required") + ". " + sg.reason);
   }
-  L.push("Phases:", ...plan.phases.map((x) => "- " + x.name + tag(x.id) + " " + x.from + " to " + x.to + ": " + x.kcal + " kcal, " + x.protein + " g protein" + (x.fat ? ", " + x.fat + " g fat" : "") + ", " + x.steps + " steps, " + x.target + " sessions a fortnight (minimum " + x.floor + "). " + x.aim));
+  L.push("Phases:", ...plan.phases.map((x) => "- " + x.name + tag(x.id) + " " + x.from + " to " + x.to + ": " + x.kcal + " kcal, " + x.protein + " g protein" + (x.fat ? ", " + x.fat + " g fat" : "") + ", " + x.steps + " steps, " + aWeek(x.target) + " sessions a week (minimum " + aWeek(x.floor) + "). " + x.aim));
   const soon = plan.checkins.filter((c) => c.date >= addDays(today, -3)).slice(0, 5);
   if (soon.length) L.push("Check-ins: " + soon.map((c) => c.date + tag(c.id || "") + " " + c.items.join(", ")).join("; "));
   if (plan.rules.length) L.push("Rules: " + plan.rules.join(" "));
@@ -51,7 +51,7 @@ function thePlan(L: string[], today: string, tag: Tag) {
   L.push("", "## Sessions as planned today");
   for (const s of plan.sessions) {
     const snap = snapshotOf(plan, s.key, today)!, at = stageIndex(plan, s, today);
-    L.push("### " + s.name + tag(s.key) + ", " + s.minutes + " min, " + (s.perBlock ? s.perBlock + " a fortnight" : "optional") + ", " + daysText(s.days) + (s.cut ? " (cut down, just for today)" : ""));
+    L.push("### " + s.name + tag(s.key) + ", " + s.minutes + " min, " + oftenText(s.perBlock) + ", " + daysText(s.days) + (s.cut ? " (cut down, just for today)" : ""));
     if (s.stages?.length) L.push("Stages: " + s.stages.map((x, i) => i + 1 + " " + x.name + (i === at ? " (now)" : "")).join(", "));
     for (const i of snap.items) {
       const last = Store.lastTime(i.name, null, today);
