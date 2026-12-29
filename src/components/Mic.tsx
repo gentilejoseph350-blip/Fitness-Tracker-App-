@@ -70,7 +70,8 @@ export function NumBox({ read = spokenNumber, ...p }: Parameters<typeof NumInput
   const [words, setWords] = useState<string | null>(null), box = useRef<HTMLInputElement>(null);
   const take = (heard: string): boolean => { const n = read(heard); if (n != null) p.onChange(p.decimal === false ? n.split(".")[0] : n); return n != null; };
   const mic = useMic((heard, done) => { if (!take(heard) && done) toast("I didn't catch a number in that."); }, () => { flushSync(() => setWords("")); box.current?.focus(); toast("Now tap the mic on your keyboard."); });
-  useEffect(() => { if (mic.says) { toast(mic.says.length > 45 ? "The microphone isn't working here." : mic.says); mic.quiet(); } }, [mic.says]);
+  // No room for a sentence under a number box, so these go at the bottom of the screen.
+  useEffect(() => { if (mic.says) { toast(mic.says.length <= 45 ? mic.says : mic.on ? "Waiting for the microphone." : "Tap it again to use your keyboard's mic."); mic.quiet(); } }, [mic.says]);
   return (
     <span className="boxed">
       {words != null ? <input ref={box} className={p.className} value={words} placeholder="Say it" aria-label={p.ariaLabel} autoComplete="off" onChange={(e) => { setWords(e.target.value); take(e.target.value); }} onBlur={() => setWords(null)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }} />
@@ -99,9 +100,11 @@ export function useSay({ name, hint, fill, testId }: { name: string; hint: strin
   };
 }
 /** The same for a form whose boxes have names: "450 calories, 30 grams of protein". */
-export function SayFields({ name = "Say the numbers", hint, fields, onFill, testId }: { name?: string; hint: string; fields: (SaidField & { label: string })[]; onFill: (got: Record<string, string>) => void; testId?: string }) {
+export function SayFields({ name = "Say the numbers", hint, fields, read = spokenFields, onFill, testId }: {
+  name?: string; hint: string; fields: (SaidField & { label: string })[]; read?: typeof spokenFields; onFill: (got: Record<string, string>) => void; testId?: string;
+}) {
   const say = useSay({ name, hint, testId, fill: (heard, done) => {
-    const got = spokenFields(heard, fields), keys = Object.keys(got);
+    const got = read(heard, fields), keys = Object.keys(got);
     if (keys.length && done) onFill(got);
     return keys.length ? "Filled in " + fields.filter((f) => f.key in got).map((f) => f.label.toLowerCase() + " " + got[f.key]).join(", ") + ". Check it before you save." : null;
   } });
