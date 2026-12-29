@@ -6,7 +6,7 @@ import { Backup } from "../components/Backup";
 import { Choice, ICONS, toast, useStore } from "../components/common";
 import { HomeSheet } from "../components/HomeSheet";
 import { MfpSheet } from "../components/MfpSheet";
-import { TextBox } from "../components/Mic";
+import { FileBox } from "../components/FileBox";
 import { NewPlanSheet } from "../components/PlanSheets";
 import { PlanLoader } from "../components/PlanLoader";
 import { HERE } from "../data/phone";
@@ -104,7 +104,7 @@ function AboutYou() {
   return (
     <section className="panel"><h2>About you</h2>
       <label className="dim" htmlFor="about">Injuries, kit, likes and dislikes. The coach reads this.</label>
-      <TextBox id="about" failed={st?.state === "failed"} rows={4} value={text} testId="about-you" onChange={(t) => { setText(t); Store.setCoachNotes(t, 900); }} />
+      <FileBox what="what their coach should know: injuries, health, job, kit, and food they like or can't have" id="about" failed={st?.state === "failed"} rows={4} value={text} testId="about-you" onChange={(t) => { setText(t); Store.setCoachNotes(t, 900); }} />
     </section>
   );
 }

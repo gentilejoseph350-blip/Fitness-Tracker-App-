@@ -3,6 +3,7 @@
 import { useState } from "react";
 import * as Store from "../data/store";
 import { Choice, NumInput, Sheet, toast } from "./common";
+import { FileBox } from "./FileBox";
 import { NumBox, SayFields, TextBox } from "./Mic";
 import { PlanLoader } from "./PlanLoader";
 import { UpdateNeeded } from "./UpdateNeeded";
@@ -102,7 +103,7 @@ export function GoalSheet({ onClose }: { onClose: () => void }) {
   return (
     <PlanSheet title="Your goal" onClose={onClose}>
       <label className="label" htmlFor="goal-text">In your own words</label>
-      <TextBox id="goal-text" rows={3} maxLength={400} value={goal} testId="goal-text" onChange={setGoal} />
+      <FileBox what="their goal, in a sentence or two" id="goal-text" rows={3} maxLength={400} value={goal} testId="goal-text" onChange={setGoal} />
       <label className="inline"><span>Goal weight<span className="dim">kg, drawn on your weight chart</span></span><NumBox className="field num" value={kg} onChange={setKg} read={spokenWeight} testId="goal-kg" /></label>
       {error}
       <button className="btn primary wide" onClick={save} data-testid="goal-save">Save goal</button>
@@ -125,7 +126,7 @@ export function CheckInEditor({ checkin, onClose }: { checkin?: PlannedCheckIn; 
       <label className="label" htmlFor="ci-date">Date</label>
       <input id="ci-date" type="date" className="field" value={date} min={plan.startsOn} max={plan.endsOn} data-testid="ci-date" onChange={(e) => setDate(e.target.value || date)} />
       <label className="label" htmlFor="ci-items">What to check, one per line</label>
-      <TextBox id="ci-items" rows={5} lines value={text} placeholder={"InBody\n2 km row\nBlood pressure"} testId="ci-items" onChange={setText} />
+      <FileBox what="what gets measured at a check-in, one a line" id="ci-items" rows={5} lines value={text} placeholder={"InBody\n2 km row\nBlood pressure"} testId="ci-items" onChange={setText} />
       {error}
       <button className="btn primary wide" onClick={save} data-testid="ci-save">{checkin ? "Save check-in" : "Add it"}</button>
       {checkin && <button className="btn danger wide" onClick={() => { if (confirm("Take the check-in on " + dayDate(checkin.date) + " out of your plan? Results you've filled in stay. You can undo this.")) change({ kind: "remove_checkin", payload: { id } }, "Check-in removed"); }}>Remove this check-in</button>}
@@ -140,7 +141,7 @@ export function RulesSheet({ onClose }: { onClose: () => void }) {
   return (
     <PlanSheet title="Your rules" onClose={onClose}>
       <label className="label" htmlFor="rules">One per line</label>
-      <TextBox id="rules" rows={8} lines value={text} testId="rules-text" onChange={setText} />
+      <FileBox what="the rules their training plan follows, one a line" id="rules" rows={8} lines value={text} testId="rules-text" onChange={setText} />
       {error}
       <button className="btn primary wide" data-testid="rules-save" onClick={() => { if (lines(text).join("\n") === was.join("\n")) onClose(); else change({ kind: "set_rules", payload: { rules: lines(text) } }, "Rules changed"); }}>Save rules</button>
     </PlanSheet>

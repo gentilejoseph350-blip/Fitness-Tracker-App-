@@ -1,5 +1,6 @@
-/* Bringing in what you logged in MyFitnessPal, from the file it gives you. */
-import { useRef, useState } from "react";
+/* Bringing in what you logged in MyFitnessPal, from the file it gives you. Any spreadsheet with
+   dates and weights, or dates and calories, works too. */
+import { useEffect, useRef, useState } from "react";
 import * as Store from "../data/store";
 import { deleteWhere } from "../data/db";
 import { mealName, type FoodEntry } from "../data/tables";
@@ -11,7 +12,8 @@ import { Choice, Sheet, toast } from "./common";
 const fullDate = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const count = (n: number, one: string, many: string) => n.toLocaleString("en-GB") + " " + (n === 1 ? one : many);
 
-export function MfpSheet({ onClose }: { onClose: () => void }) {
+/** `file` = one that's already been picked, such as in the coach's chat. */
+export function MfpSheet({ file: given, onClose }: { file?: File; onClose: () => void }) {
   const file = useRef<HTMLInputElement>(null);
   const [got, setGot] = useState<MfpFile | null>(null), [unit, setUnit] = useState<"kg" | "lb">("kg"), [say, setSay] = useState(""), [busy, setBusy] = useState(false);
   const here = Store.rows("food"), before = here.filter((e) => e.source === "mfp").length;
@@ -25,6 +27,7 @@ export function MfpSheet({ onClose }: { onClose: () => void }) {
     setSay("Reading…"); setGot(null);
     try { const x = await readMfp(f); setGot(x); setUnit(likelyUnit(x.weights, Store.bodyweightOn(todayDate()))); setSay(""); } catch (e) { setSay((e as Error).message); }
   };
+  useEffect(() => { void choose(given); }, [given]);
   const bring = async () => {
     setBusy(true); setSay("");
     try {
@@ -42,8 +45,8 @@ export function MfpSheet({ onClose }: { onClose: () => void }) {
     try { await deleteWhere("food_entries", { source: "mfp" }); await Store.refresh(); setSay("Removed."); } catch (e) { setSay("Couldn't remove them: " + friendlyError(e)); } finally { setBusy(false); }
   };
   return (
-    <Sheet title="Import from MyFitnessPal" onClose={onClose}>
-      {!got && <><p>On the MyFitnessPal website, open Reports, then Export data. It emails you a zip file. Choose that file here.</p>
+    <Sheet title={given ? "Food and weight from a file" : "Import from MyFitnessPal"} onClose={onClose}>
+      {!got && !given && <><p>On the MyFitnessPal website, open Reports, then Export data. It emails you a zip file. Choose that file here.</p>
         <p className="dim">MyFitnessPal only gives this to Premium members, and it only has a total for each meal, not each food. It isn't worth paying for just to do this.</p></>}
       <input ref={file} type="file" accept=".zip,.csv,application/zip,text/csv" hidden data-testid="mfp-file" onChange={(e) => { void choose(e.target.files?.[0]); e.target.value = ""; }} />
       {got && <div className="outcome" data-testid="mfp-preview">

@@ -29,7 +29,7 @@ export function readSheet(text: string): MfpFile {
       by.set(day + m, was ? { ...x, kcal: was.kcal + x.kcal, protein: add(was.protein, x.protein), carbs: add(was.carbs, x.carbs), fat: add(was.fat, x.fat) } : x);
     });
     out.meals = Array.from(by.values());
-  } else if (weight >= 0) {
+  } else if (weight >= 0 && column(head, /^(exercise|reps?|sets?|set order|workout|distance)\b/i) < 0) {   // in a lifting log it's the bar's weight, not yours
     const by = new Map<string, number>();
     rows.forEach((r, i) => { const n = cellNumber(r[weight]); if (dates[i] && n && n > 20 && n < 1000) by.set(dates[i]!, n); });
     out.weights = Array.from(by, ([d, w]) => ({ date: d, weight: w }));

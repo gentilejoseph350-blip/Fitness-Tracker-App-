@@ -45,8 +45,8 @@ export function MicButton({ mic, label = "Say it instead of typing", testId }: {
 type Box = HTMLInputElement & HTMLTextAreaElement;
 /** A box for words, with a microphone in it. With `rows` it's a bigger one, and what you say is
     added to what's there (as a new line each time, with `lines`). Without, it takes its place. */
-export function TextBox({ value, onChange, rows, lines, id, label, testId, placeholder, maxLength, failed, search }: {
-  value: string; onChange: (text: string) => void; rows?: number; lines?: boolean; id?: string; label?: string; testId?: string; placeholder?: string; maxLength?: number; failed?: boolean; search?: boolean;
+export function TextBox({ value, onChange, rows, lines, id, label, testId, placeholder, maxLength, failed, search, extra }: {
+  value: string; onChange: (text: string) => void; rows?: number; lines?: boolean; id?: string; label?: string; testId?: string; placeholder?: string; maxLength?: number; failed?: boolean; search?: boolean; /** Another button in the box, under the microphone. */ extra?: ReactNode;
 }) {
   const box = useRef<Box>(null), was = useRef("");
   const mic = useMic((heard) => {
@@ -57,7 +57,7 @@ export function TextBox({ value, onChange, rows, lines, id, label, testId, place
   return (
     <span className={"boxed" + (rows ? " tall" : "")}>
       {rows ? <textarea rows={rows} {...props} /> : <input autoComplete="off" {...(search ? { type: "search", enterKeyHint: "search" as const, autoCorrect: "off" } : {})} {...props} />}
-      <MicButton mic={{ ...mic, tap: () => { if (!mic.on) was.current = value; mic.tap(); } }} />
+      <MicButton mic={{ ...mic, tap: () => { if (!mic.on) was.current = value; mic.tap(); } }} />{extra}
       {mic.says && <span className="says" role="status">{mic.says}</span>}
     </span>
   );

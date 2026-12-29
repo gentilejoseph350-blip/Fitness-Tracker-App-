@@ -4,9 +4,11 @@ import * as Api from "../data/coachApi";
 import { latestReview, reviewFor } from "../data/review";
 import { ICONS, toast, useStore } from "../components/common";
 import { actionProblem, carryOut, describeAction, takeBack, turnDown, type ChatAction } from "../coach/actions";
+import { useAttach } from "../components/Attach";
 import { useMic } from "../components/Mic";
 import { canSpeak, hush, say, wakeVoice } from "../coach/voice";
 import { todayDate } from "../lib/dates";
+import { splitNote } from "../lib/files";
 
 const IDEAS = ["Bench 80 for 3 sets of 8, last set was a grind", "I had a chicken wrap and a flat white", "Back squats are hurting my knee", "I've only got 30 minutes today", "Build me a new plan from scratch"];
 /** One tap under the conversation. The ones ending in … fill the box for you to finish. */
@@ -26,7 +28,7 @@ export function CoachView({ start }: { start: string }) {
   useStore();
   useSyncExternalStore(Api.subscribe, Api.getTick);
   const [text, setText] = useState(() => (start === "plan" ? "Help me build a new plan. " : start === "pain" ? sorePoint() : start.startsWith("say:") ? start.slice(4) : "")), [shown, setShown] = useState(PAGE);
-  const box = useRef<HTMLTextAreaElement>(null), mic = useMic(setText, () => { box.current?.focus(); toast("Now tap the mic on your keyboard."); });
+  const box = useRef<HTMLTextAreaElement>(null), attach = useAttach(), mic = useMic(setText, () => { box.current?.focus(); toast("Now tap the mic on your keyboard."); });
   const blocked = Store.needsUpdate();
   useEffect(() => { if (!blocked) void Api.checkStatus(); }, [blocked]);
   useEffect(() => hush, []);   // leaving the screen stops it reading out
@@ -55,13 +57,13 @@ export function CoachView({ start }: { start: string }) {
   const waiting = last?.role === "user" && !sending, today = todayDate();
   const open = Store.workoutsNewestFirst().find((w) => w.date === today && !w.completed && !w.legacy && w.sessionKey && Store.hasContent(w));
   const send = (t: string) => {
-    if (!t.trim() || sending) return;
+    if ((!t.trim() && !attach.files.length) || sending || attach.busy) return;
     hush();
     if (Store.prefs().speak) wakeVoice();
-    Api.send(t); setText(""); mic.quiet();
+    Api.send(t, attach.files); setText(""); attach.clear(); mic.quiet();
   };
   const quick = (q: (typeof QUICK)[number]) => { if (!q.finish) return send(q.text); setText(q.text); box.current?.focus(); };
-  const speak = Store.prefs().speak, showMic = mic.shown && (mic.on || !text.trim());
+  const speak = Store.prefs().speak, showMic = mic.shown && (mic.on || (!text.trim() && !attach.files.length));
   const pct = status.state === "ready" && status.limit ? Math.min(100, Math.round(status.spent / status.limit * 100)) : null;
 
   return (
@@ -70,22 +72,23 @@ export function CoachView({ start }: { start: string }) {
         {canSpeak && !Store.needsStage1() && <button className="iconbtn" aria-pressed={speak} aria-label="Read replies out loud" data-testid="speak" onClick={() => { if (speak) hush(); else wakeVoice(); Store.setPrefs({ speak: !speak }); toast(speak ? "Replies won't be read out" : "Replies will be read out"); }}>{speak ? ICONS.sound() : ICONS.mute()}</button>}
         {open && <a className="btn small" href={"#/session/" + encodeURIComponent(open.sessionKey!)} data-testid="back-to-session">Back to {open.title}</a>}</header>
       {status.state === "problem" && <p className="outcome bad" role="alert">{status.message} <button className="link" onClick={() => void Api.checkStatus()}>Try again</button></p>}
-      {!messages.length && <div className="ideas"><p>Tell me what you did or ate, ask about your training, or say what isn't working. Nothing is saved until you confirm it, and you can undo it.</p>
+      {!messages.length && <div className="ideas"><p>Tell me what you did or ate, ask about your training, or say what isn't working. The paperclip sends a photo, screenshot, PDF or export.</p><p>Nothing is saved until you confirm it, and you can undo it.</p>
         {IDEAS.map((i) => <button key={i} className="alt" onClick={() => { setText(i); box.current?.focus(); }}>{i}</button>)}</div>}
       {messages.length > shown && <button className="btn quiet" onClick={() => setShown(shown + PAGE)}>Show earlier messages</button>}
       <div className="talk" aria-live="polite">
         {messages.slice(-shown).map((m) => <Message key={m.id} m={m} />)}
-        {sending && <p className="bubble them thinking">{Api.isBuilding() ? "Working on your plan. This can take a minute or two, so keep the app open." : "Thinking…"}</p>}
+        {sending && <p className="bubble them thinking">{Api.isBuilding() ? "Working on your plan. This can take a minute or two, so keep the app open." : Api.lookingAt() ? "Looking through " + Api.lookingAt() + "…" : last && Api.filesOf(last.id).length ? "Reading what you sent…" : "Thinking…"}</p>}
         {waiting && <p className="outcome bad" role="alert">{problem || "That message didn't get a reply."} <button className="link" onClick={() => void Api.ask()}>Ask again</button></p>}
       </div>
       <form className="composer" onSubmit={(e) => { e.preventDefault(); send(text); }}>
-        {messages.length > 0 && !text && !mic.on && !sending && <div className="chips" role="group" aria-label="Quick questions">{QUICK.map((q) => <button type="button" key={q.name} onClick={() => quick(q)}>{q.name}</button>)}</div>}
-        {mic.says && <p className="dim" role="status">{mic.says}</p>}
-        <textarea ref={box} className="field" rows={Math.min(5, text.split("\n").length + Math.floor(text.length / 42))} value={text} maxLength={5000} placeholder={mic.on ? "Listening…" : "Message your coach"} aria-label="Message your coach" data-testid="coach-input"
-          onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && matchMedia("(hover: hover)").matches) { e.preventDefault(); send(text); } }} />
+        {messages.length > 0 && !text && !mic.on && !sending && !attach.row && <div className="chips" role="group" aria-label="Quick questions">{QUICK.map((q) => <button type="button" key={q.name} onClick={() => quick(q)}>{q.name}</button>)}</div>}
+        {(attach.says || mic.says) && <p className="dim" role="status">{attach.says || mic.says}</p>}
+        {attach.row}{attach.button}{attach.rest}
+        <textarea ref={box} className="field" rows={Math.min(5, text.split("\n").length + Math.floor(text.length / 42))} value={text} maxLength={5000} placeholder={mic.on ? "Listening…" : attach.files.length ? "Say what it is, if you like" : "Message your coach"} aria-label="Message your coach" data-testid="coach-input"
+          onChange={(e) => setText(e.target.value)} onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); void attach.add(f); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && matchMedia("(hover: hover)").matches) { e.preventDefault(); send(text); } }} />
         {/* The keys matter: without them React turns the one button into the other, and the tap that stops the mic also sends. */}
         {showMic ? <button key="mic" type="button" className={"sendbtn " + (mic.on ? "hearing" : "mic")} aria-label={mic.on ? "Stop listening" : "Speak your message"} aria-pressed={mic.on} disabled={sending} data-testid="mic" onClick={mic.tap}>{mic.on ? ICONS.stop() : ICONS.mic()}</button>
-          : <button key="send" className="sendbtn" aria-label="Send" disabled={!text.trim() || sending} data-testid="coach-send">{ICONS.send()}</button>}
+          : <button key="send" className="sendbtn" aria-label="Send" disabled={(!text.trim() && !attach.files.length) || sending || attach.busy} data-testid="coach-send">{ICONS.send()}</button>}
       </form>
     </div>
   );
@@ -99,8 +102,10 @@ function Message({ m }: { m: Store.ChatMessage }) {
     Store.saveChatMessage(m);
     if (bad) toast(bad);
   };
+  const { words, files } = m.role === "user" ? splitNote(m.text) : { words: m.text, files: "" }, pictures = files ? Api.filesOf(m.id).filter((f) => f.url) : [];
   return <>
-    {m.text && <p className={"bubble " + (m.role === "user" ? "me" : "them")}>{m.text}</p>}
+    {files && <p className="sentfiles" data-testid="sent-files">{pictures.map((f) => <img key={f.id} src={f.url} alt="A photo you sent" />)}<span>{ICONS.attach()}{files}</span></p>}
+    {words && <p className={"bubble " + (m.role === "user" ? "me" : "them")}>{words}</p>}
     {m.actions.map((a) => <Card key={a.id} m={m} a={a} />)}
     {ready.length > 1 && <button className="btn primary wide" data-testid="confirm-all" onClick={all}>Confirm all {ready.length}</button>}
   </>;

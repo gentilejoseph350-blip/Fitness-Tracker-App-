@@ -3,7 +3,8 @@ import * as Store from "../data/store";
 import * as Garmin from "../data/garmin";
 import { Choice, goBack, ICONS, NumInput, tie, toast, useStore } from "../components/common";
 import { HowToButton } from "../components/HowTo";
-import { NumBox, TextBox, useSay } from "../components/Mic";
+import { FileBox } from "../components/FileBox";
+import { NumBox, useSay } from "../components/Mic";
 import { QuickSwap } from "../components/QuickSwap";
 import { SwapSheet } from "../components/SwapSheet";
 import { ShortSheet } from "../components/PlanSheets";
@@ -75,7 +76,7 @@ export function SessionView({ id }: { id: string }) {
         {Store.hasContent(w) && <label className="inline"><span>Date</span>
           <input type="date" className="field date" value={w.date} min={extra || w.date < (Store.currentPlan()?.plan.startsOn || "") ? undefined : Store.currentPlan()?.plan.startsOn} max={w.date > today ? w.date : today} data-testid="session-date" onChange={(e) => { if (e.target.value) Store.editWorkout(w, { date: e.target.value }, TYPE_DELAY); }} /></label>}
         <label className="label" htmlFor="notes">Notes</label>
-        <TextBox id="notes" rows={3} failed={Store.queue.keyState(Store.workoutSaveKey(w))?.state === "failed"} placeholder="Anything worth remembering" value={w.notes} testId="notes" onChange={(notes) => Store.editWorkout(w, { notes }, TYPE_DELAY)} />
+        <FileBox what="notes on one training session, such as a class's workout written on a whiteboard" id="notes" rows={3} failed={Store.queue.keyState(Store.workoutSaveKey(w))?.state === "failed"} placeholder="Anything worth remembering" value={w.notes} testId="notes" onChange={(notes) => Store.editWorkout(w, { notes }, TYPE_DELAY)} />
       </section>
       {Store.workout(w.key) && <button className="btn danger wide" data-testid="delete-session" onClick={() => { if (askToDelete(w)) { Rest.stop(); goBack(); } }}>Delete this session</button>}
       <div className="finish"><RestTimer />{!w.completed ? <button className="btn primary wide big" data-testid="toggle-done" onClick={finish}>Finish session</button>

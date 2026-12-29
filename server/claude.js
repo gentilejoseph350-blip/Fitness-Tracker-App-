@@ -26,8 +26,10 @@ const refused = new Set();   // shapes Claude has turned down since this server 
     its pictures and PDFs could count for. Returns { msg, cost } or { no: the answer to send }. */
 export async function askClaude({ cfg, db, spent }, ask, { mediaTokens = 0, timeout = 50000 } = {}) {
   const words = JSON.stringify([ask.system, ask.tools, ask.messages], (k, v) => (k === "data" ? undefined : v)).length;
-  const hold = await db.rpc("chat_reserve", { p_micros: worstCaseMicros(cfg.price, words, ask.max_tokens, mediaTokens), p_cap_micros: Math.round(cfg.limitUsd * 1e6), p_model: cfg.model });
+  const cap = Math.round(cfg.limitUsd * 1e6), most = (media) => worstCaseMicros(cfg.price, words, ask.max_tokens, media);
+  const hold = await db.rpc("chat_reserve", { p_micros: most(mediaTokens), p_cap_micros: cap, p_model: cfg.model });
   if (hold.error) return { no: dbProblem(hold.error) };
+  if (!hold.data && mediaTokens && spent + most(0) <= cap) return { no: fail(429, "daily_limit", "There isn't enough left of today's coach limit to read that. Send fewer pages or photos, or try again after midnight.") };
   if (!hold.data) return { no: fail(429, "daily_limit", "That's today's coach limit reached ($" + cfg.limitUsd.toFixed(2) + "). It resets at midnight. You can still log everything by hand.") };
   const settle = (micros, u = {}) => db.rpc("chat_settle", { p_id: hold.data, p_micros: micros, p_in: u.input_tokens || 0, p_out: u.output_tokens || 0 });
 

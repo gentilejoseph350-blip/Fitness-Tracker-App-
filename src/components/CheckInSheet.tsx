@@ -1,6 +1,6 @@
-/* Fill in a check-in result: body scan, row, swim test, blood pressure or sleep. A body scan
-   can be filled in from a photo, a PDF or an InBody file, and you check it before it saves. */
-import { useRef, useState } from "react";
+/* Fill in a check-in result: body scan, row, swim test, blood pressure or sleep. Any of them can
+   be read off a photo, a screenshot or a PDF (or an InBody file), and you check it before it saves. */
+import { useEffect, useRef, useState } from "react";
 import * as Store from "../data/store";
 import { read } from "../data/coachApi";
 import { Choice, ICONS, Sheet } from "./common";
@@ -8,7 +8,7 @@ import { SayFields, TextBox } from "./Mic";
 import { UpdateNeeded } from "./UpdateNeeded";
 import { spokenFields, spokenHours } from "../lib/spoken";
 import { readScanCsv, scanDoubt, typedFrom, type ScanRow } from "../lib/bodyscan";
-import { CHECKS, KINDS, PRESSURE_ADVICE, pressureLevel, readResult, resultText, type CheckKind } from "../lib/checkins";
+import { CHECKS, KINDS, PRESSURE_ADVICE, pressureLevel, readResult, resultText, timeText, type CheckKind } from "../lib/checkins";
 import { dayDate, isDate, todayDate } from "../lib/dates";
 import { shrink } from "../lib/image";
 
@@ -23,10 +23,13 @@ const NEVER = /(?!)/, WORDS: Record<string, RegExp> = { weight_kg: /\bweigh[ts]?
 const HINTS: Record<CheckKind, string> = { body_scan: "weight 82.4, body fat 22, muscle 36", row: "2000 metres in 7 minutes 42", swim_test: "200 metres", blood_pressure: "120 over 80, pulse 62", sleep: "7 and a half hours" };
 /** Sleep is said as hours and minutes, and goes in one box. */
 const slept: typeof spokenFields = (heard) => { const h = spokenHours(heard); return (h ? { hours: h } : {}) as Record<string, string>; };
+/** What to look for on a photo of anything but a scan. */
+const WANTED: Record<CheckKind, string> = { body_scan: "", row: "a row, as distance and time", swim_test: "a swim, as how far without stopping and the time", blood_pressure: "a blood pressure reading", sleep: "one night's sleep, as hours asleep" };
 const blank = (k: CheckKind): Record<string, string> => (k === "row" ? { metres: "2000" } : {});
 const PDF_LIMIT = 3.1e6;
 
-export function CheckInSheet({ kind: start, onClose }: { kind?: CheckKind; onClose: () => void }) {
+/** `file` = one that's already been picked, such as in the coach's chat. */
+export function CheckInSheet({ kind: start, file: given, onClose }: { kind?: CheckKind; file?: File; onClose: () => void }) {
   const today = todayDate();
   const [kind, setKind] = useState<CheckKind>(start || "body_scan"), [date, setDate] = useState(today), [typed, setTyped] = useState(blank(kind)), [note, setNote] = useState("");
   const [problem, setProblem] = useState<string | null>(null), [saved, setSaved] = useState<Record<string, number> | null>(null);
@@ -55,14 +58,16 @@ export function CheckInSheet({ kind: start, onClose }: { kind?: CheckKind; onClo
         return;
       }
       if (pdf && f.size > PDF_LIMIT) throw new Error("That PDF is over 3 MB, which is too big to send. Take a photo of the sheet instead.");
-      const r = await read("scan", [pdf ? f.slice(0, f.size, "application/pdf") : (await shrink(f, 1600, 0.85)).blob]), got = typedFrom(r);
-      if (!r.found || !Object.keys(got).length) throw new Error("No body scan figures could be read from that. Try a sharper photo with the whole sheet in it, or type them in.");
+      const blob = pdf ? f.slice(0, f.size, "application/pdf") : (await shrink(f, 1600, 0.85)).blob, r = scan ? await read("scan", [blob]) : await read("result", [blob], WANTED[kind]);
+      const got = scan ? typedFrom(r) : Object.fromEntries(c.fields.flatMap((x) => { const n = r[x.key]; return typeof n === "number" && isFinite(n) && n > 0 ? [[x.key, x.time ? timeText(n) : String(Math.round(x.whole ? n : n * 100) / (x.whole ? 1 : 100))]] : []; }));
+      if (!r.found || !Object.keys(got).length) throw new Error(scan ? "No body scan figures could be read from that. Try a sharper photo with the whole sheet in it, or type them in." : "There's no " + c.name.toLowerCase() + " in that photo that could be read. Try a sharper one, or type it in.");
       setTyped(got);
       const day = isDate(r.date) && r.date <= today ? r.date : null;
       if (day) setDate(day);
-      setFrom("Read from your " + (pdf ? "PDF" : "photo") + ". Check every number against the sheet before you save." + (r.converted ? " It was in pounds, so the weights have been converted." : "") + (day ? "" : " The date couldn't be read, so check that too."));
+      setFrom("Read from your " + (pdf ? "PDF" : "photo") + ". Check every number against " + (scan ? "the sheet" : "it") + " before you save." + (r.converted ? " It was in pounds, so the weights have been converted." : "") + (day ? "" : " The date couldn't be read, so check that too."));
     } catch (e) { setProblem((e as Error).message); } finally { setBusy(false); }
   };
+  useEffect(() => { void open(given); }, [given]);
 
   if (Store.needsStage1()) return <Sheet title="Check-in result" onClose={onClose}><UpdateNeeded /></Sheet>;
   if (many) return <ManyScans scans={many} words={from} onClose={onClose} />;
@@ -82,10 +87,8 @@ export function CheckInSheet({ kind: start, onClose }: { kind?: CheckKind; onClo
   return (
     <Sheet title={start ? c.name : "Check-in result"} onClose={onClose}>
       {!start && <div className="two-by-two"><Choice label="What did you measure?" value={kind} options={KINDS.map((k) => ({ v: k, text: CHECKS[k].name }))} onChange={choose} /></div>}
-      {scan && <>
-        <input ref={file} type="file" accept="image/*,application/pdf,.pdf,.csv,text/csv" hidden data-testid="scan-file" onChange={(e) => { void open(e.target.files?.[0]); e.target.value = ""; }} />
-        <button className={"btn wide withicon center" + (from ? "" : " primary")} disabled={busy} data-testid="scan-read" onClick={() => file.current?.click()}>{ICONS.camera()}{busy ? "Reading…" : from ? "Read a different one" : "Read it from a photo, PDF or CSV"}</button>
-      </>}
+      <input ref={file} type="file" accept={"image/*,application/pdf,.pdf" + (scan ? ",.csv,text/csv" : "")} hidden data-testid="scan-file" onChange={(e) => { void open(e.target.files?.[0]); e.target.value = ""; }} />
+      <button className={"btn wide withicon center" + (from || !scan ? "" : " primary")} disabled={busy} data-testid="scan-read" onClick={() => file.current?.click()}>{ICONS.camera()}{busy ? "Reading…" : from ? "Read a different one" : scan ? "Read it from a photo, PDF or CSV" : "Read it from a photo"}</button>
       {from ? <p className="outcome" role="status" data-testid="scan-from">{from}</p> : <p className="dim">{scan ? "Or type the figures in. Leave out any the sheet doesn't show. A photo or PDF goes to Claude to be read and isn't kept." : c.hint}</p>}
       <SayFields key={kind} hint={HINTS[kind]} testId="check-say" read={kind === "sleep" ? slept : undefined} fields={c.fields.map((f) => ({ key: f.key, label: f.label, time: f.time, words: WORDS[f.key] || NEVER }))}
         onFill={(got) => { setTyped({ ...typed, ...got, ...(got.metres && c.fields[0].whole ? { metres: got.metres.split(".")[0] } : {}) }); setProblem(null); }} />

@@ -1,18 +1,23 @@
 /* context.ts — what the coach is told with each message, and the same facts for "Copy progress
-   for Claude". Plain text, newest first, kept short: it's sent (and paid for) every time. */
+   for Claude". Plain text, newest first. It's sent (and paid for) every time, so recent things
+   are in full and older ones in brief. But nothing is left out altogether: every exercise you've
+   ever logged has a line, so does every session, and the detail behind them can be looked up
+   (see lookup.ts). */
 import * as Garmin from "../data/garmin";
 import * as Review from "../data/review";
 import * as Store from "../data/store";
-import { daysIn, metric, METRICS, stuckLifts, usual } from "../data/figures";
+import { todaysCall } from "../data/call";
+import { aimIn, averageOf, daysIn, firstDay, foodIn, liftedIn, metric, METRICS, minutesIn, musclesIn, periodOf, sessionsIn, stuckLifts, usual } from "../data/figures";
 import { foodOn, targetsOn } from "../data/foodList";
 import { homeParts } from "../data/home";
 import { mealName, type FoodEntry } from "../data/tables";
 import { CHECKS, KINDS, pressureAverage, pressureNote, resultText } from "../lib/checkins";
-import { addDays, dayDate, daysBetween, longDate, todayDate, localDay } from "../lib/dates";
+import { addDays, dayDate, longDate, mondayOf, todayDate, localDay } from "../lib/dates";
+import { MUSCLES, MUSCLE_IDS, setsWord } from "../lib/exercises";
 import { amountText, foodKey, nice, pickOf, totals, WATER } from "../lib/food";
-import { aWeek, daysText, oftenText, phaseOn, schemeText, snapshotOf, stageIndex, weekOf, weekOn } from "../lib/plan";
-import { bestBy, num, setsText, weekAverage } from "../lib/training";
-import { activityText, typeName } from "../lib/watch";
+import { aWeek, daysText, oftenText, phaseOn, schemeText, snapshotOf, stageIndex, weekOf, weekOn, type Load } from "../lib/plan";
+import { bestBy, num, setsText, weekAverage, type LoggedSet } from "../lib/training";
+import { activityText, typeName, type DayFigures } from "../lib/watch";
 import { describeAction, type ChatAction } from "./actions";
 
 /** The exact ids the coach may point at, so it can't make up a session. */
@@ -29,6 +34,12 @@ export function buildCatalogue(): Catalogue {
 
 /** Ids go in [square brackets], and only when the coach needs them. */
 type Tag = (id: string) => string;
+/** As many lines as there's room for, then how many didn't fit. */
+export function fit(lines: string[], room: number, left: (n: number) => string): string[] {
+  let size = 0, i = 0;
+  while (i < lines.length && size + lines[i].length < room) size += lines[i++].length + 1;
+  return i < lines.length ? [...lines.slice(0, i), left(lines.length - i)] : lines;
+}
 
 function thePlan(L: string[], today: string, tag: Tag) {
   const plan = Store.planOn(today);
@@ -64,7 +75,7 @@ function thePlan(L: string[], today: string, tag: Tag) {
   if (moved.length) L.push("Moved: " + moved.map((m) => (plan.sessions.find((x) => x.key === m.key)?.name || m.key) + " to " + m.day).join(", "));
 }
 
-const foodLine = (e: FoodEntry) => e.name + (e.amount ? ", " + amountText(e.amount, e.unit) : "") + " (" + e.kcal + " kcal, " + (e.protein == null ? "?" : Math.round(e.protein)) + " g protein" + (e.estimated ? ", estimate" : "") + ")";
+export const foodLine = (e: FoodEntry) => e.name + (e.amount ? ", " + amountText(e.amount, e.unit) : "") + " (" + e.kcal + " kcal, " + (e.protein == null ? "?" : Math.round(e.protein)) + " g protein" + (e.estimated ? ", estimate" : "") + ")";
 function theFood(L: string[], today: string, tag: Tag) {
   if (Store.needsStage2()) return;
   const t = targetsOn(today), eaten = foodOn(today), sum = totals(eaten);
@@ -83,6 +94,10 @@ function theFood(L: string[], today: string, tag: Tag) {
   if (saved.length) L.push("Saved foods:", ...saved.map((f) => { const p = pickOf(f); return "- " + f.name + (f.brand ? " (" + f.brand + ")" : "") + tag("f:" + f.id.slice(0, 6)) + " per " + nice(f.per) + " " + f.unit + ": " + f.kcal + " kcal, " + (f.protein ?? "?") + " g protein" + (p.serving ? "; 1 " + p.serving.name + " = " + nice(p.serving.amount) + " " + f.unit : ""); }));
   const meals = Store.rows("meals").slice(0, 15);
   if (meals.length) L.push("Saved meals:", ...meals.map((m) => "- " + m.name + tag("m:" + m.id.slice(0, 6)) + " " + totals(m.items).kcal + " kcal: " + m.items.map((i) => i.name).join(", ").slice(0, 160)));
+  const often = new Map<string, FoodEntry>();   // the last time they had each one
+  for (const e of Store.rows("food")) { const k = foodKey(e), was = often.get(k); if ((uses.get(k) || 0) > 1 && e.name !== WATER && (!was || e.date > was.date)) often.set(k, e); }
+  const most = Array.from(often).sort((a, b) => uses.get(b[0])! - uses.get(a[0])!).slice(0, 20);
+  if (most.length) L.push("Eaten most in the last 60 days, with the last amount: " + most.map(([k, e]) => foodLine(e) + " " + uses.get(k) + " times").join("; "));
   const drunk = eaten.filter((e) => e.name === WATER).reduce((n, e) => n + (e.amount || 0), 0);
   if (drunk) L.push("Water today: " + drunk + " ml");
 }
@@ -91,11 +106,11 @@ function theBody(L: string[], today: string) {
   const w = Store.weighIns();
   if (w.length) {
     const avg = [0, 7, 14, 28].map((n) => weekAverage(w, addDays(today, -n)));
-    L.push("", "## Weight", "Last weigh-ins: " + w.slice(0, 10).map((x) => x.date + " " + num(x.kg)).join(", "),
+    L.push("", "## Weight", "Last weigh-ins: " + w.slice(0, 10).map((x) => x.date + " " + num(x.kg)).join(", ") + (w.length > 10 ? ". There are " + w.length + " in all, and the first was " + w[w.length - 1].date + " " + num(w[w.length - 1].kg) + " kg" : ""),
       "7-day average now, 1, 2 and 4 weeks ago: " + avg.map((x) => (x ? x.avg.toFixed(1) : "none")).join(", ") + " kg");
   }
   const all = Store.checkResults(), bp = pressureAverage(all, today);
-  if (all.length) L.push("", "## Results (newest first)", ...KINDS.flatMap((k) => { const mine = all.filter((c) => c.kind === k).slice(0, k === "sleep" ? 7 : 4); return mine.length ? ["- " + CHECKS[k].name + ": " + mine.map((c, i) => c.date + " " + resultText(c, i === 0) + pressureNote(c) + (c.note ? " (" + c.note + ")" : "")).join("; ")] : []; }));
+  if (all.length) L.push("", "## Results (newest first)", ...KINDS.flatMap((k) => { const mine = all.filter((c) => c.kind === k), few = mine.slice(0, k === "sleep" ? 7 : 4), first = mine[mine.length - 1]; return few.length ? ["- " + CHECKS[k].name + ": " + few.map((c, i) => c.date + " " + resultText(c, i === 0) + pressureNote(c) + (c.note ? " (" + c.note + ")" : "")).join("; ") + (mine.length > few.length ? ". There are " + mine.length + " in all, and the first was " + first.date + " " + resultText(first) : "")] : []; }));
   if (bp) L.push("Blood pressure average this week: " + bp.systolic + "/" + bp.diastolic + " over " + bp.n + " readings");
   const photos = Array.from(new Set(Store.rows("photos").map((p) => p.date))).sort();
   if (photos.length) L.push("Progress photos: taken on " + photos.length + (photos.length === 1 ? " day" : " days") + ", last on " + photos[photos.length - 1] + ". You can't see them. The Photos screen has a button that asks for a comment on two of them.");
@@ -103,15 +118,17 @@ function theBody(L: string[], today: string) {
   if (lifts.length) L.push("Tested one-rep maxes: " + lifts.join(", "));
 }
 
+const n0 = (n: number) => Math.round(n).toLocaleString("en-GB");
+export const watchText = (g: DayFigures) => [g.sleep_s && "slept " + metric("sleep").text(g.sleep_s / 3600) + (g.sleep_score ? " (score " + g.sleep_score + ")" : ""), g.hr_rest && "resting heart rate " + g.hr_rest, g.hrv && "HRV " + g.hrv + (g.hrv_status ? " (" + g.hrv_status + ")" : ""), g.stress && "stress " + g.stress, g.steps != null && n0(g.steps) + " steps", g.kcal_total && n0(g.kcal_total) + " kcal burned"].filter(Boolean).join(", ");
 /** The last week from the watch, and what's normal for them. Activities are named by their
     kind: Garmin's own names can say where they were. */
 function theWatch(L: string[], today: string) {
   if (Store.needsStage2()) return;
   if (!Garmin.isOn()) { L.push("", "No watch is connected, so any sleep figures above were typed in, and there are no steps or calories burned."); return; }
-  const n0 = (n: number) => Math.round(n).toLocaleString("en-GB"), days = daysIn(addDays(today, -6), today).reverse().flatMap((d) => { const g = Garmin.dayOn(d); return g ? [{ d, g }] : []; });
+  const days = daysIn(addDays(today, -6), today).reverse().flatMap((d) => { const g = Garmin.dayOn(d); return g ? [{ d, g }] : []; });
   L.push("", "## From their Garmin watch");
   if (!days.length) L.push("Nothing in the last 7 days.");
-  for (const { d, g } of days) L.push("- " + d + (d === today ? " (last night, and today so far)" : "") + ": " + [g.sleep_s && "slept " + metric("sleep").text(g.sleep_s / 3600) + (g.sleep_score ? " (score " + g.sleep_score + ")" : ""), g.hr_rest && "resting heart rate " + g.hr_rest, g.hrv && "HRV " + g.hrv + (g.hrv_status ? " (" + g.hrv_status + ")" : ""), g.stress && "stress " + g.stress, g.steps != null && n0(g.steps) + " steps", g.kcal_total && n0(g.kcal_total) + " kcal burned"].filter(Boolean).join(", "));
+  for (const { d, g } of days) L.push("- " + d + (d === today ? " (last night, and today so far)" : "") + ": " + watchText(g));
   const normal = METRICS.filter((m) => m.id !== "battery").flatMap((m) => { const v = usual(m, today); return v == null ? [] : [m.name + " " + m.text(v)]; });
   if (normal.length) L.push("Their usual, from the 4 weeks before today: " + normal.join(", ") + ".");
   const loose = Garmin.activities().filter((a) => a.date > addDays(today, -7) && !Garmin.workoutFor(a)).slice(0, 8).map((a) => a.date + " " + typeName(Garmin.figures(a).type) + ", " + activityText(Garmin.figures(a)));
@@ -124,44 +141,120 @@ function theCheckIn(L: string[]) {
   L.push("", "## Weekly check-in, " + r.week + " to " + r.to, "The app suggested: " + r.advice.title + ". " + r.advice.why, r.chosen ? "They chose: " + r.chosen + "." : "They haven't chosen anything.");
 }
 
-const DAYS_BACK = 120;
-function theTraining(L: string[], today: string) {
-  const mine = Store.workoutsNewestFirst().filter((x) => Store.hasContent(x) && !x.legacy), recent = mine.slice(0, 14), open = mine.find((x) => x.date === today && !x.completed);
-  if (open) L.push("", "In the gym now, not finished: " + open.title + ".");
-  L.push("", "## Recent sessions (newest first)");
-  if (!recent.length) L.push("None logged yet.");
-  for (const x of recent) {
-    const watch = Garmin.activitiesFor(x).map((a) => activityText(Garmin.figures(a))).filter(Boolean).join("; ");
-    L.push("- " + dayDate(x.date) + " (" + x.date + ") " + x.title + (Store.isExtra(x) ? " (not in the plan)" : "") + (x.snapshot?.ease ? " (lighter day)" : "") + (x.completed ? "" : " (not finished)") + (x.minutes ? ", " + x.minutes + " min" : "") + (x.effort ? ", felt " + x.effort : "") + (watch ? ", watch: " + watch : "") + (x.notes ? ", note: " + JSON.stringify(x.notes.slice(0, 400)) : ""));
-    for (const n of Store.exercisesIn(x)) {
+/** What the app itself is saying today, so the two of you agree. */
+function theCall(L: string[], today: string) {
+  const t = todaysCall(today);
+  if (t) L.push("", "## The app's call for today, as it says on their Today screen", { train: "Train", easy: "Go easy", rest: "Rest", done: "Done for today" }[t.call.word] + ". " + t.call.why);
+}
+
+/** Sets in words, saying what they count when it isn't reps. */
+export const setsIn = (sets: LoggedSet[], load: Load, unit: string) => setsText(sets, load) + (load === "per_hand" ? " (each hand)" : "") + (unit !== "reps" && sets.some((x) => x.amount) ? " " + unit : "");
+const unitOf = (x: Store.Workout, name: string) => Store.setsOf(x.key, name)[0]?.unit || "reps";
+/** One session in full: how it went, then each exercise. */
+export function sessionLines(x: Store.Workout): string[] {
+  const watch = Garmin.activitiesFor(x).map((a) => activityText(Garmin.figures(a))).filter(Boolean).join("; ");
+  return [
+    "- " + dayDate(x.date) + " (" + x.date + ") " + x.title + (x.legacy ? " (old programme)" : Store.isExtra(x) ? " (not in the plan)" : "") + (x.snapshot?.ease ? " (lighter day)" : "") + (x.completed ? "" : " (not finished)") + (x.minutes ? ", " + x.minutes + " min" : "") + (x.effort ? ", felt " + x.effort : "") + (watch ? ", watch: " + watch : "") + (x.notes ? ", note: " + JSON.stringify(x.notes.slice(0, 400)) : ""),
+    ...Store.exercisesIn(x).map((n) => {
       const notes = Store.setsOf(x.key, n).filter((e) => e.note.trim()).map((e) => "set " + (e.index + 1) + ": " + e.note.trim());
-      L.push("  - " + n + ": " + setsText(Store.loggedSets(x, n), Store.loadOf(x, n)) + (notes.length ? " (noted: " + notes.join("; ").slice(0, 200) + ")" : ""));
-    }
+      return "  - " + n + ": " + setsIn(Store.loggedSets(x, n), Store.loadOf(x, n), unitOf(x, n)) + (notes.length ? " (noted: " + notes.join("; ").slice(0, 200) + ")" : "");
+    }),
+  ];
+}
+/** Anything that was really done: the old programme's sessions only count if they were finished. */
+export const didIt = (x: Store.Workout) => (x.legacy ? x.completed : Store.hasContent(x));
+
+/** Every exercise there's ever been a set of, the most recent first: how often, the first time,
+    the best and the latest. Nothing logged is ever missing from here. */
+export function everyExercise(): { name: string; load: Load; unit: string; days: { date: string; sets: LoggedSet[]; session: string }[]; line: string }[] {
+  const by = new Map<string, { name: string; load: Load; unit: string; old: boolean; days: { date: string; sets: LoggedSet[]; session: string }[] }>();
+  for (const x of Store.workoutsNewestFirst()) if (didIt(x)) for (const name of Store.exercisesIn(x)) {
+    const e = by.get(name.toLowerCase()) || { name, load: Store.loadOf(x, name), unit: unitOf(x, name), old: true, days: [] };
+    e.days.push({ date: x.date, sets: Store.loggedSets(x, name), session: x.title }); e.old &&= x.legacy;
+    by.set(name.toLowerCase(), e);
   }
-  // How each lift has gone over the last few months, in a line each.
-  const lines = Store.exerciseSeries().flatMap((s) => {
-    const days = s.days.filter((d) => daysBetween(d.date, today) <= DAYS_BACK), by = s.load === "none" ? "amount" : "weight", tops = days.flatMap((d) => { const b = bestBy(by, d.sets); return b ? [{ date: d.date, set: b.set, value: b.value }] : []; });
-    if (tops.length < 3) return [];
-    const best = tops.reduce((a, b) => (b.value > a.value ? b : a)), text = (t: (typeof tops)[number]) => setsText([t.set], s.load) + " on " + t.date;
-    return ["- " + s.name + ", " + tops.length + " times: first " + text(tops[0]) + ", latest " + text(tops[tops.length - 1]) + ", best " + text(best)];
-  }).slice(0, 25);
-  if (lines.length) L.push("", "## Each lift's top set, last " + DAYS_BACK + " days", ...lines);
-  const stuck = stuckLifts(today);
+  return Array.from(by.values(), (e) => {
+    const top = (sets: LoggedSet[]) => (e.load === "none" ? null : bestBy("weight", sets)) || bestBy("amount", sets), said = (sets: LoggedSet[]) => setsIn(sets, e.load, e.unit);
+    const tops = e.days.flatMap((d) => { const b = top(d.sets); return b ? [{ date: d.date, ...b }] : []; }), n = new Set(e.days.map((d) => d.date)).size, all = e.days.reduce((k, d) => k + d.sets.length, 0);
+    const better = (a: (typeof tops)[number], b: (typeof tops)[number]) => (b.value > a.value || (b.value === a.value && (b.set.amount || 0) > (a.set.amount || 0)) ? b : a);
+    const best = tops.length ? tops.reduce(better) : null, first = tops[tops.length - 1], last = e.days[0];
+    const line = "- " + e.name + (e.old ? " (old programme)" : "") + ": " + (n === 1 ? last.date + ", " : n + " days, " + all + " sets, " + (first && n > 1 ? "first " + said([first.set]) + " on " + first.date + ", best " + said([best!.set]) + " on " + best!.date + ", " : "") + "latest on " + last.date + " ") + (best ? said(last.sets) : "ticked off with no numbers");
+    return { name: e.name, load: e.load, unit: e.unit, days: e.days, line };
+  });
+}
+
+const FULL = 14;
+function theTraining(L: string[], today: string): Store.Workout[] {
+  const mine = Store.workoutsNewestFirst().filter(didIt), open = mine.find((x) => x.date === today && !x.completed);
+  if (open) L.push("", "In the gym now, not finished: " + open.title + ".");
+  L.push("", "## Recent sessions in full (newest first)");
+  if (!mine.length) L.push("None logged yet.");
+  let room = 16000, shown = 0;
+  for (const x of mine) {
+    const lines = sessionLines(x), size = lines.join("\n").length;
+    if (shown >= FULL || size > room) break;
+    L.push(...lines); room -= size; shown++;
+  }
+  const stuck = stuckLifts(today), all = everyExercise();
   if (stuck.length) L.push("Main lifts that have stopped going up: " + stuck.map((x) => x.item.name + " (best " + setsText([x.best], x.load) + ", not beaten in " + x.sessions + " sessions since " + x.since + ")").join(", "));
+  if (all.length) L.push("", "## Every exercise they've ever logged (" + all.length + ", most recent first)", ...fit(all.map((e) => e.line), 14000, (n) => "And " + n + " more, not done for longer: " + all.slice(-n).map((e) => e.name).join(", ").slice(0, 10000)));
+  return mine.slice(shown);
+}
+function theMuscles(L: string[], today: string) {
+  const week = musclesIn(mondayOf(today), today), month = musclesIn(addDays(today, -27), today);
+  if (!month.total) return;
+  L.push("", "## Sets for each muscle: this week, then the last 4 weeks (an estimate, from the exercises' names)", MUSCLE_IDS.map((m) => MUSCLES[m].name + " " + setsWord(week.sets[m]).replace(/ sets?$/, "") + " / " + setsWord(month.sets[m])).join(", "));
+  if (month.blank.length) L.push("No sets to go by, so not counted: " + Array.from(new Set(month.blank)).join(", "));
+}
+
+/** What some days add up to, in a line. Anything there's nothing for is left out. */
+export function spanLine(from: string, to: string, today: string): string | null {
+  const ws = sessionsIn(from, to), aim = aimIn(from, to), min = minutesIn(ws), kg = liftedIn(ws), w = weekAverage(Store.weighIns(), to < today ? to : today), food = foodIn(from, to);
+  const avg = (id: string, words: (v: string) => string) => { const m = metric(id), a = averageOf(m, from, to); return a && words(m.text(a.value)) + " (" + a.n + (a.n === 1 ? " day)" : " days)"); };
+  const bits = [
+    (ws.length > 0 || aim > 0) && ws.length + (aim ? " of " + nice(aim) : "") + " sessions" + (min ? ", " + min + " min" : "") + (kg ? ", " + n0(kg) + " kg lifted" : ""),
+    w && "weight " + w.avg.toFixed(1) + " kg", food && food.days > 0 && "ate " + n0(food.kcal) + " kcal and " + n0(food.protein) + " g protein a day (" + food.days + (food.days === 1 ? " full day" : " full days") + " logged)",
+    avg("sleep", (v) => "slept " + v), avg("steps", (v) => v + " steps a day"), avg("hr", (v) => "resting heart rate " + v),
+  ].filter(Boolean);
+  return bits.length ? "- " + from + " to " + to + ": " + bits.join("; ") : null;
+}
+const WEEKS = 16;
+/** Every week, then every month before that, right back to the first day there's anything for. */
+function theTotals(L: string[], today: string) {
+  const first = firstDay(), out: (string | null)[] = [];
+  if (!first) return;
+  let monday = mondayOf(today);
+  for (let i = 0; i < WEEKS && addDays(monday, 6) >= first; i++, monday = addDays(monday, -7)) out.push(spanLine(monday, addDays(monday, 6), today));
+  for (let to = addDays(monday, 6); to >= first; to = addDays(periodOf("month", to).from, -1)) out.push(spanLine(periodOf("month", to).from, to, today));
+  const lines = out.filter((x): x is string => !!x);
+  if (lines.length) L.push("", "## Week by week, newest first (by the month before that)", ...fit(lines, 9000, (n) => "And " + n + " more months before that."));
+}
+function theRest(L: string[], older: Store.Workout[]) {
+  if (!older.length) return;
+  L.push("", "## Every session before those", ...fit(older.map((x) => {
+    const n = Store.exercisesIn(x), sets = n.reduce((k, e) => k + Store.loggedSets(x, e).length, 0);
+    const bits = [n.length && n.length + (n.length === 1 ? " exercise" : " exercises") + ", " + sets + (sets === 1 ? " set" : " sets"), x.minutes && x.minutes + " min", x.effort && "felt " + x.effort, !x.completed && "not finished"].filter(Boolean);
+    return "- " + x.date + " " + x.title + (x.legacy ? " (old programme)" : "") + (bits.length ? ": " + bits.join(", ") : "");
+  }), 10000, (n) => "And " + n + " more before that."));
 }
 
 export function buildContext(withIds = true): string {
   const today = todayDate(), L: string[] = [], tag: Tag = (id) => (withIds && id ? " [" + id + "]" : ""), now = new Date();
   L.push("Today is " + longDate(today) + " (" + today + "), " + String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0") + ".");
-  // Training goes last: if this ever gets too long, the oldest sessions are what's cut off.
+  // The oldest sessions go last: if this ever gets too long, that's what is cut off.
+  if (Store.isPartial()) L.push("Only the last 90 days have loaded so far.");
   if (Store.coachNotes().trim()) L.push("", "## About the person (their own notes)", Store.coachNotes().trim().slice(0, 4000));
+  theCall(L, today);
   thePlan(L, today, tag);
   theFood(L, today, tag);
   theBody(L, today);
   theWatch(L, today);
   theCheckIn(L);
   if (withIds) L.push("", "## Their Today screen", homeParts().map((p) => p.name + tag(p.id) + (p.shown ? "" : " (hidden)")).join(", "));
-  theTraining(L, today);
+  theMuscles(L, today);
+  const older = theTraining(L, today);
+  theTotals(L, today);
+  theRest(L, older);
   return L.join("\n");
 }
 

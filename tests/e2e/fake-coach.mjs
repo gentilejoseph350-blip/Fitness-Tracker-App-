@@ -5,7 +5,7 @@ import http from "node:http";
 import { randomUUID } from "node:crypto";
 
 export function startFakeCoach(port, user) {
-  const state = { spent: 0, holds: new Map(), requests: [], reply: null, httpError: null, reads: [], readReply: null, scans: [], scanReply: null, looks: [], photosReply: "", loginSays: null };
+  const state = { spent: 0, holds: new Map(), requests: [], /** Replies to give first, before `reply`. */ first: [], wait: 0, reply: null, httpError: null, reads: [], readReply: null, scans: [], scanReply: null, looks: [], photosReply: "", results: [], resultReply: null, words: [], wordsReply: null, loginSays: null };
   const server = http.createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
@@ -26,17 +26,18 @@ export function startFakeCoach(port, user) {
       const id = randomUUID(); state.holds.set(id, body.p_micros); return send(200, id);
     }
     if (path === "/rest/v1/rpc/chat_settle") { state.holds.delete(body.p_id); state.spent += body.p_micros; return send(200, null); }
-    // A picture to read, rather than a chat. Each kind is kept apart, so all can be tested at once.
-    if (path === "/v1/messages" && JSON.stringify(body.messages).includes('"base64"')) {
-      const scan = /body composition/.test(body.system), photos = /progress photos/.test(body.system);
-      (scan ? state.scans : photos ? state.looks : state.reads).push(body);
-      const answer = scan ? state.scanReply : photos ? state.photosReply : state.readReply, text = typeof answer === "string" ? answer : JSON.stringify(answer);
+    // A picture to read, rather than a chat (which has tools). Each kind is kept apart, so all can be tested at once.
+    if (path === "/v1/messages" && !body.tools) {
+      const [seen, reply] = [[/body composition/, "scans", "scanReply"], [/progress photos/, "looks", "photosReply"], [/copy one result/, "results", "resultReply"], [/filling in a box/, "words", "wordsReply"], [/./, "reads", "readReply"]].find(([re]) => re.test(body.system)).slice(1);
+      state[seen].push(body);
+      const answer = state[reply], text = typeof answer === "string" ? answer : JSON.stringify(answer);
       return send(200, { id: "msg_2", type: "message", role: "assistant", model: body.model, content: [{ type: "text", text }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 2000, output_tokens: 300 } });
     }
     if (path === "/v1/messages") {
       state.requests.push({ headers: req.headers, body });
       if (state.httpError) return send(state.httpError, { type: "error", error: { type: "error", message: "test" } });
-      const content = state.reply;
+      const content = state.first.shift() || state.reply;
+      if (state.wait) await new Promise((r) => setTimeout(r, state.wait));
       return send(200, { id: "msg_1", type: "message", role: "assistant", model: body.model, content,
         stop_reason: content.some((c) => c.type === "tool_use") ? "tool_use" : "end_turn", stop_sequence: null, usage: { input_tokens: 5000, output_tokens: 200 } });
     }

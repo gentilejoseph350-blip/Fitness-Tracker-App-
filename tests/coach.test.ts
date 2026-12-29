@@ -11,7 +11,8 @@ vi.mock("../src/data/db", async () => (await import("./fixtures/memory-db")).dat
 import { db } from "./fixtures/memory-db";
 import * as Store from "../src/data/store";
 import { actionProblem, carryOut, describeAction, takeBack, type ChatAction } from "../src/coach/actions";
-import { buildCatalogue, buildContext, recentDecisions } from "../src/coach/context";
+import { buildCatalogue, buildContext, fit, recentDecisions } from "../src/coach/context";
+import { LOOKS, lookUp, lookWords, type Look } from "../src/coach/lookup";
 import { isDeep } from "../src/data/coachApi";
 import { homeParts, setHome } from "../src/data/home";
 import { addDays, mondayOf, todayDate } from "../src/lib/dates";
@@ -217,6 +218,56 @@ describe("what the coach is told", () => {
     expect(deep("Help me build a new plan")).toBe(true); expect(deep("Write me a 12 week programme")).toBe(true);
     expect(deep("Bench 80 for 3x8")).toBe(false); expect(deep("What's the plan today?")).toBe(false);
     expect(isDeep([Store.newChatMessage("assistant", "Here it is", [card("build_plan")]), Store.newChatMessage("user", "Make it 4 days")])).toBe(true);
+  });
+});
+
+describe("everything you've logged", () => {
+  /** A session straight into the database: { exercise: [[kg, reps], …] }, or [] for ticked off with no numbers. */
+  const past = (id: string, date: string, sets: Record<string, [number | null, number | null][]>, more: Row = {}) => {
+    const names = Object.keys(sets), snap = { id: "x", name: "Old gym day", type: "gym", minutes: 45, items: names.map((name, i) => ({ id: "e" + i, name, sets: 3, min: 5, max: 8, unit: "reps", load: "kg" })) };
+    (db.tables.workouts ||= []).push({ id, user_id: "me", plan_version: "plan:x", plan_session_key: id + "@" + date, performed_on: date, completed: true, completed_at: date + "T10:00:00Z", title: "Old gym day", session_type: "gym", plan_snapshot: snap, minutes: 45, ...more });
+    names.forEach((exercise, s2) => (sets[exercise].length ? sets[exercise] : [[null, null] as [null, null]]).forEach(([weight_kg, reps], set_index) => (db.tables.sets ||= []).push({ id: id + s2 + "-" + set_index, user_id: "me", workout_id: id, kind: "main", exercise, segment_index: 0, set_index, weight_kg, reps, unit: "reps", done: true })));
+  };
+  const all = (what: Look["what"], more: Partial<Look> = {}) => lookUp([{ what, name: "", from: "", to: "", ...more }]);
+
+  test("every exercise is named, however long ago, from the old programme or only ticked off", async () => {
+    past("a", "2025-03-04", { "Good morning": [[40, 8], [45, 8]], "Sled push": [] });
+    past("b", "2026-01-05", { "Pendlay row": [[60, 5]] }, { plan_version: "legacy-40wk", plan_session_key: "w1-A", plan_snapshot: null, title: null });
+    for (let i = 0; i < 300; i++) past("c" + i, addDays("2024-01-01", i), { ["Exercise with quite a long name number " + i]: [[20, 10], [20, 10], [20, 9]] });
+    await Store.refresh();
+    const c = buildContext();
+    for (let i = 0; i < 300; i++) expect(c.includes("Exercise with quite a long name number " + i)).toBe(true);
+    expect(c).toMatch(/Every exercise they've ever logged \(303,/);
+    expect(c).toMatch(/- Good morning: 2025-03-04, 40 kg × 8, 45 × 8|- Good morning: 2025-03-04, .*45/); expect(c).toMatch(/- Sled push: 2025-03-04, ticked off with no numbers/); expect(c).toMatch(/- Pendlay row \(old programme\): 2026-01-05, 60 kg × 5/);
+    // Too much for one message, so it's cut down to what fits and says how to see the rest.
+    expect(c.length).toBeLessThan(72000);
+  });
+  test("three busy years still fit in one message, with every week's or month's totals", async () => {
+    for (let i = 0; i < 520; i++) past("d" + i, addDays(today, -2 * i), { "Bench press": [[60 + (i % 9), 8], [60, 7], [60, 6]], "Back squat": [[100, 5], [100, 5], [100, 4]], Row: [[50, 10], [50, 10], [50, 9]], "Overhead press": [[40, 8], [40, 7]], Curl: [[12, 12], [12, 10]] });
+    await Store.refresh();
+    const before = performance.now(), c = buildContext(), took = performance.now() - before;
+    expect(c.length).toBeLessThan(72000); expect(took).toBeLessThan(1500);
+    expect(c).toMatch(/- Bench press: 520 days, 1560 sets, first .* on 20\d\d-/);
+    expect(c.includes(addDays(today, -1038).slice(0, 7))).toBe(true);   // right back to the first month
+  });
+  test("each kind of thing can be looked up, narrowed by name and dates, and says when there's nothing", async () => {
+    past("e", "2025-05-06", { "Bench press": [[70, 5], [72.5, 3]], Row: [[50, 10]] }); past("f", "2025-06-03", { "Incline bench press": [[50, 8]] });
+    db.tables.daily_health = [{ user_id: "me", day: day(-2), steps: 9100, sleep_seconds: 27000, resting_hr: 55 }];
+    await Store.refresh();
+    carryOut(card("log_food")); carryOut(card("log_result")); carryOut(card("log_bodyweight")); carryOut(card("swap_exercise")); Store.saveChatMessage(Store.newChatMessage("user", "My left knee aches on stairs")); await settled();
+    for (const what of LOOKS.filter((w) => w !== "watch")) expect(all(what, what === "exercise" ? { name: "bench press" } : {})).not.toMatch(/Nothing logged/);
+    expect(all("exercise", { name: "Bench press" })).toMatch(/### Bench press\n- 2025-05-06 \(Old gym day\): 70 kg × 5, 72.5 × 3|### Bench press\n- 2025-05-06 \(Old gym day\): /);
+    expect(all("exercise", { name: "Bench press" })).not.toMatch(/Incline/); expect(all("exercise", { name: "incline" })).toMatch(/### Incline bench press/);
+    expect(all("exercise", { name: "bench press", from: "2025-06-01", to: "2025-06-30" })).toMatch(/Not in those dates/); expect(all("exercise", { name: "zzz" })).toMatch(/never logged anything called that/);
+    expect(all("sessions", { from: "2025-05-01", to: "2025-05-31" })).toMatch(/2025-05-06/); expect(all("sessions", { name: "incline" })).not.toMatch(/2025-05-06/);
+    expect(all("food", { name: "wrap" })).toMatch(/lunch: .*wrap.*Whole day: \d+ kcal/); expect(all("food", { to: day(-1) })).toMatch(/Nothing logged/);
+    expect(all("weight")).toMatch(new RegExp(today + " 81.2")); expect(all("results", { name: "blood" })).toMatch(/142\/88/); expect(all("plan_changes")).toMatch(/made on/);
+    expect(all("messages", { name: "knee" })).toMatch(/them: My left knee aches on stairs/); expect(all("messages", { name: "elbow" })).toMatch(/Nothing logged/);
+    expect(lookWords({ what: "exercise", name: "Bench press", from: "", to: "" })).toBe("your bench press");
+  });
+  test("a long answer is cut to fit, and says how much is missing", () => {
+    expect(fit(["one", "two", "three"], 8, (n) => n + " more")).toEqual(["one", "two", "1 more"]);
+    expect(fit(["one", "two"], 100, () => "x")).toEqual(["one", "two"]);
   });
 });
 

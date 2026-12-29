@@ -5,6 +5,7 @@ import { read, type FoodGuess } from "../data/coachApi";
 import { findFood, logFood, logItems } from "../data/foodList";
 import { MEALS, mealName, type Food, type FoodEntry, type Meal, type MealItem, type Nutrition, type SavedMeal } from "../data/tables";
 import { amountText, nice, oddNumbers, pickAgain, pickOf, portion, totals, unitText, type FoodPick } from "../lib/food";
+import { isKnown, openFile } from "../lib/files";
 import { shrink } from "../lib/image";
 import { addDays, todayDate } from "../lib/dates";
 import { Choice, ICONS, NumInput, Sheet, toast } from "./common";
@@ -181,14 +182,18 @@ export function OwnFoodSheet({ food, barcode, about, onSaved, onClose }: { food?
 /** What you'd call a food out loud: any of the longer words in its name. */
 const nameWords = (name: string) => new RegExp("\\b(" + (name.toLowerCase().match(/[a-z]{4,}/g) || [name.toLowerCase().replace(/[^a-z ]/g, "") || "-"]).join("|") + ")\\b");
 export function PhotoSheet({ meal, date, onDone, onClose }: { meal: Meal; date: string; onDone: (e: FoodEntry[]) => void; onClose: () => void }) {
-  const [shot, setShot] = useState<{ blob: Blob; url: string } | null>(null), [words, setWords] = useState(""), [busy, setBusy] = useState(false), [say, setSay] = useState("");
+  const [shot, setShot] = useState<{ blob: Blob; /** Empty for a PDF, which can't be shown. */ url: string } | null>(null), [words, setWords] = useState(""), [busy, setBusy] = useState(false), [say, setSay] = useState("");
   const [guess, setGuess] = useState<FoodGuess | null>(null), [rows, setRows] = useState<{ on: boolean; name: string; kcal: string }[]>([]);
   const file = useRef<HTMLInputElement>(null);
-  useEffect(() => () => { if (shot) URL.revokeObjectURL(shot.url); }, [shot]);
+  useEffect(() => () => { if (shot?.url) URL.revokeObjectURL(shot.url); }, [shot]);
   const choose = async (f: File | undefined) => {
     if (!f) return;
     setSay(""); setGuess(null);
-    try { const { blob } = await shrink(f, 1100, 0.8); setShot({ blob, url: URL.createObjectURL(blob) }); } catch (e) { setSay((e as Error).message); }
+    try {
+      const x = await openFile(f);
+      if (isKnown(x) || !x.blob) throw new Error("Choose a photo, a screenshot or a PDF.");
+      setShot({ blob: x.blob, url: x.url || "" });
+    } catch (e) { setSay((e as Error).message); }
   };
   const ask = async () => {
     setBusy(true); setSay("");
@@ -196,24 +201,25 @@ export function PhotoSheet({ meal, date, onDone, onClose }: { meal: Meal; date: 
       const g = await read("food", [shot!.blob], words);
       const ok = g.items.filter((i) => i.name && isFinite(i.kcal) && i.kcal >= 0 && i.kcal < 10000);
       setGuess({ ...g, items: ok }); setRows(ok.map((i) => ({ on: true, name: i.name.slice(0, 200), kcal: nice(Math.round(i.kcal)) })));
-      if (!ok.length) setSay(g.unsure || "No food found in that photo. Try another one.");
+      if (!ok.length) setSay(g.unsure || "No food found in that. Try another one.");
     } catch (e) { setSay((e as Error).message); } finally { setBusy(false); }
   };
   const items = (): MealItem[] => (guess?.items || []).flatMap((i, x) => {
     const r = rows[x], kcal = number(r.kcal), by = kcal != null && i.kcal > 0 ? kcal / i.kcal : 1;
     if (!r.on || kcal == null) return [];
     const g = (v: number) => (isFinite(v) && v >= 0 ? Math.round(v * by * 10) / 10 : null), weight = isFinite(i.grams) && i.grams > 0 ? Math.round(i.grams * by) : null;
-    return [{ name: r.name.trim() || "Food", brand: "", amount: weight, unit: weight ? "g" : "", kcal: Math.round(kcal), protein: g(i.protein_g), carbs: g(i.carbs_g), fat: g(i.fat_g), estimated: true, ref: "" }];
+    return [{ name: r.name.trim() || "Food", brand: "", amount: weight, unit: weight ? "g" : "", kcal: Math.round(kcal), protein: g(i.protein_g), carbs: g(i.carbs_g), fat: g(i.fat_g), estimated: !i.printed, ref: "" }];
   });
+  const guessed = (guess?.items || []).some((i, x) => rows[x].on && !i.printed);
   const chosen = items(), set = (x: number, p: Partial<(typeof rows)[number]>) => setRows(rows.map((r, i) => (i === x ? { ...r, ...p } : r)));
   return (
-    <Sheet title="Estimate from a photo" onClose={onClose}>
-      <input ref={file} type="file" accept="image/*" hidden data-testid="food-photo" onChange={(e) => { void choose(e.target.files?.[0]); e.target.value = ""; }} />
-      {!shot ? <><p>Take it from above, with a fork or your hand in the picture for size.</p><button className="btn primary big wide" onClick={() => file.current?.click()}>Take or choose a photo</button></>
-        : <img className="shot" src={shot.url} alt="Your photo" />}
+    <Sheet title="Food from a photo" onClose={onClose}>
+      <input ref={file} type="file" accept="image/*,application/pdf,.pdf" hidden data-testid="food-photo" onChange={(e) => { void choose(e.target.files?.[0]); e.target.value = ""; }} />
+      {!shot ? <><p>A plate, a packet, a menu or a recipe all work, and so does a screenshot of another app. Take a plate from above, with a fork or your hand in the picture for size.</p><button className="btn primary big wide" onClick={() => file.current?.click()}>Take or choose a photo</button></>
+        : shot.url ? <img className="shot" src={shot.url} alt="Your photo" /> : <p><b>Your PDF is ready to read.</b></p>}
       {shot && !guess?.items.length && <>
-        <TextBox value={words} placeholder="Anything it can't see? Butter…" label="Anything it can't see?" maxLength={300} onChange={setWords} />
-        <button className="btn primary big wide" disabled={busy} data-testid="photo-ask" onClick={() => void ask()}>{busy ? "Looking…" : "Estimate it"}</button>
+        <TextBox value={words} placeholder="Anything it should know? Butter…" label="Anything it should know?" maxLength={300} onChange={setWords} />
+        <button className="btn primary big wide" disabled={busy} data-testid="photo-ask" onClick={() => void ask()}>{busy ? "Looking…" : "Read it"}</button>
         <button className="btn quiet wide" disabled={busy} onClick={() => file.current?.click()}>Choose another photo</button></>}
       {say && <p className="outcome" role="alert">{say}</p>}
       {!!guess?.items.length && <>
@@ -226,10 +232,10 @@ export function PhotoSheet({ meal, date, onDone, onClose }: { meal: Meal; date: 
         ))}</div>
         <SayFields name="Say a change" hint={guess.items[0].name.toLowerCase() + " " + Math.round(guess.items[0].kcal + 50)} fields={guess.items.map((i, x) => ({ key: String(x), label: i.name, words: nameWords(i.name) }))} onFill={(got) => setRows(rows.map((r, i) => (got[i] ? { ...r, kcal: got[i] } : r)))} />
         <Numbers n={totals(chosen)} />
-        <p className="dim">These are estimates, and can easily be a quarter out either way. {guess.unsure}</p>
+        <p className="dim">{guessed ? "These are estimates, and can easily be a quarter out either way." : "Copied from what's printed there. Check it's what you had."} {guess.unsure}</p>
         <button className="btn primary big wide" data-testid="photo-save" disabled={!chosen.length} onClick={() => onDone(logItems(chosen, meal, date, "photo"))}>Add {chosen.length === 1 ? "it" : chosen.length + " items"} to {mealName(meal).toLowerCase()}</button>
       </>}
-      <p className="dim">The photo is sent to Claude to be read. It isn't kept. It uses a little of today's coach limit.</p>
+      <p className="dim">It's sent to Claude to be read, and isn't kept. It uses a little of today's coach limit.</p>
     </Sheet>
   );
 }

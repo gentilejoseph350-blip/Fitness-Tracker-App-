@@ -1,8 +1,8 @@
 /* Export everything as one file, and bring a file back in. */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as Store from "../data/store";
 import { buildExport, deliverFile, openImport, packExport, runImport, tally, type ExportFile, type Pictures } from "../data/exportImport";
-import { toast } from "./common";
+import { Sheet, toast } from "./common";
 import { friendlyError, isNoConnection } from "../lib/supabase";
 
 const size = (bytes: number) => (bytes < 1e6 ? Math.max(1, Math.round(bytes / 1000)) + " KB" : (bytes / 1e6).toFixed(1) + " MB");
@@ -30,35 +30,51 @@ export function ExportButton() {
       <button className="btn primary" data-testid="export-save" onClick={save}>Save file</button></div>}
   </>;
 }
-export function Backup() {
-  const [importMsg, setImportMsg] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const onImport = async (f: File | undefined) => {
+/** Bringing an export back in: what's in it first, and nothing happens until you say so. */
+function useImport() {
+  const [got, setGot] = useState<{ data: ExportFile; pictures: Pictures; name: string } | null>(null), [msg, setMsg] = useState<string | null>(null);
+  const open = async (f: File | undefined) => {
     if (!f) return;
-    let data: ExportFile, pictures: Pictures;
-    try { ({ data, pictures } = await openImport(f)); } catch (err) { setImportMsg((err as Error).message); return; }
-    if (!confirm("Import " + tally(Object.fromEntries(Object.entries(data.tables).map(([k, v]) => [k, v.length]))) + "? Matching entries are overwritten with the file's version. Nothing is deleted.")) return;
-    setImportMsg("Importing…");
-    Store.queue.save("import:" + Date.now(), "Import from " + f.name, async () => {
+    setGot(null); setMsg("Reading it…");
+    try { setGot({ ...(await openImport(f)), name: f.name }); setMsg(null); } catch (err) { setMsg((err as Error).message); }
+  };
+  const go = ({ data, pictures, name }: NonNullable<typeof got>) => {
+    setGot(null); setMsg("Importing…");
+    Store.queue.save("import:" + Date.now(), "Import from " + name, async () => {
       try {
-        const n = await runImport(data, pictures, setImportMsg);
-        setImportMsg("Imported " + tally(n.counts) + "." + (n.noPicture ? " " + (n.noPicture === 1 ? "1 photo was" : n.noPicture + " photos were") + " left out, because the picture isn't in this file." : ""));
+        const n = await runImport(data, pictures, setMsg);
+        setMsg("Imported " + tally(n.counts) + "." + (n.noPicture ? " " + (n.noPicture === 1 ? "1 photo was" : n.noPicture + " photos were") + " left out, because the picture isn't in this file." : ""));
         // Reload once this save has finished, so its confirmation isn't lost.
         setTimeout(() => void Store.refresh(), 0);
         toast("Import confirmed by the database");
-      } catch (err) { setImportMsg("Import failed: " + friendlyError(err) + " Tap Retry at the top.");
+      } catch (err) { setMsg("Import failed: " + friendlyError(err) + " Tap Retry at the top.");
         // An import isn't kept on the phone like an entry is, so it must not say "waiting".
         throw isNoConnection(err) ? new Error("The import didn't finish. Keep the app open and retry when you have signal.") : err; }
     });
   };
+  return { open, view: <>
+    {got && <div className="outcome" data-testid="import-found"><p><b>Found {tally(Object.fromEntries(Object.entries(got.data.tables).map(([k, v]) => [k, v.length])))}</b>{Date.parse(got.data.exportedAt) > 0 && ", exported on " + new Date(got.data.exportedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}.</p>
+      <p>Where the app already has the same entry, the file's version takes its place. Nothing is deleted.</p>
+      <div className="row"><button className="btn primary" data-testid="import-go" onClick={() => go(got)}>Bring it in</button><button className="btn" onClick={() => { setGot(null); setMsg("Nothing was changed."); }}>No</button></div></div>}
+    {msg && <p className="outcome" role="status" data-testid="import-msg">{msg}</p>}
+  </> };
+}
+/** The same for a file picked somewhere else, such as in the coach's chat. */
+export function ImportSheet({ file, onClose }: { file: File; onClose: () => void }) {
+  const { open, view } = useImport();
+  useEffect(() => { void open(file); }, [file]);
+  return <Sheet title="An export from this app" onClose={onClose}>{view}</Sheet>;
+}
+export function Backup() {
+  const { open, view } = useImport(), fileRef = useRef<HTMLInputElement>(null);
 
   return (
     <section className="panel"><h2>Backup</h2>
       <p className="dim">Export saves everything as one file, photos too. Do it now and then, because the free database has no backups you can restore.{Store.prefs().lastExportAt && " Last export: " + new Date(Store.prefs().lastExportAt!).toLocaleDateString("en-GB", { day: "numeric", month: "long" }) + "."}</p>
       <ExportButton />
       <button className="btn wide" onClick={() => fileRef.current?.click()}>Import a file</button>
-      {importMsg && <p className="outcome" role="status" data-testid="import-msg">{importMsg}</p>}
-      <input ref={fileRef} type="file" accept="application/json,.json,application/zip,.zip" hidden data-testid="import-file" onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = ""; }} />
+      {view}
+      <input ref={fileRef} type="file" accept="application/json,.json,application/zip,.zip" hidden data-testid="import-file" onChange={(e) => { void open(e.target.files?.[0]); e.target.value = ""; }} />
     </section>
   );
 }
