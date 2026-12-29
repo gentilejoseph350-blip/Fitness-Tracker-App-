@@ -5,7 +5,9 @@ import { latestReview, reviewFor } from "../data/review";
 import { ICONS, toast, useStore } from "../components/common";
 import { actionProblem, carryOut, describeAction, takeBack, turnDown, type ChatAction } from "../coach/actions";
 import { useAttach } from "../components/Attach";
+import { SuggestionsSheet } from "../components/CoachCards";
 import { useMic } from "../components/Mic";
+import { suggestedNow } from "../data/suggest";
 import { canSpeak, hush, say, wakeVoice } from "../coach/voice";
 import { todayDate } from "../lib/dates";
 import { splitNote } from "../lib/files";
@@ -29,7 +31,7 @@ export function CoachView({ start }: { start: string }) {
   useSyncExternalStore(Api.subscribe, Api.getTick);
   const [text, setText] = useState(() => (start === "plan" ? "Help me build a new plan. " : start === "pain" ? sorePoint() : start.startsWith("say:") ? start.slice(4) : "")), [shown, setShown] = useState(PAGE);
   const box = useRef<HTMLTextAreaElement>(null), attach = useAttach(), mic = useMic(setText, () => { box.current?.focus(); toast("Now tap the mic on your keyboard."); });
-  const blocked = Store.needsUpdate();
+  const blocked = Store.needsUpdate(), [advice, setAdvice] = useState(false);
   useEffect(() => { if (!blocked) void Api.checkStatus(); }, [blocked]);
   useEffect(() => hush, []);   // leaving the screen stops it reading out
   const status = Api.getStatus(), messages = Store.chatMessages(), sending = Api.isSending(), problem = Api.getProblem(), last = messages[messages.length - 1];
@@ -54,7 +56,7 @@ export function CoachView({ start }: { start: string }) {
       </div>
     );
   }
-  const waiting = last?.role === "user" && !sending, today = todayDate();
+  const waiting = last?.role === "user" && !sending, today = todayDate(), advised = suggestedNow(today).length;
   const open = Store.workoutsNewestFirst().find((w) => w.date === today && !w.completed && !w.legacy && w.sessionKey && Store.hasContent(w));
   const send = (t: string) => {
     if ((!t.trim() && !attach.files.length) || sending || attach.busy) return;
@@ -73,7 +75,8 @@ export function CoachView({ start }: { start: string }) {
         {open && <a className="btn small" href={"#/session/" + encodeURIComponent(open.sessionKey!)} data-testid="back-to-session">Back to {open.title}</a>}</header>
       {status.state === "problem" && <p className="outcome bad" role="alert">{status.message} <button className="link" onClick={() => void Api.checkStatus()}>Try again</button></p>}
       {!messages.length && <div className="ideas"><p>Tell me what you did or ate, ask about your training, or say what isn't working. The paperclip sends a photo, screenshot, PDF or export.</p><p>Nothing is saved until you confirm it, and you can undo it.</p>
-        {IDEAS.map((i) => <button key={i} className="alt" onClick={() => { setText(i); box.current?.focus(); }}>{i}</button>)}</div>}
+        {IDEAS.map((i) => <button key={i} className="alt" onClick={() => { setText(i); box.current?.focus(); }}>{i}</button>)}
+        {advised > 0 && <button className="btn" data-testid="open-cards" onClick={() => setAdvice(true)}>{advised === 1 ? "See 1 suggestion" : "See " + advised + " suggestions"}</button>}</div>}
       {messages.length > shown && <button className="btn quiet" onClick={() => setShown(shown + PAGE)}>Show earlier messages</button>}
       <div className="talk" aria-live="polite">
         {messages.slice(-shown).map((m) => <Message key={m.id} m={m} />)}
@@ -81,7 +84,7 @@ export function CoachView({ start }: { start: string }) {
         {waiting && <p className="outcome bad" role="alert">{problem || "That message didn't get a reply."} <button className="link" onClick={() => void Api.ask()}>Ask again</button></p>}
       </div>
       <form className="composer" onSubmit={(e) => { e.preventDefault(); send(text); }}>
-        {messages.length > 0 && !text && !mic.on && !sending && !attach.row && <div className="chips" role="group" aria-label="Quick questions">{QUICK.map((q) => <button type="button" key={q.name} onClick={() => quick(q)}>{q.name}</button>)}</div>}
+        {messages.length > 0 && !text && !mic.on && !sending && !attach.row && <div className="chips" role="group" aria-label="Quick questions">{advised > 0 && <button type="button" className="hot" data-testid="open-cards" onClick={() => setAdvice(true)}>{advised === 1 ? "1 suggestion" : advised + " suggestions"}</button>}{QUICK.map((q) => <button type="button" key={q.name} onClick={() => quick(q)}>{q.name}</button>)}</div>}
         {(attach.says || mic.says) && <p className="dim" role="status">{attach.says || mic.says}</p>}
         {attach.row}{attach.button}{attach.rest}
         <textarea ref={box} className="field" rows={Math.min(5, text.split("\n").length + Math.floor(text.length / 42))} value={text} maxLength={5000} placeholder={mic.on ? "Listening…" : attach.files.length ? "Say what it is, if you like" : "Message your coach"} aria-label="Message your coach" data-testid="coach-input"
@@ -90,6 +93,7 @@ export function CoachView({ start }: { start: string }) {
         {showMic ? <button key="mic" type="button" className={"sendbtn " + (mic.on ? "hearing" : "mic")} aria-label={mic.on ? "Stop listening" : "Speak your message"} aria-pressed={mic.on} disabled={sending} data-testid="mic" onClick={mic.tap}>{mic.on ? ICONS.stop() : ICONS.mic()}</button>
           : <button key="send" className="sendbtn" aria-label="Send" disabled={(!text.trim() && !attach.files.length) || sending || attach.busy} data-testid="coach-send">{ICONS.send()}</button>}
       </form>
+      {advice && <SuggestionsSheet today={today} call onClose={() => setAdvice(false)} />}
     </div>
   );
 }

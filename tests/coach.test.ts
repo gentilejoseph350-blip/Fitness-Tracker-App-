@@ -274,7 +274,7 @@ describe("everything you've logged", () => {
 describe("the Today screen", () => {
   test("keeps your order, hides what you hid, and a new part turns up in its usual place", () => {
     setHome([{ id: "weight", shown: true }, { id: "targets", shown: true }, { id: "session", shown: false }]);
-    expect(homeParts().map((p) => p.id + (p.shown ? "" : " off"))).toEqual(["call", "weight", "targets", "recovery off", "session off", "week", "glance", "muscles", "review", "checkin"]);
+    expect(homeParts().map((p) => p.id + (p.shown ? "" : " off"))).toEqual(["call", "weight", "targets", "recovery off", "session off", "week", "glance", "muscles", "cards", "wins", "why", "review", "checkin"]);
   });
 });
 

@@ -58,6 +58,8 @@ export interface Prefs {
   review: { week: string; did: string } | null;
   /** The day you said you were fine to train as planned after a poor night, and the last day you chose to rest. */
   fineOn: string | null; restOn: string | null;
+  /** Suggestions you've put away, and the day each can come back. */
+  notNow: Record<string, string>;
 }
 
 export interface StoredPlan { plan: Plan; activated: string }   // the one activated last is in use
@@ -89,6 +91,7 @@ function readPrefs(p: unknown): Prefs {
     ...o, rest: { on: r.on !== false, main: secs(r.main, 120), other: secs(r.other, 90), sound: r.sound !== false }, lastExportAt: o.lastExportAt || null, exportLaterUntil: o.exportLaterUntil || null,
     home: { order: words(o.home?.order), hidden: words(o.home?.hidden), tiles: words(o.home?.tiles), v: typeof o.home?.v === "number" ? o.home.v : 0 }, speak: o.speak === true,
     garmin: { lastSyncAt: word(o.garmin?.lastSyncAt), keyEnds: word(o.garmin?.keyEnds) }, review: word(o.review?.week) ? { week: o.review!.week, did: word(o.review!.did) || "" } : null, fineOn: word(o.fineOn), restOn: word(o.restOn),
+    notNow: Object.fromEntries(Object.entries(o.notNow && typeof o.notNow === "object" ? o.notNow : {}).filter((x): x is [string, string] => typeof x[1] === "string")),
   };
 }
 const empty = (): Loaded => ({ level: 3, partial: false, coachNotes: "", prefs: readPrefs(null), plan: null, plans: [], changes: [], chat: [], workouts: new Map(), sets: new Map(), bodyweight: new Map(), oneRepMaxes: [], checks: [], rows: noRows() });
@@ -786,6 +789,7 @@ export interface SeriesDay { date: string; sets: LoggedSet[]; easy: boolean; old
 export interface Series { name: string; load: Load; unit: Unit; days: SeriesDay[] }
 /** Every exercise's sets by day, old plan included, most recently trained first. */
 export function exerciseSeries(): Series[] {
+  if (series?.tick === getTick()) return series.all;
   const all = new Map<string, Series & { byDay: Map<string, SeriesDay> }>();
   for (const w of workoutsNewestFirst()) {
     for (const e of workoutSets(w.key)) {
@@ -797,8 +801,10 @@ export function exerciseSeries(): Series[] {
       all.set(k, x);
     }
   }
-  return Array.from(all.values(), ({ byDay, ...x }) => ({ ...x, days: Array.from(byDay.values()).sort((a, b) => (a.date < b.date ? -1 : 1)) }));
+  series = { tick: getTick(), all: Array.from(all.values(), ({ byDay, ...x }) => ({ ...x, days: Array.from(byDay.values()).sort((a, b) => (a.date < b.date ? -1 : 1)) })) };
+  return series.all;
 }
+let series: { tick: number; all: Series[] } | null = null;
 
 /** What logging from the chat changed, so it can be taken back exactly. */
 type Told = Pick<Workout, "minutes" | "effort" | "notes" | "completed" | "completedAt">;

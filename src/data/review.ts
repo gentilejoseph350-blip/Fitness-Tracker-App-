@@ -79,9 +79,9 @@ export const latestReview = () => weekToReview(todayDate(), true)!;
 
 /** Put it away without choosing anything. */
 export function putAway(week: string) { if (Store.prefs().review?.week !== week) Store.setPrefs({ review: { week, did: "" } }); }
-/** Do what you chose. Gives back what happened, in words, and how to undo it. */
-export function carryOut(week: string, choice: Do): { said: string; undo: (() => void) | null } {
-  const today = todayDate(), plan = Store.planOn(today), was = Store.prefs().review;
+/** Do one thing the app suggested. Gives back what happened, in words, and the plan changes it made. */
+export function doIt(choice: Do): { said: string; ids: string[] } {
+  const today = todayDate(), plan = Store.planOn(today);
   let said = "Left as it was", ids: string[] = [];
   if (choice.what === "push_back") { ids = [Store.pushBack(choice.days)]; said = "Plan moved back " + (choice.days === 7 ? "a week" : choice.days / 7 + " weeks"); }
   else if (choice.what === "lighter_week") { ids = Store.lighterWeek(); said = "The next 7 days are lighter"; }
@@ -97,6 +97,11 @@ export function carryOut(week: string, choice: Do): { said: string; undo: (() =>
     ids = [Store.changePlan({ kind: "set_exercise", payload: { session: choice.session, item: choice.item, exercise } }, today, null)];
     said = item.name + " is now " + schemeText(exercise);
   }
+  return { said, ids };
+}
+/** Do what you chose at the check-in. Gives back what happened, and how to undo it. */
+export function carryOut(week: string, choice: Do): { said: string; undo: (() => void) | null } {
+  const was = Store.prefs().review, { said, ids } = doIt(choice);
   Store.setPrefs({ review: { week, did: said } });
   return { said, undo: ids.length ? () => { ids.forEach(Store.undoChange); Store.setPrefs({ review: was }); } : null };
 }

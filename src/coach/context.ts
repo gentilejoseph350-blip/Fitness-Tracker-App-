@@ -7,6 +7,7 @@ import * as Garmin from "../data/garmin";
 import * as Review from "../data/review";
 import * as Store from "../data/store";
 import { todaysCall } from "../data/call";
+import { suggestedNow } from "../data/suggest";
 import { aimIn, averageOf, daysIn, firstDay, foodIn, liftedIn, metric, METRICS, minutesIn, musclesIn, periodOf, sessionsIn, stuckLifts, usual } from "../data/figures";
 import { foodOn, targetsOn } from "../data/foodList";
 import { homeParts } from "../data/home";
@@ -145,6 +146,8 @@ function theCheckIn(L: string[]) {
 function theCall(L: string[], today: string) {
   const t = todaysCall(today);
   if (t) L.push("", "## The app's call for today, as it says on their Today screen", { train: "Train", easy: "Go easy", rest: "Rest", done: "Done for today" }[t.call.word] + ". " + t.call.why);
+  const also = suggestedNow(today);
+  if (also.length) L.push("", "## What the app is also suggesting", ...also.map((s) => "- " + s.title + ". " + s.why));
 }
 
 /** Sets in words, saying what they count when it isn't reps. */

@@ -9,6 +9,8 @@ import { Chart } from "../components/Chart";
 import { Choice, ICONS } from "../components/common";
 import { MuscleMap } from "../components/MuscleMap";
 import { ReviewCard } from "../components/ReviewCard";
+import { WinList } from "../components/Wins";
+import { winsOf } from "../data/wins";
 import { bestHref, bestOf, shareHref } from "../data/share";
 import { sessionHref, useGarmin } from "../components/Watch";
 import { figureText, hoursText, tileText } from "../lib/checkins";
@@ -39,6 +41,7 @@ export function ProgressView({ arg }: { arg: string }) {
           {kind !== "plan" && <button className="iconbtn" aria-label={"The " + kind + " after"} disabled={p.now} onClick={() => go(kind, stepped(p, 1).from)}>{ICONS.right()}</button>}
         </div>
       </section>
+      {p.kind === "week" && <Won p={p} />}
       <Training p={p} today={today} />
       {p.kind === "week" && <Muscles p={p} />}
       <Strength p={p} today={today} />
@@ -79,6 +82,8 @@ function Training({ p, today }: { p: Period; today: string }) {
     </Part>
   );
 }
+/** What went well that week. Good news only, so nothing at all in a quiet one. */
+function Won({ p }: { p: Period }) { const wins = winsOf(p.from); return wins.length ? <Part id="wins" title="Wins"><WinList wins={wins} /></Part> : null; }
 /** The week's muscle map. Longer spans leave it out: the shades are for a week. */
 function Muscles({ p }: { p: Period }) {
   const m = musclesIn(p.from, p.upTo);

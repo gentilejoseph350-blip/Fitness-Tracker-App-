@@ -548,3 +548,15 @@ a.days { text-decoration: none; }
 .login .btn { margin-top: 8px; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after, ::backdrop { animation: none !important; transition: none !important; } }
+
+/* the coach's suggestions, weekly wins and the line worth knowing */
+.advice { gap: 8px !important; display: grid; }
+.sheet .advice, .sheet .call { background: var(--bg); }
+.split > .more { align-self: center; }
+.advice .row > .btn { flex: none; }
+button.more { border: 0; background: none; cursor: pointer; }
+.chips .hot { font-weight: 600; }
+.wins { display: grid; }
+.wins li + li { border-top: 1px solid var(--line); }
+.wins a { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 9px 0; text-decoration: none; line-height: 1.35; }
+.worth h2 { font-size: 15px; color: var(--muted); margin-bottom: 4px; }

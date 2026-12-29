@@ -96,12 +96,12 @@ describe("the Today layout", () => {
   const shown = () => homeParts().filter((p) => p.shown).map((p) => p.id);
   beforeEach(() => open({}));
   test("starts as asked: the call, today's session, the week, tiles, then the muscle map", () => {
-    expect(shown()).toEqual(["call", "session", "week", "glance", "muscles", "review", "checkin"]);
+    expect(shown()).toEqual(["call", "session", "week", "glance", "muscles", "cards", "wins", "why", "review", "checkin"]);
     expect(homeTiles().filter((t) => t.shown).map((t) => t.id)).toEqual(["sleep", "recovery", "weight", "food"]);
   });
   test("an older layout moves over to the new one, keeping what you'd hidden", async () => {
     await open({ home: { order: ["weight", "block", "session"], hidden: ["review", "block"] } });
-    expect(shown()).toEqual(["call", "session", "week", "glance", "muscles", "checkin"]);
+    expect(shown()).toEqual(["call", "session", "week", "glance", "muscles", "cards", "wins", "why", "checkin"]);
   });
   test("moving a part and switching tiles are both kept", () => {
     setHome([...homeParts()].reverse().map((p) => ({ id: p.id, shown: p.id !== "call" })));

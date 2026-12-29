@@ -752,7 +752,7 @@ async function byHand() {
     await page.getByRole("switch", { name: "Show This week" }).click(); await page.getByTestId("show-tile-steps").click();
     await shot(page, "55-arrange", false);
     await dialog.getByRole("button", { name: "Done" }).click(); await expectSaved(page);
-    assert.deepEqual(db.user_settings[0].prefs.home, { v: 2, order: ["call", "session", "week", "muscles", "glance", "review", "checkin", "targets", "recovery", "weight"], hidden: ["week", "targets", "recovery", "weight"], tiles: ["steps"] });
+    assert.deepEqual(db.user_settings[0].prefs.home, { v: 2, order: ["call", "session", "week", "muscles", "glance", "cards", "wins", "why", "review", "checkin", "targets", "recovery", "weight"], hidden: ["week", "targets", "recovery", "weight"], tiles: ["steps"] });
     await page.reload(); await page.getByTestId("pick").waitFor();
     assert.equal(await page.locator(".thisweek").getByText("of 5 sessions").count(), 0);
     await page.getByTestId("tile-steps").waitFor(); await page.goto(BASE + "/#/settings");
@@ -1169,6 +1169,14 @@ async function theCoach() {
     await shot(page, "56-notes-found", false); await page.getByTestId("notes-add").click(); assert.equal(await page.getByTestId("notes").inputValue(), "Sweaty.\n12 min AMRAP: 10 burpees, 15 wall balls");
     const n = coach.state.words.length; await file("n.txt", "text/plain", Buffer.from("From a file")); await page.getByTestId("notes-found").getByText("From a file").waitFor(); await page.getByTestId("notes-found").getByRole("button", { name: "No" }).click(); assert.equal(coach.state.words.length, n, "words are read on the phone, for free");
     await page.getByTestId("notes").fill(""); await expectSaved(page); await page.goto(BASE + "/#/coach"); await page.getByTestId("coach-input").waitFor();
+  });
+
+  await step("the Coach tab shows the app's suggestions too, and the coach is told about them", async () => {
+    for (let i = 0; i < 4; i++) db.check_ins.push({ id: "66666666-0000-4000-8000-00000000000" + i, user_id: USER.id, kind: "blood_pressure", measured_on: add(TODAY, -i), result: { systolic: 143, diastolic: 87 }, note: "", created_at: add(TODAY, -i) + "T08:00:00Z" });
+    await page.reload(); await page.getByTestId("open-cards").click(); const sheet = page.getByRole("dialog"); await sheet.getByTestId("call").waitFor(); await sheet.getByText("Show your GP your blood pressure readings").waitFor(); await shot(page, "93-coach-suggestions", false); await sheet.getByRole("button", { name: "Close" }).click();
+    coach.state.reply = [{ type: "text", text: "Yes, get that looked at." }]; await page.getByTestId("coach-input").fill("Why the GP?"); await page.getByTestId("coach-send").click(); await page.getByText("Yes, get that looked at.").waitFor(); await expectSaved(page);
+    assert.match(JSON.stringify(coach.state.requests.at(-1).body.messages), /What the app is also suggesting.*Show your GP your blood pressure readings\. They average 143\/87/);
+    db.check_ins.splice(0, db.check_ins.length, ...db.check_ins.filter((c) => !c.id.startsWith("6666")));
   });
 
   await step("daily limit reached, and Claude being down: clear message, 'Ask again' works", async () => {
@@ -1757,6 +1765,42 @@ async function garmin() {
   });
 }
 
+/** The coach's suggestions, the week's wins and the line worth knowing, on made-up data that sets
+    a few of them off: a break from training, too little protein and high blood pressure. */
+async function suggesting() {
+  const DAY = "2027-03-26", MONDAY = add(DAY, -4), back = (n) => add(DAY, -n), d = exampleData(USER.id, DAY), fake = createFakeSupabase(), db = fake.state.db, at = new Date(DAY + "T13:20:00Z");
+  for (const e of d.rows.food_entries) if (e.eaten_on > back(9)) e.protein_g /= 2;
+  const away = new Set(d.rows.workouts.filter((w) => w.performed_on > back(10)).map((w) => w.id));
+  d.rows.workouts = d.rows.workouts.filter((w) => !away.has(w.id)); d.rows.sets = d.rows.sets.filter((x) => !away.has(x.workout_id));
+  for (let i = 0; i < 4; i++) d.rows.check_ins.push({ id: "77777777-0000-4000-8000-00000000000" + i, user_id: USER.id, kind: "blood_pressure", measured_on: back(i), result: { systolic: 141, diastolic: 88 }, note: "", created_at: back(i) + "T08:00:00Z" });
+  for (const [t, rows] of Object.entries(d.rows)) db[t].push(...rows);
+  fake.state.clock = () => +at;
+  const { ctx, page } = await newPhone(fake), prefs = () => db.user_settings[0].prefs; await page.clock.setFixedTime(at); await login(page); await page.getByTestId("pick").waitFor();
+
+  await step("a suggestion on Today: one at a time, the most important first, with its reasons", async () => {
+    const card = page.getByTestId("card-pressure"); await card.getByText("Show your GP your blood pressure readings").waitFor(); await card.getByText(/They average 141\/88.*It isn't a diagnosis/).waitFor();
+    assert.equal(await page.locator(".advice").count(), 1); await shot(page, "90-suggestion"); await card.getByTestId("card-do").click(); await page.waitForURL(/#\/body/); await page.goto(BASE + "/#/today");
+    await page.getByTestId("all-cards").click(); const sheet = page.getByRole("dialog"); await sheet.getByText("Ease yourself back in").waitFor(); await sheet.getByText(/You've averaged 7\d\sg a day over \d logged days, and your target is 160\sg/).waitFor(); await sheet.getByText(/not medical advice/).waitFor(); await shot(page, "91-suggestions", false);
+  });
+  await step("an easier week from its button: the plan changes, and undo puts it back", async () => {
+    await page.getByTestId("card-ease_back").getByRole("button", { name: "Lighten the next 7 days" }).click(); await page.getByText("The next 7 days are lighter").waitFor(); await expectSaved(page);
+    assert.ok(db.plan_changes.length > 1 && db.plan_changes.every((c) => c.kind === "adjust_session" && c.payload.ease === 0.9)); assert.equal(await page.getByTestId("card-ease_back").count(), 0);
+    await page.getByRole("button", { name: "Undo", exact: true }).click(); await page.getByTestId("card-ease_back").waitFor(); await expectSaved(page); assert.ok(db.plan_changes.every((c) => c.undone_at));
+  });
+  await step("not now: hidden for a week, or brought straight back", async () => {
+    await page.getByTestId("card-protein").getByTestId("card-away").click(); await page.getByText("Hidden for a week").waitFor(); await expectSaved(page); assert.equal(prefs().notNow.protein, add(DAY, 7)); assert.equal(await page.getByTestId("card-protein").count(), 0);
+    await page.getByRole("button", { name: "Undo", exact: true }).click(); await page.getByTestId("card-protein").waitFor(); await expectSaved(page); assert.deepEqual(prefs().notNow, {}); await page.getByRole("button", { name: "Close" }).click();
+  });
+  await step("weekly wins are good news only, with last week's while this one gets going, and one thing worth knowing", async () => {
+    const wins = page.getByTestId("wins"); await wins.getByRole("listitem").first().waitFor(); const said = await wins.innerText(); assert.ok(!/miss|streak|only|behind|failed/i.test(said), said); await shot(page, "92-wins");
+    const why = await page.getByTestId("why").locator("p").innerText(); assert.ok(why.length > 30 && why.length < 260, why); await page.reload(); await page.getByTestId("why").getByText(why, { exact: true }).waitFor();
+    await page.getByTestId("edit-home").click(); await page.getByRole("switch", { name: "Show Weekly wins" }).click(); await page.getByRole("switch", { name: "Show Worth knowing" }).click(); await page.getByRole("button", { name: "Move Coach's suggestions up" }).click(); await page.getByRole("dialog").getByRole("button", { name: "Done" }).click(); await expectSaved(page);
+    assert.equal(await page.getByTestId("wins").count() + (await page.getByTestId("why").count()), 0); const [card, map] = await Promise.all([page.locator(".advice"), page.getByTestId("muscles")].map(async (x) => (await x.boundingBox()).y)); assert.ok(card < map);
+    await page.goto(BASE + "/#/progress/week@" + add(MONDAY, -1)); await page.getByTestId("dash-wins").getByRole("listitem").first().waitFor();
+  });
+  await ctx.close();
+}
+
 /** The pictures you share: the right size and shape, handed to the phone, and private things only
     on them once you've added them. */
 async function sharing() {
@@ -1974,7 +2018,7 @@ async function redeploy() {
 }
 
 try {
-  const parts = { training, noSignal, fixing, planning, byHand, fresh, failures, theCoach, food, body, photos, levels, garmin, sharing, backup, redeploy };
+  const parts = { training, noSignal, fixing, planning, byHand, fresh, failures, theCoach, food, body, photos, levels, garmin, suggesting, sharing, backup, redeploy };
   const only = process.env.PART?.split(",") || Object.keys(parts), odd = only.find((n) => !parts[n]);
   if (odd) throw new Error("No part called " + odd);
   const results = await Promise.allSettled(only.map((n) => parts[n]()));

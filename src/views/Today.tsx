@@ -3,6 +3,7 @@ import * as Garmin from "../data/garmin";
 import * as Store from "../data/store";
 import { CallCard } from "../components/CallCard";
 import { CheckInSheet, PressureAdvice } from "../components/CheckInSheet";
+import { CoachCards } from "../components/CoachCards";
 import { ICONS, Sheet, tie, toast } from "../components/common";
 import { Glance } from "../components/Glance";
 import { HomeSheet } from "../components/HomeSheet";
@@ -12,6 +13,7 @@ import { ReviewCard } from "../components/ReviewCard";
 import { UpdateNeeded } from "../components/UpdateNeeded";
 import { KeyNotice, useGarmin, WatchFound } from "../components/Watch";
 import { LastWeighed, WeighForm } from "../components/WeighForm";
+import { Wins, WorthKnowing } from "../components/Wins";
 import { todaysCall } from "../data/call";
 import { metric, musclesIn, personalBests, sessionsIn, sleepOn, usual } from "../data/figures";
 import { homeParts, type HomeId } from "../data/home";
@@ -38,6 +40,9 @@ export function TodayView() {
     week: () => <WeekStrip plan={plan} today={today} />,
     glance: () => <Glance today={today} />,
     muscles: () => <Muscles today={today} />,
+    cards: () => <CoachCards today={today} />,
+    wins: () => <Wins today={today} />,
+    why: () => <WorthKnowing today={today} />,
     review: () => <ReviewCard />,
     checkin: () => plan && <CheckIn plan={plan} today={today} />,
     targets: () => phase && <TodayNumbers today={today} phase={phase} />,
