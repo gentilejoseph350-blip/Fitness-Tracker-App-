@@ -169,7 +169,7 @@ function layout(c: Pen, p: Poster, o: { words: string; extras: Figure[]; photo: 
     const t = p.banner.toUpperCase(), px = sizeFor(c, t, wide - 56); c.font = bigFont(px); const cap = capHeight(c); banner = cap + 44; say(p.banner);
     head.push({ h: banner, gap: GAP, draw: (y) => { box(c, SIDE, y, wide, banner, 12, k.hot); c.font = bigFont(px); text(t, SIDE + 28 + c.measureText(t).actualBoundingBoxLeft, y + 22 + cap, k.onHot); } });
   }
-  const spare = room - below - (banner && banner + GAP) - 40, mapMost = photo ? 400 : 620, forWords = map ? (photo ? (squeeze ? 170 : 220) : Math.max(180, Math.min(440, spare - mapMost - 60))) : spans ? bigMost : photo ? (rows.length ? bigLeast : Math.min(560, spare - 44)) : rows.length ? Math.max(bigLeast, Math.min(440, spare - deep() - 54)) : spare - 44;
+  const spare = room - below - (banner && banner + GAP) - 40, mapMost = photo ? 400 : all.length > 3 ? 480 : 620, forWords = map ? (photo ? (squeeze ? 170 : 220) : Math.max(180, Math.min(440, spare - mapMost - 116))) : spans ? bigMost : photo ? (rows.length ? bigLeast : Math.min(560, spare - 44)) : rows.length ? Math.max(bigLeast, Math.min(440, spare - deep() - 54)) : spare - 44;
   const t = stack(c, p.name, p.big, wide, forWords); for (const x of [p.name, ...p.big]) say(x);
   head.push({ h: t.h, gap: rows.length || spans || map ? 52 : 44, draw: (y) => { for (const l of t.lines) { c.font = bigFont(l.px); y += l.cap; text(l.t, SIDE + c.measureText(l.t).actualBoundingBoxLeft, y, k.ink); y += GAP; } } });
   for (const f of all) say(f.value, f.label);
@@ -194,7 +194,7 @@ function layout(c: Pen, p: Poster, o: { words: string; extras: Figure[]; photo: 
 
   const parts = [...head, ...foot], under = room - tall(parts) + parts[parts.length - 1].gap;   // what's left under the top line
   if (map) {
-    const h = Math.min(mapMost, under - 44);
+    const h = Math.min(mapMost, under - 100);   // its own gap, and some air under the top line
     parts.splice(head.length, 0, mapPart(c, all, map, Math.max(240, h), k, photo));
     return { parts, said, fits: h >= 300 };
   }
