@@ -167,6 +167,10 @@ export function weightIn(from: string, upTo: string, then = addDays(from, -1)): 
   return { kg: now.avg, change: start ? now.avg - start.avg : null };
 }
 
+/** The 7-day average that day, if there were at least two weigh-ins in it: one on its own is too
+    jumpy to go by. */
+export function steadyWeight(day: string): number | null { const a = weekAverage(Store.weighIns(), day); return a && a.n >= 2 ? a.avg : null; }
+
 // ---------------- food and calories burned ----------------
 let eaten: { tick: number; days: Map<string, Totals> } | null = null;
 function foodDays(): Map<string, Totals> {
@@ -200,6 +204,12 @@ export function targetsFor(d: string): Phase | null {
   if (aims?.tick !== Store.getTick()) aims = { tick: Store.getTick(), by: new Map() };
   if (!aims.by.has(d)) aims.by.set(d, phaseFor(d));
   return aims.by.get(d)!;
+}
+/** The last time the calorie target changed, whether you changed it or the plan moved on. */
+export function lastKcalMove(today: string): { on: string; was: number; now: number; days: number } | null {
+  const now = targetsFor(today)?.kcal;
+  for (let d = today, was = now; was != null; d = addDays(d, -1)) { was = targetsFor(addDays(d, -1))?.kcal; if (was != null && was !== now) return { on: d, was, now: now!, days: daysBetween(d, today) }; }
+  return null;
 }
 
 // ---------------- sleep and recovery ----------------

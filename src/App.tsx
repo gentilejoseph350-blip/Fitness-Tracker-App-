@@ -4,6 +4,7 @@ import * as Store from "./data/store";
 import { FailedBanner, ICONS, OfflineNote, SaveStatus, useHash, useStore } from "./components/common";
 import { LoginView } from "./views/Login";
 import { TodayView } from "./views/Today";
+import { EatingView } from "./views/Eating";
 import { AddView, FoodView } from "./views/Food";
 import { SessionView } from "./views/Session";
 import { DoneView } from "./views/Done";
@@ -96,6 +97,7 @@ function Main() {
     case "done": content = <DoneView key={r.arg} id={r.arg} />; tab = undefined; break;
     case "food": content = <FoodView date={r.arg} />; break;
     case "add": content = <AddView key={r.arg} arg={r.arg} />; tab = undefined; break;
+    case "eating": content = <EatingView arg={r.arg} />; tab = "food"; break;
     case "log": content = <LogView id={r.arg} />; tab = "progress"; break;
     case "plan": content = <PlanView id={r.arg} />; break;
     case "coach": content = <CoachView key={r.arg} start={r.arg} />; break;

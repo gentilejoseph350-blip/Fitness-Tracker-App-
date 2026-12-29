@@ -2,7 +2,8 @@
    the facts and carries out what you choose. The rules themselves are in lib/review.ts. */
 import * as Garmin from "./garmin";
 import * as Store from "./store";
-import { aimIn, averageOf, bestsIn, foodIn, hoursAndMinutes, liftsIn, metric, METRICS, minutesIn, sessionsIn, sleepOn, stuckLifts, usual, weightIn } from "./figures";
+import { aimIn, averageOf, bestsIn, foodIn, hoursAndMinutes, lastKcalMove, liftsIn, metric, METRICS, minutesIn, sessionsIn, sleepOn, stuckLifts, usual, weightIn } from "./figures";
+import { purposeOf } from "../lib/calories";
 import { figureText, hoursText, pressureAverage, pressureLevel } from "../lib/checkins";
 import { addDays, daysBetween, longDate, mondayOf, relativeDate, todayDate } from "../lib/dates";
 import { goalWeight, phaseOn, schemeText } from "../lib/plan";
@@ -23,10 +24,10 @@ export function factsFor(week: string): WeekFacts {
   const mine = sessions(week), rated = mine.flatMap((w) => Store.workoutSets(w.key)).filter((e) => e.done && e.effort), food = foodIn(week, upTo);
   const sleep = averageOf(metric("sleep"), week, upTo), of = (id: string) => { const a = averageOf(metric(id), week, upTo); return a && a.n >= 3 ? a.value : null; };
   const bp = pressureAverage(Store.checkResults(), upTo), latest = Store.checkResults("blood_pressure").find((c) => c.date <= upTo && c.date >= week), worst = latest && pressureLevel(latest.result.systolic, latest.result.diastolic) === "very_high" ? latest.result : bp;
-  const level = worst && pressureLevel(worst.systolic, worst.diastolic);
+  const level = worst && pressureLevel(worst.systolic, worst.diastolic), goalKg = plan ? goalWeight(plan) : null, moved = phase && lastKcalMove(today), next = phase && plan.phases.find((p) => p.from > today && p.kcal !== phase.kcal);
   return {
     week, today, plan: !!phase, endsOn: plan?.endsOn || null, started: !!plan && sessionsIn(plan.startsOn, today).length > 0, sessions: mine.length, aim: aimIn(week, to), floor: aimIn(week, to, "floor"), missed,
-    kg: kg(upTo), kg2: kg(addDays(upTo, -14)), kg3: kg(addDays(upTo, -21)), goalKg: plan ? goalWeight(plan) : null,
+    kg: kg(upTo), kg2: kg(addDays(upTo, -14)), kg3: kg(addDays(upTo, -21)), goalKg, hold: !!phase && purposeOf(phase, kg(upTo), goalKg) === "hold", kcalMoved: moved ? { days: moved.days, by: moved.now - moved.was } : null, kcalNext: next && phase ? { days: daysBetween(today, next.from), by: next.kcal - phase.kcal } : null,
     food: food?.days ? { days: food.days, kcal: food.kcal, protein: food.protein } : null, targets: phase ? { kcal: phase.kcal, protein: phase.protein, steps: phase.steps } : null,
     usesFood: Store.rows("food").some((e) => e.date > addDays(upTo, -28)),
     sleep: sleep?.value ?? null, nights: sleep?.n || 0, hr: of("hr"), hrUsual: usual(metric("hr"), week), hrv: of("hrv"), hrvUsual: usual(metric("hrv"), week),

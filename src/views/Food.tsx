@@ -1,12 +1,14 @@
 /* The Food tab: a day's food against your targets, and the screen for adding to it. */
 import { useMemo, useState } from "react";
+import { lookAt, targetNow } from "../data/eating";
 import { dayOn } from "../data/garmin";
 import * as Store from "../data/store";
 import { addWater, allFoods, drinkMl, findFood, foodOn, lastAmounts, lastMeal, logFood, logItems, targetsOn, useFoodList, usesSince } from "../data/foodList";
 import { lookUp, searchBrands } from "../data/openFoodFacts";
 import { MEALS, mealName, type Food, type FoodEntry, type Meal, type SavedMeal } from "../data/tables";
 import { AmountSheet, EntrySheet, MealSheet, OwnFoodSheet, PhotoSheet, QuickAddSheet, SavedMealSheet } from "../components/FoodSheets";
-import { ICONS, toast, useStore } from "../components/common";
+import { ICONS, tie, toast, useStore } from "../components/common";
+import { MealIdeas } from "../components/MealIdeas";
 import { MfpSheet } from "../components/MfpSheet";
 import { TextBox } from "../components/Mic";
 import { Scanner } from "../components/Scanner";
@@ -39,6 +41,7 @@ export function FoodView({ date: asked }: { date: string }) {
         <button className="iconbtn" aria-label="The day after" disabled={ahead >= AHEAD} onClick={() => go(addDays(date, 1))}>{ICONS.right()}</button>
       </header>
       <DaySummary t={totals(all)} targets={targetsOn(date)} any={all.length > 0} burned={dayOn(date)?.kcal_total} soFar={date === today} />
+      {date === today && <><LookBack today={today} /><MealIdeas today={today} /></>}
       {MEALS.map((m) => <MealBlock key={m.id} meal={m.id} date={date} today={today} entries={all.filter((e) => e.meal === m.id)} onEntry={setEntry} onMeal={() => setMeal(m.id)} />)}
       <button className="btn quiet" onClick={() => setMfp(true)}>Import from MyFitnessPal</button>
       <div className="dock"><a className="btn primary big wide" data-testid="add-food" href={addNow(date)}>Add food</a></div>
@@ -59,7 +62,7 @@ function DaySummary({ t, targets, any, burned, soFar }: { t: Totals; targets: Fo
   return (
     <section className="daysum" aria-label="Today's total">
       <p><b className="bignum">{n0(targets ? Math.abs(left) : t.kcal)}</b> {!targets ? "kcal so far" : left >= 0 ? "kcal left" : "kcal over"}</p>
-      {targets && <><Bar value={t.kcal} of={targets.kcal} /><p className="dim">{n0(t.kcal)} eaten of {n0(targets.kcal)}</p></>}
+      {targets && <><Bar value={t.kcal} of={targets.kcal} /><p className="dim">{n0(t.kcal)} eaten of {n0(targets.kcal)}{soFar && <>. <a href="#/eating/target" data-testid="why-kcal">Why {n0(targets.kcal)}?</a></>}</p></>}
       <div className="macros">{(["protein", "carbs", "fat"] as const).map((k) => (
         <div key={k}><span>{k[0].toUpperCase() + k.slice(1)}</span><b>{n0(t[k])}{targets ? <i> of {targets[k]} g</i> : <i> g</i>}</b>{targets && <Bar value={t[k]} of={targets[k]} hit={k === "protein"} />}</div>
       ))}</div>
@@ -68,6 +71,17 @@ function DaySummary({ t, targets, any, burned, soFar }: { t: Totals; targets: Fo
       {burned && <p className="dim" data-testid="burned">Your watch says you{soFar ? "'ve burned " + n0(burned) + " kcal so far." : " burned " + n0(burned) + " kcal."}</p>}
     </section>
   );
+}
+
+/** One line on how you've been eating, with the whole story a tap away. A target that's just
+    changed, or is about to, is the bigger news. */
+function LookBack({ today }: { today: string }) {
+  const l = lookAt(today), news = targetNow(today)?.news;
+  if (!l.days && !news && !Store.rows("food").length) return null;   // nothing to look back on yet
+  return <div className="list lookback">
+    {news && <a className="listrow" href="#/eating/target" data-testid="target-news"><span><b>{tie(news)}</b><span className="dim">See why</span></span><span className="chev">{ICONS.right()}</span></a>}
+    <a className="listrow" href="#/eating" data-testid="look-back"><span><b>How you're eating</b><span className="dim">{tie(l.short)}</span></span><span className="chev">{ICONS.right()}</span></a>
+  </div>;
 }
 
 function MealBlock({ meal, date, today, entries, onEntry, onMeal }: { meal: Meal; date: string; today: string; entries: FoodEntry[]; onEntry: (e: FoodEntry) => void; onMeal: () => void }) {

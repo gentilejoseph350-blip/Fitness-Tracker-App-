@@ -87,8 +87,8 @@ if (seen) {
   seen.addEventListener("resize", note); seen.addEventListener("scroll", note);
 }
 
-/** Keep a number and its unit on the same line: "2 h 49 min" never splits after the 2. */
-export const tie = (text: string) => text.replace(/(\d) (?=(h|min|kg|g|kcal|bpm|ms|reps|weeks?|sessions?|× \d)\b)/g, "$1\u00a0").replace(/ × /g, "\u00a0×\u00a0").replace(/(\d\u00a0h) (?=\d)/g, "$1\u00a0");
+/** Keep a number and its unit on the same line, and a date in one piece: "2 h 49 min" never splits after the 2. */
+export const tie = (text: string) => text.replace(/(\d) (?=(h|min|kg|g|kcal|bpm|ms|reps|weeks?|months?|sessions?|× \d|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\b)/g, "$1\u00a0").replace(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?=\d)/g, "$1\u00a0").replace(/ × /g, "\u00a0×\u00a0").replace(/(\d\u00a0h) (?=\d)/g, "$1\u00a0");
 /** Go back to wherever you came from. */
 export const goBack = () => { if (history.length > 1) history.back(); else location.hash = "#/today"; };
 

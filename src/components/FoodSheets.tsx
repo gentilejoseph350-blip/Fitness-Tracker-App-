@@ -19,7 +19,7 @@ export function Numbers({ n }: { n: Nutrition }) {
   const g = (v: number | null) => (v == null ? "?" : nice(Math.round(v)));
   return (
     <dl className="numbers">
-      <div><dt>kcal</dt><dd>{Math.round(n.kcal)}</dd></div><div><dt>protein</dt><dd>{g(n.protein)}<i>g</i></dd></div><div><dt>carbs</dt><dd>{g(n.carbs)}<i>g</i></dd></div><div><dt>fat</dt><dd>{g(n.fat)}<i>g</i></dd></div>
+      <div><dt>kcal</dt><dd>{Math.round(n.kcal).toLocaleString("en-GB")}</dd></div><div><dt>protein</dt><dd>{g(n.protein)}<i>g</i></dd></div><div><dt>carbs</dt><dd>{g(n.carbs)}<i>g</i></dd></div><div><dt>fat</dt><dd>{g(n.fat)}<i>g</i></dd></div>
     </dl>
   );
 }

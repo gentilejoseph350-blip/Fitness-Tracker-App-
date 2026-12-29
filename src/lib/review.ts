@@ -22,6 +22,12 @@ export interface WeekFacts {
   hardWeeks: number; grind: number;                               // weeks in a row of full training; share of sets that were a grind
   stuck: StuckLift[];
   pressure: { level: "high" | "very_high"; text: string } | null;
+  /** This part of the plan is for holding your weight, not changing it. */
+  hold?: boolean;
+  /** The last time the calorie target changed: how many days ago, and by how much. */
+  kcalMoved?: { days: number; by: number } | null;
+  /** The plan's next change to it: how many days away, and by how much. */
+  kcalNext?: { days: number; by: number } | null;
 }
 
 export type Do =
@@ -47,6 +53,40 @@ export const isMissed = (sessions: number, aim: number) => aim >= 2 && sessions 
 const losing = (f: WeekFacts) => (f.kg != null && f.kg2 != null ? (f.kg2 - f.kg) / 2 : null);
 const cutting = (f: WeekFacts) => f.goalKg != null && f.kg != null && f.kg - f.goalKg > 1;
 
+/** A calorie target needs two weeks before your weight can say whether it's right, so it's left alone until then. */
+const settling = (f: WeekFacts) => !!f.kcalMoved && f.kcalMoved.days < 14;
+/** The plan's already about to lower it, so there's no need to do it twice. */
+const dropComing = (f: WeekFacts) => !!f.kcalNext && f.kcalNext.days <= 14 && f.kcalNext.by < 0;
+
+/** Faster than about 1% of your weight a week costs muscle. */
+function tooFast(f: WeekFacts): Advice | null {
+  const rate = losing(f);
+  if (rate == null || rate <= f.kg! * 0.01 || (settling(f) && f.kcalMoved!.by > 0)) return null;
+  const why = "You've lost about " + kgText(rate) + " a week for two weeks. Much faster than " + kgText(f.kg! * 0.0075) + " a week, and you lose muscle as well as fat.";
+  if (f.targets && f.food && f.food.days >= 4 && f.food.kcal < f.targets.kcal - 150) return { id: "too_fast", title: "Eat up to your target", why: why + " You averaged " + n0(f.food.kcal) + " kcal, and your target is " + n0(f.targets.kcal) + ".", choices: [{ label: "Open Food", do: { what: "go", href: "#/food" } }] };
+  if (!f.targets || f.targets.kcal + 200 > KCAL_MAX) return { id: "too_fast", title: "Eat a bit more", why, choices: [{ label: "Open Food", do: { what: "go", href: "#/food" } }] };
+  return { id: "too_fast", title: "Eat a bit more", why, choices: [{ label: "Add 200 kcal a day", note: "Your target goes from " + n0(f.targets.kcal) + " to " + n0(f.targets.kcal + 200) + " for the rest of this phase.", do: { what: "targets", fields: { kcal: f.targets.kcal + 200 } } }, LEAVE] };
+}
+/** Three weeks of nothing on the scales, when it's meant to be moving. */
+function flat(f: WeekFacts): Advice | null {
+  if (f.kg == null || f.kg3 == null || f.goalKg == null || !f.targets || !f.plan || f.hold || settling(f)) return null;
+  const down = f.kg - f.goalKg > 1, up = f.goalKg - f.kg > 1, moved = f.kg3 - f.kg;
+  if ((!(down && moved < 0.3) && !(up && moved > -0.1)) || (down && dropComing(f))) return null;
+  const flat = "Your weight has " + (Math.abs(moved) < 0.3 ? "barely moved" : "gone " + (moved > 0 ? "down " : "up ") + kgText(moved)) + " in three weeks, and your goal is " + kgText(f.goalKg) + ".";
+  if (!f.food || f.food.days < 4) return { id: "log_food", title: "Log your food on more days", why: flat + " With at least 4 full days logged a week, the app can tell whether your calories need to change.", choices: [{ label: "Open Food", do: { what: "go", href: "#/food" } }] };
+  if (down && f.food.kcal > f.targets.kcal + 100) return { id: "over", title: "Stick to your calories first", why: flat + " You averaged " + n0(f.food.kcal) + " kcal against a target of " + n0(f.targets.kcal) + ", so the target may be fine as it is.", choices: [{ label: "Open Food", do: { what: "go", href: "#/food" } }] };
+  if (up && f.food.kcal < f.targets.kcal - 100) return { id: "under", title: "Eat up to your target first", why: flat + " You averaged " + n0(f.food.kcal) + " kcal against a target of " + n0(f.targets.kcal) + ".", choices: [{ label: "Open Food", do: { what: "go", href: "#/food" } }] };
+  const to = f.targets.kcal + (down ? -150 : 150), steps = Math.round((f.targets.steps + 1500) / 500) * 500, choices: Choice[] = [];
+  const walk: Choice[] = down && f.targets.steps && steps <= 16000 ? [{ label: "Walk more instead", note: "Your step target goes from " + n0(f.targets.steps) + " to " + n0(steps) + ".", do: { what: "targets", fields: { steps } } }] : [];
+  // Already eating well under it: a lower target would change nothing, and nobody needs pushing lower.
+  if (down && f.food.kcal < f.targets.kcal - 150) return { id: "log_all", title: "Log everything for a week first", why: flat + " You logged about " + n0(f.food.kcal) + " kcal a day, already under your target of " + n0(f.targets.kcal) + ", so a lower target wouldn't help. Oil, sauces, milk and drinks are the easy ones to miss.", choices: [{ label: "Open Food", do: { what: "go", href: "#/food" } }, ...walk.map((w) => ({ ...w, label: "Walk more too" })), LEAVE] };
+  if (to >= KCAL_MIN && to <= KCAL_MAX) choices.push({ label: (down ? "Take off" : "Add") + " 150 kcal a day", note: "Your target goes from " + n0(f.targets.kcal) + " to " + n0(to) + " for the rest of this phase.", do: { what: "targets", fields: { kcal: to } } });
+  choices.push(...walk);
+  return { id: "flat", title: down ? "Nudge things along" : "Eat a bit more", why: flat + (down ? " A small change is enough." : ""), choices: [...choices, LEAVE] };
+}
+/** What to do about the calorie target itself, if anything, for the page that explains it. */
+export function targetAdvice(f: WeekFacts): Advice | null { const a = tooFast(f) || flat(f); return a?.choices.some((c) => c.do.what === "targets") ? a : null; }
+
 /** The rules, most important first. Each gives its suggestion, or null when it doesn't apply. */
 const RULES: ((f: WeekFacts) => Advice | null)[] = [
   // Health comes before training.
@@ -61,15 +101,7 @@ const RULES: ((f: WeekFacts) => Advice | null)[] = [
       choices: [{ label: never ? "Move it back " + weeks + " weeks" : weeks > 1 ? "Do the last " + weeks + " weeks again" : "Do that week again", note: ends, do: { what: "push_back", days } }, { label: "Ease back in", note: "Lighter weights and a set fewer for the next 7 days. Your plan's dates stay the same.", do: { what: "lighter_week" } }, LEAVE] };
   },
 
-  // Faster than about 1% of your weight a week costs muscle.
-  (f) => {
-    const rate = losing(f);
-    if (rate == null || rate <= f.kg! * 0.01) return null;
-    const why = "You've lost about " + kgText(rate) + " a week for two weeks. Much faster than " + kgText(f.kg! * 0.0075) + " a week, and you lose muscle as well as fat.";
-    if (f.targets && f.food && f.food.days >= 4 && f.food.kcal < f.targets.kcal - 150) return { id: "too_fast", title: "Eat up to your target", why: why + " You averaged " + n0(f.food.kcal) + " kcal, and your target is " + n0(f.targets.kcal) + ".", choices: [{ label: "Open Food", do: { what: "go", href: "#/food" } }] };
-    if (!f.targets || f.targets.kcal + 200 > KCAL_MAX) return { id: "too_fast", title: "Eat a bit more", why, choices: [{ label: "Open Food", do: { what: "go", href: "#/food" } }] };
-    return { id: "too_fast", title: "Eat a bit more", why, choices: [{ label: "Add 200 kcal a day", note: "Your target goes from " + n0(f.targets.kcal) + " to " + n0(f.targets.kcal + 200) + " for the rest of this phase.", do: { what: "targets", fields: { kcal: f.targets.kcal + 200 } } }, LEAVE] };
-  },
+  tooFast,
 
   (f) => {
     const short = f.nights >= 4 && f.sleep != null && f.sleep < 6, heart = f.hr != null && f.hrUsual != null && f.hr - f.hrUsual >= 5, low = f.hrv != null && f.hrvUsual != null && f.hrv < f.hrvUsual * 0.88;
@@ -101,20 +133,7 @@ const RULES: ((f: WeekFacts) => Advice | null)[] = [
   (f) => (f.targets && f.food && f.food.days >= 4 && f.food.protein < f.targets.protein * 0.8
     ? { id: "protein", title: "Get your protein up", why: "You averaged " + n0(f.food.protein) + " g a day, and your target is " + n0(f.targets.protein) + " g. It's what keeps muscle on while your weight changes.", choices: [{ label: "Open Food", do: { what: "go", href: "#/food" } }] } : null),
 
-  // Three weeks of nothing on the scales, when it's meant to be moving.
-  (f) => {
-    if (f.kg == null || f.kg3 == null || f.goalKg == null || !f.targets || !f.plan) return null;
-    const down = f.kg - f.goalKg > 1, up = f.goalKg - f.kg > 1, moved = f.kg3 - f.kg;
-    if (!(down && moved < 0.3) && !(up && moved > -0.1)) return null;
-    const flat = "Your weight has " + (Math.abs(moved) < 0.3 ? "barely moved" : "gone " + (moved > 0 ? "down " : "up ") + kgText(moved)) + " in three weeks, and your goal is " + kgText(f.goalKg) + ".";
-    if (!f.food || f.food.days < 4) return { id: "log_food", title: "Log your food on more days", why: flat + " With at least 4 full days logged a week, the app can tell whether your calories need to change.", choices: [{ label: "Open Food", do: { what: "go", href: "#/food" } }] };
-    if (down && f.food.kcal > f.targets.kcal + 100) return { id: "over", title: "Stick to your calories first", why: flat + " You averaged " + n0(f.food.kcal) + " kcal against a target of " + n0(f.targets.kcal) + ", so the target may be fine as it is.", choices: [{ label: "Open Food", do: { what: "go", href: "#/food" } }] };
-    if (up && f.food.kcal < f.targets.kcal - 100) return { id: "under", title: "Eat up to your target first", why: flat + " You averaged " + n0(f.food.kcal) + " kcal against a target of " + n0(f.targets.kcal) + ".", choices: [{ label: "Open Food", do: { what: "go", href: "#/food" } }] };
-    const to = f.targets.kcal + (down ? -150 : 150), steps = Math.round((f.targets.steps + 1500) / 500) * 500, choices: Choice[] = [];
-    if (to >= KCAL_MIN && to <= KCAL_MAX) choices.push({ label: (down ? "Take off" : "Add") + " 150 kcal a day", note: "Your target goes from " + n0(f.targets.kcal) + " to " + n0(to) + " for the rest of this phase.", do: { what: "targets", fields: { kcal: to } } });
-    if (down && f.targets.steps && steps <= 16000) choices.push({ label: "Walk more instead", note: "Your step target goes from " + n0(f.targets.steps) + " to " + n0(steps) + ".", do: { what: "targets", fields: { steps } } });
-    return { id: "flat", title: down ? "Nudge things along" : "Eat a bit more", why: flat + (down ? " A small change is enough." : ""), choices: [...choices, LEAVE] };
-  },
+  flat,
 
   (f) => (f.targets && f.usesFood && (!f.food || f.food.days < 4)
     ? { id: "log_food", title: "Log your food on more days", why: "You logged " + (f.food?.days || "no") + " full " + (f.food?.days === 1 ? "day" : "days") + ". With 4 or more, the app can tell you whether your calories are right.", choices: [{ label: "Open Food", do: { what: "go", href: "#/food" } }] } : null),

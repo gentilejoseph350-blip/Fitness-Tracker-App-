@@ -7,6 +7,7 @@ import * as Garmin from "../data/garmin";
 import * as Review from "../data/review";
 import * as Store from "../data/store";
 import { todaysCall } from "../data/call";
+import { lookAt, SPAN, targetNow } from "../data/eating";
 import { suggestedNow } from "../data/suggest";
 import { aimIn, averageOf, daysIn, firstDay, foodIn, liftedIn, metric, METRICS, minutesIn, musclesIn, periodOf, sessionsIn, stuckLifts, usual } from "../data/figures";
 import { foodOn, targetsOn } from "../data/foodList";
@@ -89,6 +90,9 @@ function theFood(L: string[], today: string, tag: Tag) {
   }
   const days = Array.from({ length: 13 }, (_, i) => addDays(today, -2 - i)).map((d) => ({ d, x: foodOn(d) })).filter((y) => y.x.length);
   if (days.length) L.push("Earlier days: " + days.map((y) => { const s = totals(y.x); return y.d + " " + s.kcal + " kcal, " + Math.round(s.protein) + " g protein"; }).join("; "));
+  const l = lookAt(today), why = targetNow(today);
+  if (l.enough) L.push("What the app says about the last " + SPAN + " days, from " + l.days + " full days: " + Math.round(l.kcal) + " kcal and " + Math.round(l.protein) + " g protein a day. " + [...l.good, ...l.missing].map((p) => p.title + ": " + p.text).join(" ") + (l.goal ? " " + l.goal.title + ". " + l.goal.text : ""));
+  if (why) L.push("Why the app says the target is " + why.title + ": " + why.lines.join(" ") + (why.advice ? " It's suggesting: " + why.advice.title + "." : ""));
   const uses = new Map<string, number>();
   for (const e of Store.rows("food")) if (e.date >= addDays(today, -60)) uses.set(foodKey(e), (uses.get(foodKey(e)) || 0) + 1);
   const saved = Store.rows("foods").sort((a, b) => (uses.get("mine:" + b.id) || 0) - (uses.get("mine:" + a.id) || 0)).slice(0, 25);

@@ -60,6 +60,8 @@ export interface Prefs {
   fineOn: string | null; restOn: string | null;
   /** Suggestions you've put away, and the day each can come back. */
   notNow: Record<string, string>;
+  /** Meal ideas you've said aren't for you. */
+  notMe: string[];
 }
 
 export interface StoredPlan { plan: Plan; activated: string }   // the one activated last is in use
@@ -92,6 +94,7 @@ function readPrefs(p: unknown): Prefs {
     home: { order: words(o.home?.order), hidden: words(o.home?.hidden), tiles: words(o.home?.tiles), v: typeof o.home?.v === "number" ? o.home.v : 0 }, speak: o.speak === true,
     garmin: { lastSyncAt: word(o.garmin?.lastSyncAt), keyEnds: word(o.garmin?.keyEnds) }, review: word(o.review?.week) ? { week: o.review!.week, did: word(o.review!.did) || "" } : null, fineOn: word(o.fineOn), restOn: word(o.restOn),
     notNow: Object.fromEntries(Object.entries(o.notNow && typeof o.notNow === "object" ? o.notNow : {}).filter((x): x is [string, string] => typeof x[1] === "string")),
+    notMe: words(o.notMe),
   };
 }
 const empty = (): Loaded => ({ level: 3, partial: false, coachNotes: "", prefs: readPrefs(null), plan: null, plans: [], changes: [], chat: [], workouts: new Map(), sets: new Map(), bodyweight: new Map(), oneRepMaxes: [], checks: [], rows: noRows() });

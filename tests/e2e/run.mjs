@@ -1801,6 +1801,45 @@ async function suggesting() {
   await ctx.close();
 }
 
+/** What you could eat, how you've been eating, and why the calorie target is what it is. The
+    weight has been flat for weeks, so there's a change to the target on offer too. */
+async function eating() {
+  const DAY = "2027-03-25", d = exampleData(USER.id, DAY), fake = createFakeSupabase(), db = fake.state.db, at = new Date(DAY + "T18:20:00Z");
+  d.rows.bodyweight.forEach((b, i) => { b.weight_kg = 82 + (i % 2) * 0.1; }); d.rows.food_entries.forEach((e) => { if (e.meal === "dinner") e.kcal = 1010; if (e.meal === "breakfast") e.protein_g = 9; });
+  for (const [t, rows] of Object.entries(d.rows)) db[t].push(...rows);
+  fake.state.clock = () => +at;
+  const { ctx, page } = await newPhone(fake), today = (meal) => db.food_entries.filter((e) => e.eaten_on === DAY && (!meal || e.meal === meal)), before = today().length; await page.clock.setFixedTime(at); await login(page); await page.goto(BASE + "/#/food");
+
+  await step("what you could eat: from what's left today, your own meals first, one tap to add and one to undo", async () => {
+    const part = page.getByTestId("ideas"); await part.getByText(/^For dinner, with 1,320\skcal and 1\d\d\sg of protein left\.$/).waitFor(); assert.equal(await part.getByTestId("idea").count(), 2); await part.getByText("Chilli and rice").waitFor(); assert.match(await part.innerText(), /Had \d+ times/); await shot(page, "93-ideas");
+    await part.getByTestId("idea").filter({ hasText: "Chilli and rice" }).getByTestId("idea-add").click(); await page.getByText("Added to dinner").waitFor(); await expectSaved(page); assert.deepEqual(today("dinner").map((e) => [e.name, e.kcal]), [["Chilli and rice", 1010]]);
+    await page.getByRole("button", { name: "Undo", exact: true }).click(); await expectSaved(page); assert.equal(today().length, before);
+  });
+  await step("a new idea shows what's in it and what it leaves, and goes in as separate foods you can change", async () => {
+    await page.getByTestId("all-ideas").click(); const sheet = page.getByRole("dialog"); await sheet.getByRole("button", { name: "Dinner", pressed: true }).waitFor(); const fresh = sheet.getByTestId("idea").filter({ hasText: /new idea|Mostly foods/ }).first(), name = await fresh.locator("b").innerText(); await shot(page, "94-all-ideas", false);
+    for (const t of await sheet.getByTestId("idea").allInnerTexts()) assert.ok(Number(/([\d,]+)\skcal/.exec(t)[1].replace(",", "")) <= 1320, t);
+    await fresh.locator("button").first().click(); await sheet.getByRole("heading", { name }).waitFor(); await sheet.getByText(/^Leaves [\d,]+\skcal/).waitFor(); const n = await sheet.locator(".listrow").count(); await shot(page, "95-one-idea", false); await page.getByTestId("idea-save").click(); await expectSaved(page);
+    assert.ok(n > 1 && today("dinner").length === n && today("dinner").every((e) => e.ref.startsWith("uk:") && e.unit === "g")); await page.getByTestId("ideas").getByText(/^For a snack/).waitFor(); await page.getByRole("button", { name: "Undo", exact: true }).click(); await expectSaved(page); assert.equal(today().length, before);
+  });
+  await step("an idea that isn't for you stays away until you bring it back", async () => {
+    await page.getByTestId("all-ideas").click(); const sheet = page.getByRole("dialog"); await sheet.getByRole("button", { name: "Snack" }).click(); const first = sheet.getByTestId("idea").first(), name = await first.locator("b").innerText(), same = sheet.getByTestId("idea").filter({ has: page.getByText(name, { exact: true }) });
+    await first.locator("button").first().click(); await page.getByTestId("idea-no").click(); await sheet.getByRole("button", { name: "Snack", pressed: true }).waitFor(); assert.equal(await same.count(), 0); await expectSaved(page); assert.equal(db.user_settings[0].prefs.notMe.length, 1);
+    await sheet.getByRole("button", { name: /Bring back the one/ }).click(); await same.first().waitFor(); await expectSaved(page); assert.deepEqual(db.user_settings[0].prefs.notMe, []); await sheet.getByRole("button", { name: "Close" }).click();
+  });
+  await step("how you're eating: what's going well, what's missing and what it means, in plain and kind words", async () => {
+    await page.getByTestId("look-back").click(); await page.getByRole("heading", { name: "How you're eating" }).waitFor(); await page.getByText(/^From 1\d full days you logged in the last 14/).waitFor(); await page.getByTestId("point-kcal").waitFor(); await page.getByTestId("point-protein").getByText(/g of protein short/).waitFor(); await page.getByTestId("point-protein").getByText(/Breakfast has the most room, with 9\sg/).waitFor();
+    await page.getByTestId("eating-goal").getByText(/holding steady/).waitFor(); const said = await page.locator(".view").innerText(); assert.ok(!/undefined|NaN|bad|fail|cheat|guilt/i.test(said), said); await shot(page, "96-eating");
+  });
+  await step("why the target is what it is, and changing it: one confirmed change that can be undone", async () => {
+    await page.goto(BASE + "/#/food"); await page.getByTestId("why-kcal").click(); const why = page.getByTestId("why-target"); await why.getByRole("heading", { name: "Why 2,300 kcal a day" }).waitFor(); await why.getByText(/^It went down from 2,600 on .* when Phase two started\. Your weight had stayed at about 82/).waitFor(); await page.waitForFunction(() => document.querySelector("[data-testid=why-target]").getBoundingClientRect().top < innerHeight / 2);
+    await why.getByText(/never suggests less than 1,500/).waitFor(); assert.equal(db.plan_changes.length, 0); await page.getByTestId("target-advice").getByRole("button", { name: /Take off 150 kcal a day/ }).click(); await expectSaved(page);
+    assert.deepEqual(db.plan_changes.map((c) => [c.kind, c.payload.fields, c.effective_from]), [["set_phase", { kcal: 2150 }, DAY]]); await why.getByRole("heading", { name: "Why 2,150 kcal a day" }).waitFor(); await why.getByText(/today, when you changed it/).waitFor(); assert.equal(await page.getByTestId("target-advice").count(), 0);
+    await page.getByRole("button", { name: "Undo", exact: true }).click(); await why.getByRole("heading", { name: "Why 2,300 kcal a day" }).waitFor(); await expectSaved(page); assert.ok(db.plan_changes[0].undone_at);
+    await page.getByTestId("target-advice").getByRole("button", { name: "Leave it as it is" }).click(); await expectSaved(page); assert.equal(await page.getByTestId("target-advice").count(), 0); assert.equal(db.plan_changes.length, 1);
+  });
+  await ctx.close();
+}
+
 /** The pictures you share: the right size and shape, handed to the phone, and private things only
     on them once you've added them. */
 async function sharing() {
@@ -2018,7 +2057,7 @@ async function redeploy() {
 }
 
 try {
-  const parts = { training, noSignal, fixing, planning, byHand, fresh, failures, theCoach, food, body, photos, levels, garmin, suggesting, sharing, backup, redeploy };
+  const parts = { training, noSignal, fixing, planning, byHand, fresh, failures, theCoach, food, eating, body, photos, levels, garmin, suggesting, sharing, backup, redeploy };
   const only = process.env.PART?.split(",") || Object.keys(parts), odd = only.find((n) => !parts[n]);
   if (odd) throw new Error("No part called " + odd);
   const results = await Promise.allSettled(only.map((n) => parts[n]()));
