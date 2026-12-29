@@ -11,7 +11,7 @@ import { ExtraSheet, MoveSheet, ShortSheet } from "../components/PlanSheets";
 import { ReviewCard } from "../components/ReviewCard";
 import { UpdateNeeded } from "../components/UpdateNeeded";
 import { KeyNotice, useGarmin, WatchFound } from "../components/Watch";
-import { WeighForm } from "../components/WeighForm";
+import { LastWeighed, WeighForm } from "../components/WeighForm";
 import { todaysCall } from "../data/call";
 import { metric, musclesIn, personalBests, sessionsIn, sleepOn, usual } from "../data/figures";
 import { homeParts, type HomeId } from "../data/home";
@@ -76,10 +76,10 @@ function DoneRows({ list }: { list: Store.Workout[] }) {
   return <>
     {list.map((w) => { const m = Garmin.minutesFor(w); return (
       <div key={w.key} className="donerow"><a href={hrefOf(w)}><span className="tick">{ICONS.check()}</span>{w.title} done{m && ", " + m.n + " min"}</a>
-        <a className="iconbtn" aria-label={"Share " + w.title} data-testid="to-share" href={shareHref("session", w.key)}>{ICONS.share()}</a></div>
+        <a className="btn small sharebtn" aria-label={"Share " + w.title} data-testid="to-share" href={shareHref("session", w.key)}>{ICONS.share()}Share</a></div>
     ); })}
     {b && <div className="donerow"><a href={bestHref(b)} data-testid="todays-best"><span className="tick">PB</span><span>{bests.length > 1 ? bests.length + " personal bests: " + bests.map((x) => x.name).join(", ") : "Personal best: " + b.name + " " + tie(setWords(b.set, b.load))}</span></a>
-      <a className="iconbtn" aria-label="Share your personal best" href={bestHref(b)}>{ICONS.share()}</a></div>}
+      <a className="btn small sharebtn" aria-label="Share your personal best" href={bestHref(b)}>{ICONS.share()}Share</a></div>}
   </>;
 }
 function NoPlanSession({ today, onExtra }: { today: string; onExtra: () => void }) {
@@ -107,7 +107,7 @@ function TodaySession({ plan, today, phase, called }: { plan: Plan; today: strin
     <section className="hero">
       <p className="kicker">{phase ? phase.name + ", week " + weekOn(plan, today) : today < plan.startsOn ? "Starts " + dayDate(plan.startsOn) : "Plan finished"}</p>
       <DoneRows list={finished} />
-      <h1>{name || (finished.length ? "Done for today" : suggestion ? "Rest day" : "Pick a session")}</h1>
+      {(name || !called) && <h1>{name || (finished.length ? "Done for today" : suggestion ? "Rest day" : "Pick a session")}</h1>}
       {snap && snap.items.length > 0 && (
         <ul className="preview">{snap.items.slice(0, 4).map((i) => <li key={i.id}><span>{i.name}</span><span>{schemeText(i)}</span></li>)}
           {snap.items.length > 4 && <li className="dim">and {snap.items.length - 4} more</li>}</ul>
@@ -115,7 +115,7 @@ function TodaySession({ plan, today, phase, called }: { plan: Plan; today: strin
       {(why || about) && <p className="why">{[why, about].filter(Boolean).join(" ")}</p>}
       <div className="row">
         {name && <button className={"btn big" + (call === "rest" && !open && !suggestion?.bonus ? "" : " primary")} data-testid="start" onClick={() => { if (open) location.hash = hrefOf(open); else openSession(session!.key, today); }}>{open ? "Carry on" : "Start"}</button>}
-        <button className={"btn big" + (name || finished.length || suggestion ? "" : " primary")} data-testid="pick" onClick={() => setPicking(true)}>{name ? "Something else" : "Pick a session"}</button>
+        <button className={"btn big" + (name || finished.length || suggestion ? "" : " primary")} data-testid="pick" onClick={() => setPicking(true)}>{name ? "Something else" : finished.length ? "Do another session" : "Pick a session"}</button>
       </div>
       {session && today >= plan.startsOn && <div className="row lead">
         {(session.items.length > 0 || session.stages || session.cut) && <button className="btn quiet small" data-testid="short" onClick={() => setShort(true)}>{session.cut ? "Change today's version" : "Short on time?"}</button>}
@@ -200,12 +200,10 @@ function PickSheet({ today, onClose }: { today: string; onClose: () => void }) {
 }
 
 function Weight({ phase }: { phase: Phase | null | undefined }) {
-  const today = todayDate(), waits = (day: string) => Store.queue.keyState(Store.bodyweightSaveKey(day))?.state === "waiting";
-  const latest = Store.bodyweightEntries().find((b) => b.id || waits(b.measuredOn));
-  const w = Store.weighIns(), now = weekAverage(w, today), before = weekAverage(w, addDays(today, -7)), move = now && before ? now.avg - before.avg : null;
+  const today = todayDate(), w = Store.weighIns(), now = weekAverage(w, today), before = weekAverage(w, addDays(today, -7)), move = now && before ? now.avg - before.avg : null;
   return (
     <section className="panel" data-testid="bodyweight-card">
-      <div className="split"><h2>Weight</h2><p className="dim">{latest ? "last: " + latest.weight + " kg, " + relativeDate(latest.measuredOn, today) + (waits(latest.measuredOn) ? ", waiting to send" : "") : "no weigh-ins yet"}</p></div>
+      <div className="split"><h2>Weight</h2><LastWeighed /></div>
       <WeighForm />
       {now && <p>This week's average is <b>{now.avg.toFixed(1)} kg</b>{move == null ? "." : Math.abs(move) < 0.05 ? ", the same as last week." : ", " + (move < 0 ? "down " : "up ") + Math.abs(move).toFixed(1) + " on last week."}</p>}
       {phase && <p className="dim">{phase.aim}.</p>}

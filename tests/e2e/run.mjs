@@ -106,6 +106,8 @@ const shot = async (page, name, fullPage = true) => {
   if (fullPage) await page.evaluate((was) => scrollTo(0, was), y);
 };
 const pickFile = async (page, testId, name, text) => page.getByTestId(testId).setInputFiles({ name, mimeType: "application/json", buffer: Buffer.from(text) });
+/** Weigh in from the tile on Today. The panel stays open and says what it kept. */
+const weigh = async (page, kg) => { if (!(await page.getByTestId("bodyweight-input").count())) await page.getByTestId("tile-weight").click(); await page.getByTestId("bodyweight-input").fill(kg); await page.getByTestId("bodyweight-log").click(); };
 const noSidewaysScroll = async (page) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "page scrolls sideways");
 const open = async (page, key, date) => { await page.goto(BASE + "/#/session/" + encodeURIComponent(key + "@" + date)); };
 
@@ -145,8 +147,7 @@ async function training() {
     await page.click("button[type=submit]");
     await page.getByTestId("update-needed").waitFor();
     await shot(page, "01-update-needed");
-    await page.getByTestId("bodyweight-input").fill("82.4");
-    await page.getByTestId("bodyweight-log").click();
+    await weigh(page, "82.4");
     await expectSaved(page);
     assert.equal(Number(db.bodyweight[0].weight_kg), 82.4);
     await page.getByText(/last: 82.4 kg/).waitFor();
@@ -174,7 +175,7 @@ async function training() {
     await expectSaved(page);
     assert.equal(db.plans.length, 1);
     await page.getByTestId("start").waitFor();
-    await page.getByText("of 10 sessions").waitFor();
+    await page.locator(".thisweek").getByText("of 5 sessions").waitFor();
     await noSidewaysScroll(page);
   });
 
@@ -247,9 +248,9 @@ async function training() {
   });
 
   await step("undo puts the plan back", async () => {
-    await page.goto(BASE + "/#/plan");
-    await shot(page, "06-plan");
-    await noSidewaysScroll(page);
+    await page.goto(BASE + "/#/plan"); await shot(page, "06-plan"); await noSidewaysScroll(page);
+    await page.goto(BASE + "/#/settings"); await page.getByTestId("to-changes").click();
+    await page.getByText(/Back squat → Leg press/).waitFor(); await shot(page, "06-changes"); await noSidewaysScroll(page);
     await page.getByTestId("plan-changes").getByRole("button", { name: "Undo" }).first().click(); // the bench swap
     await expectSaved(page);
     assert.equal(db.plan_changes.filter((c) => c.undone_at).length, 1);
@@ -283,7 +284,7 @@ async function training() {
     await page.getByTestId("old-plan").locator("summary").click();
     await page.getByText("Back Squat: 97.5 kg × 5, 4").waitFor();
     await shot(page, "09-history");
-    await page.goto(BASE + "/#/progress"); await page.getByTestId("dash-training").getByText(/sessions? of about/).waitFor(); await shot(page, "10-progress");
+    await page.goto(BASE + "/#/progress"); await page.getByTestId("dash-training").getByText(/of 5 sessions/).waitFor(); await shot(page, "10-progress");
     await page.getByTestId("to-lifts").click();
     await page.getByLabel("Exercise").selectOption("Bench press");
     await page.getByText(/Best 62.5 kg × 6 on .*\. 2.5 kg up on your first entry\./).waitFor();
@@ -358,8 +359,7 @@ async function noSignal() {
     await noSidewaysScroll(page);
     await shot(page, "20-no-signal", false);
     await page.goto(BASE + "/#/today");
-    await page.getByTestId("bodyweight-input").fill("95.4");
-    await page.getByTestId("bodyweight-log").click();
+    await weigh(page, "95.4");
     await page.getByText(/last: 95.4 kg, today, waiting to send/).waitFor();
     assert.equal(db.workouts.length + db.sets.length + db.bodyweight.length, 3, "nothing reached the database");
   });
@@ -434,8 +434,7 @@ async function noSignal() {
   await step("the login is refused later: the entry stays safe and goes up after signing in", async () => {
     fake.state.offline = true;
     await page.goto(BASE + "/#/today");
-    await page.getByTestId("bodyweight-input").fill("95.1");
-    await page.getByTestId("bodyweight-log").click();
+    await weigh(page, "95.1");
     await statusIs(page, "1 entry waiting");
     fake.state.offline = false; fake.state.refuseRefresh = true;
     await page.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.endsWith("-auth-token")), s = JSON.parse(localStorage.getItem(k)); s.expires_at = 1000; localStorage.setItem(k, JSON.stringify(s)); window.dispatchEvent(new Event("online")); });
@@ -452,8 +451,7 @@ async function noSignal() {
 
   await step("signing out warns about unsent entries, then leaves nothing on the phone", async () => {
     fake.state.offline = true;
-    await page.getByTestId("bodyweight-input").fill("94.9");
-    await page.getByTestId("bodyweight-log").click();
+    await weigh(page, "94.9");
     await statusIs(page, "1 entry waiting");
     await page.goto(BASE + "/#/settings");
     await page.getByTestId("sign-out").click();
@@ -568,7 +566,7 @@ async function fixing() {
 
   await step("delete a weigh-in", async () => {
     await page.goto(BASE + "/#/today");
-    await page.getByTestId("bodyweight-input").fill("95.4"); await page.getByTestId("bodyweight-log").click();
+    await weigh(page, "95.4");
     await page.getByText(/last: 95.4 kg/).waitFor(); await expectSaved(page);
     await page.goto(BASE + "/#/body");
     await page.getByTestId("show-weighins").click();
@@ -615,11 +613,12 @@ async function planning() {
     await ctx.close();
   });
 
-  await step("targets are near the top of Today, above the session", async () => {
-    await page.reload();
-    const [targets, hero] = await Promise.all([page.locator(".targets").boundingBox(), page.locator(".hero").boundingBox()]);
-    assert.ok(targets.y < hero.y && targets.y < 200, "targets at " + targets.y);
-    await page.locator(".targets").getByText("2,400").waitFor();
+  await step("Today runs top to bottom: the coach's call, the session, the week, tiles, then the muscle map", async () => {
+    await page.reload(); await page.getByTestId("call").waitFor();
+    const tops = await Promise.all([page.getByTestId("call"), page.locator(".hero"), page.locator(".thisweek"), page.locator(".glance"), page.getByTestId("muscles")].map(async (x) => (await x.boundingBox()).y));
+    assert.deepEqual([...tops].sort((a, b) => a - b), tops); assert.ok(tops[0] < 160, "the call is at " + tops[0]);
+    await page.getByTestId("tile-food").getByText("2,400 kcal").waitFor();
+    await page.getByTestId("call").getByText(/There's no sleep or heart rate for last night/).waitFor();   // no watch: it says so
   });
 
   await step("edit the goal: saved as a change, drawn on the chart, can be undone", async () => {
@@ -628,7 +627,7 @@ async function planning() {
     await page.getByTestId("goal-text").fill("Get to 93 kg and bench 100."); await page.getByTestId("goal-kg").fill("93");
     await shot(page, "26-goal", false);
     await page.getByTestId("goal-save").click();
-    await page.getByText("Goal weight 93 kg").waitFor(); await expectSaved(page);
+    await page.getByText("Get to 93 kg and bench 100.").waitFor(); await expectSaved(page);
     assert.deepEqual(db.plan_changes[0].payload, { goal: "Get to 93 kg and bench 100.", kg: 93 });
     assert.equal(db.plans[0].doc.goal, "Get stronger.", "the original plan is never edited");
     db.bodyweight.push(...[0, 3, 7, 10].map((n) => ({ id: "66666666-0000-4000-8000-00000000000" + (n % 10), user_id: USER.id, measured_on: add(TODAY, -n), weight_kg: 97 + n / 10 })));
@@ -639,7 +638,7 @@ async function planning() {
   });
 
   await step("check-ins: change the date, add one, remove one", async () => {
-    await page.goto(BASE + "/#/plan");
+    await page.goto(BASE + "/#/plan"); await page.getByTestId("to-checkins").click();
     await page.getByTestId("checkin-c2").click();
     await page.getByTestId("ci-date").fill(add(PLAN_START, 30)); await page.getByTestId("ci-save").click();
     await expectSaved(page);
@@ -718,19 +717,20 @@ async function byHand() {
   const { db, page, session, setsIn } = await world();
   const answers = []; page.on("dialog", (d) => { answers.push(d.message()); return d.accept(); });
   const dialog = page.getByRole("dialog"), live = () => db.plan_changes.filter((c) => !c.undone_at).map((c) => c.kind);
-  const undoAll = async () => { await page.goto(BASE + "/#/plan"); for (;;) { const b = page.getByTestId("plan-changes").getByRole("button", { name: "Undo" }); if (!(await b.count())) break; await b.first().click(); await expectSaved(page); } assert.deepEqual(live(), []); };
+  const undoAll = async () => { await page.goto(BASE + "/#/changes"); for (;;) { const b = page.getByTestId("plan-changes").getByRole("button", { name: "Undo" }); if (!(await b.count())) break; await b.first().click(); await expectSaved(page); } assert.deepEqual(live(), []); };
 
   await step("Today screen: move a part, hide a part, and it's remembered", async () => {
-    await page.getByTestId("arrange").click();
-    await page.getByRole("button", { name: "Move Weight up" }).click();
-    await page.getByRole("switch", { name: "Show This fortnight" }).click();
+    await page.getByTestId("edit-home").click();
+    await page.getByRole("button", { name: "Move Muscle map up" }).click();
+    await page.getByRole("switch", { name: "Show This week" }).click(); await page.getByTestId("show-tile-steps").click();
     await shot(page, "55-arrange", false);
     await dialog.getByRole("button", { name: "Done" }).click(); await expectSaved(page);
-    assert.deepEqual(db.user_settings[0].prefs.home, { order: ["targets", "session", "recovery", "review", "block", "weight", "checkin"], hidden: ["block"] });
+    assert.deepEqual(db.user_settings[0].prefs.home, { v: 2, order: ["call", "session", "week", "muscles", "glance", "review", "checkin", "targets", "recovery", "weight"], hidden: ["week", "targets", "recovery", "weight"], tiles: ["steps"] });
     await page.reload(); await page.getByTestId("pick").waitFor();
-    assert.equal(await page.getByText("of 10 sessions").count(), 0);
-    await page.getByTestId("arrange").click(); await page.getByRole("switch", { name: "Show This fortnight" }).click(); await dialog.getByRole("button", { name: "Done" }).click();
-    await page.getByText("of 10 sessions").waitFor(); await expectSaved(page);
+    assert.equal(await page.locator(".thisweek").getByText("of 5 sessions").count(), 0);
+    await page.getByTestId("tile-steps").waitFor(); await page.goto(BASE + "/#/settings");
+    await page.getByTestId("arrange").click(); await page.getByRole("switch", { name: "Show This week" }).click(); await dialog.getByRole("button", { name: "Done" }).click();
+    await page.goto(BASE + "/#/today"); await page.locator(".thisweek").getByText("of 5 sessions").waitFor(); await expectSaved(page);
   });
 
   await step("short on time: says what stays and what goes, changes today only, and can be put back", async () => {
@@ -747,25 +747,25 @@ async function byHand() {
   });
 
   await step("add a session, give it an exercise, change its details, take it out", async () => {
-    await page.goto(BASE + "/#/plan"); await page.getByTestId("add-session").click();
+    await page.goto(BASE + "/#/plan"); await page.getByTestId("to-sessions").click(); await page.getByTestId("add-session").click();
     await page.getByTestId("ss-name").fill("Push"); await page.getByTestId("ss-save").click(); await dialog.getByText("There's already a session called Push.").waitFor();
     await page.getByTestId("ss-name").fill("Arms"); await page.getByTestId("ss-minutes").fill("30"); await dialog.getByRole("button", { name: "Fri" }).click();
     await shot(page, "57-add-session", false);
     await page.getByTestId("ss-save").click(); await dialog.waitFor({ state: "detached" }); await expectSaved(page);
     await page.goto(BASE + "/#/plan/arms"); await page.getByText("30 min, 1 a week, Fri").waitFor();
     await page.getByTestId("add-exercise").click(); await page.getByTestId("swap-name").fill("Hammer curl"); await page.getByTestId("swap-confirm").click(); await page.getByText("Hammer curl").first().waitFor(); await expectSaved(page);
-    await page.getByTestId("edit-session").click(); await page.getByTestId("ss-often").fill("4"); await dialog.getByRole("button", { name: "Fri" }).click(); await page.getByTestId("ss-save").click();
+    await page.getByTestId("edit-session").click(); await page.getByTestId("ss-often").fill("2"); await dialog.getByRole("button", { name: "Fri" }).click(); await page.getByTestId("ss-save").click();
     await page.getByText("30 min, 2 a week, any day").waitFor(); await expectSaved(page);
     assert.deepEqual(live(), ["add_session", "add_exercise", "set_session"]);
     await page.getByTestId("edit-session").click(); await page.getByTestId("ss-remove").click();
     assert.match(answers.at(-1), /Take Arms out of your plan from today\? Everything you've logged stays/);
-    await page.getByTestId("add-session").waitFor(); assert.equal(await page.getByText("Arms", { exact: true }).count(), 0);
+    await page.getByTestId("to-sessions").waitFor(); assert.equal(await page.getByText("Arms", { exact: true }).count(), 0);
     await expectSaved(page); await undoAll();
   });
 
   await step("phases: make one longer and the rest move along; add one; remove one", async () => {
     const plan = db.plans[0].doc;
-    await page.getByTestId("phase-one").click(); await page.getByTestId("phase-to").fill(add(plan.phases[0].to, 7));
+    await page.goto(BASE + "/#/plan/@phases"); await page.getByTestId("phase-one").click(); await page.getByTestId("phase-to").fill(add(plan.phases[0].to, 7));
     await dialog.getByText(/keep their length and move too/).waitFor();
     await page.getByTestId("phase-name").fill("Build"); await page.getByTestId("phase-kcal").fill("2450"); await page.getByTestId("phase-fat").fill("80");
     await shot(page, "58-phase", false);
@@ -778,11 +778,11 @@ async function byHand() {
     assert.deepEqual([now().length, now()[3].name, now()[3].from], [4, "Holiday", add(plan.endsOn, 8)]);
     await page.getByTestId("phase-short").click(); await dialog.getByRole("button", { name: "Remove this phase" }).click(); await dialog.waitFor({ state: "detached" }); await expectSaved(page);
     assert.deepEqual(now().map((f) => f.name), ["Build", "Phase two", "Holiday"]); assert.equal(now()[1].from, add(now()[0].to, 1));
-    await page.getByTestId("edit-rules").click(); await page.getByTestId("rules-text").fill("Sleep first.\nNo phones at the gym."); await page.getByTestId("rules-save").click(); await page.getByText("No phones at the gym.").waitFor(); await expectSaved(page);
-    await shot(page, "59-plan-edited"); await undoAll(); await page.getByText("Phase one").first().waitFor();
+    await page.goto(BASE + "/#/plan"); await page.getByTestId("edit-rules").click(); await page.getByTestId("rules-text").fill("Sleep first.\nNo phones at the gym."); await page.getByTestId("rules-save").click(); await page.getByText("Sleep first. And 1 more.").waitFor(); await expectSaved(page);
+    await shot(page, "59-plan-edited"); await undoAll(); await page.goto(BASE + "/#/plan"); await page.getByText("Phase one").first().waitFor();
   });
 
-  await step("something that isn't in the plan: logged, in History, and not counted towards the plan", async () => {
+  await step("something that isn't in the plan: logged, in History, and counted towards the week", async () => {
     await page.goto(BASE + "/#/today"); await page.getByTestId("pick").click(); await page.getByTestId("pick-extra").click();
     await page.getByTestId("extra-name").fill("5-a-side"); await dialog.getByRole("button", { name: "Class or sport" }).click(); await shot(page, "60-extra", false);
     await page.getByTestId("extra-go").click(); await page.getByText(/not in your plan/).waitFor();
@@ -790,7 +790,7 @@ async function byHand() {
     await page.getByTestId("toggle-done").click(); await page.getByText("5-a-side done, 60 min").waitFor(); await expectSaved(page);
     const w = db.workouts.find((x) => x.title === "5-a-side");
     assert.deepEqual([w.plan_version, w.minutes, w.completed, w.session_type], ["extra", 60, true, "class"]);
-    await page.getByText("0 of 10 sessions").waitFor();
+    await page.locator(".thisweek").getByText("1 of 5 sessions").waitFor();
     await page.goto(BASE + "/#/progress"); await page.getByTestId("to-history").click(); await page.getByRole("link", { name: /5-a-side/ }).click(); await page.getByText(/not in your plan/).waitFor();
     // A weights session of your own: exercises go into it, and only it.
     await page.goto(BASE + "/#/today"); await page.getByTestId("pick").click(); await page.getByTestId("pick-extra").click(); await page.getByTestId("extra-name").fill("Arms"); await page.getByTestId("extra-go").click();
@@ -811,7 +811,7 @@ async function fresh() {
     await page.getByText("You don't have a plan yet").waitFor(); await shot(page, "61-no-plan");
     await page.getByTestId("log-extra").click(); await page.getByTestId("extra-name").fill("Practice run"); await page.getByTestId("extra-go").click();
     await page.getByTestId("minutes").fill("25"); await page.getByTestId("toggle-done").click(); await page.getByText("Practice run done, 25 min").waitFor();
-    await page.getByTestId("bodyweight-input").fill("83"); await page.getByTestId("bodyweight-log").click(); await page.getByText(/last: 83 kg/).waitFor();
+    await weigh(page, "83"); await page.getByText(/last: 83 kg/).waitFor();
     await page.goto(BASE + "/#/add/lunch@" + TODAY); await page.getByTestId("food-search").fill("banana"); await page.getByTestId("food-plus").first().click(); await expectSaved(page);
     assert.deepEqual([db.workouts.length, db.bodyweight.length, db.food_entries.length], [2, 1, 1]);
     for (const name of ["plan", "coach", "progress", "lifts", "review", "garmin", "food", "history", "settings"]) { await page.goto(BASE + "/#/" + name); await page.waitForTimeout(80); await noSidewaysScroll(page); }
@@ -1006,13 +1006,13 @@ async function theCoach() {
     await page.getByTestId("speak").click(); await expectSaved(page);
   });
 
-  const upper = { name: "Upper", kind: "weights", minutes: 50, per_fortnight: 4, days: [], legs: false, where: "Gym", note: "", exercises: [{ name: "Bench press", sets: 4, min: 5, max: 8, unit: "reps", load: "kg", per_side: false }, { name: "Row", sets: 3, min: 8, max: 12, unit: "reps", load: "kg", per_side: false }] };
+  const upper = { name: "Upper", kind: "weights", minutes: 50, per_week: 2, days: [], legs: false, where: "Gym", note: "", exercises: [{ name: "Bench press", sets: 4, min: 5, max: 8, unit: "reps", load: "kg", per_side: false }, { name: "Row", sets: 3, min: 8, max: 12, unit: "reps", load: "kg", per_side: false }] };
   await step("a whole new plan with the coach: every session shown first, then one tap, then one tap back", async () => {
     await page.goto(BASE + "/#/plan"); await page.getByTestId("new-plan").click(); await page.getByTestId("plan-with-coach").click();
     await page.waitForFunction(() => document.querySelector('[data-testid="coach-input"]')?.value === "Help me build a new plan. ");
     await ask("Help me build a new plan. 4 days a week, gym, lose fat", words("Four days, upper and lower, around what you lift now."), tool("build_plan", {
       name: "New year cut", goal: "Lose fat and keep my strength.", goal_kg: 77, starts_on: TODAY, sessions: [upper, { ...upper, name: "Lower", legs: true, exercises: [{ ...upper.exercises[0], name: "Back squat" }] }],
-      phases: [{ name: "Cut", weeks: 8, kcal: 2200, protein: 165, fat: 0, steps: 10000, sessions: 8, minimum: 5, aim: "Lose about half a kilo a week" }, { name: "Hold", weeks: 4, kcal: 2600, protein: 160, fat: 0, steps: 9000, sessions: 8, minimum: 5, aim: "Hold the weight" }],
+      phases: [{ name: "Cut", weeks: 8, kcal: 2200, protein: 165, fat: 0, steps: 10000, sessions_a_week: 4, fewest_a_week: 2.5, aim: "Lose about half a kilo a week" }, { name: "Hold", weeks: 4, kcal: 2600, protein: 160, fat: 0, steps: 9000, sessions_a_week: 4, fewest_a_week: 2.5, aim: "Hold the weight" }],
       checkins: [{ week: 4, items: ["Weigh in", "InBody"] }], rules: ["Protein at every meal."] }));
     const card = lastCard();
     await card.getByText("New plan: New year cut").waitFor(); await card.getByText(/2,200 kcal, 165 g protein/).waitFor();
@@ -1032,13 +1032,13 @@ async function theCoach() {
 
   await step("the coach can change what the Today screen shows", async () => {
     await page.goto(BASE + "/#/coach");
-    await ask("Put my weight at the top and hide the fortnight bit", words("Done like this?"), tool("arrange_home", { show: ["weight", "targets", "session", "recovery", "review", "checkin"], why: "You asked." }));
-    await lastCard().getByText("Hides: This fortnight").waitFor(); await lastCard().getByTestId("confirm").click(); await expectSaved(page);
+    await ask("Put my weight at the top and hide the week bit", words("Done like this?"), tool("arrange_home", { show: ["weight", "targets", "call", "session", "glance", "muscles", "review", "checkin"], why: "You asked." }));
+    await lastCard().getByText("Hides: This week").waitFor(); await lastCard().getByTestId("confirm").click(); await expectSaved(page);
     await page.goto(BASE + "/#/today");
     const [w, t] = await Promise.all([page.locator(".weigh").boundingBox(), page.locator(".targets").boundingBox()]);
-    assert.ok(w.y < t.y, "weight comes first"); assert.equal(await page.getByText("of 10 sessions").count(), 0);
+    assert.ok(w.y < t.y, "weight comes first"); assert.equal(await page.locator(".thisweek").getByText("of 5 sessions").count(), 0);
     await page.goto(BASE + "/#/coach"); await lastCard().getByTestId("card-undo").click(); await expectSaved(page);
-    await page.goto(BASE + "/#/today"); await page.getByText("of 10 sessions").waitFor(); await page.goto(BASE + "/#/coach");
+    await page.goto(BASE + "/#/today"); await page.locator(".thisweek").getByText("of 5 sessions").waitFor(); await page.goto(BASE + "/#/coach");
   });
 
   await step("coach proposes a plan change: only happens on confirm, and can be undone", async () => {
@@ -1303,7 +1303,7 @@ async function food() {
     await expectSaved(page);
     await until("sent", () => entry("Banana"));
     await page.goto(BASE + "/#/today");
-    await page.getByTestId("today-numbers").getByText(/kcal left|kcal over/).waitFor();
+    await page.getByTestId("tile-food").getByText(/left|over/).waitFor();
     await shot(page, "48-today");
     for (const name of ["food", "add/lunch"]) { await page.setViewportSize({ width: 320, height: 640 }); await page.goto(BASE + "/#/" + name); await page.waitForTimeout(80); await noSidewaysScroll(page); }
   });
@@ -1552,7 +1552,7 @@ async function garmin() {
   await page.clock.setFixedTime(now); await login(page); await page.getByTestId("pick").waitFor();
 
   await step("Garmin without a key: says how to make one, asks Garmin for nothing, and offers no made-up figures", async () => {
-    assert.equal(await page.getByTestId("recovery").count(), 0);
+    await page.getByTestId("tile-recovery").getByText("No watch data today").waitFor();
     await go("progress"); await page.getByTestId("dash-recovery").getByText("Connect your Garmin").waitFor();
     await go("settings"); await page.getByTestId("to-garmin").click();
     await page.getByTestId("garmin-setup").getByText(/Add one called GARMIN_API_KEY/).waitFor(); await page.getByText(/never asks for your Garmin password/).waitFor(); await shot(page, "70-garmin-setup");
@@ -1574,7 +1574,9 @@ async function garmin() {
 
   await step("activities find their own sessions, and one you haven't logged is offered on Today", async () => {
     await go("today"); const found = page.getByTestId("watch-found"); await found.getByText("Your watch recorded football").waitFor(); assert.equal(await found.count(), 1, "the push session you didn't log was 3 days ago, so it isn't brought up");
-    await page.getByTestId("recovery").getByText("resting heart rate", { exact: true }).waitFor(); await page.getByText("of 10,000 steps").waitFor(); await shot(page, "73-today-watch");
+    await page.getByTestId("tile-recovery").getByText(/^Heart rate \d+, usual \d+\. HRV/).waitFor(); await page.getByTestId("tile-sleep").getByText(/usual/).waitFor();
+    await page.getByTestId("edit-home").click(); await page.getByTestId("show-tile-steps").click(); await page.getByRole("switch", { name: "Show Sleep and recovery in full" }).click(); await page.getByRole("dialog").getByRole("button", { name: "Done" }).click(); await expectSaved(page);
+    await page.getByTestId("recovery").getByText("resting heart rate", { exact: true }).waitFor(); await page.getByTestId("tile-steps").getByText("of 10,000 steps").waitFor(); await shot(page, "73-today-watch");
     await found.getByRole("button", { name: "Log it" }).click(); await page.getByRole("dialog").getByText("Which session was it?").waitFor(); await shot(page, "74-which-session", false);
     await page.getByTestId("log-as-extra").click(); await page.getByText("Football done, 62 min").waitFor(); await expectSaved(page); assert.equal(await found.count(), 0);
     const w = db.workouts.find((x) => x.title === "Football"), a = db.garmin_activities.find((x) => x.day === SUNDAY); assert.deepEqual([w.minutes, w.plan_version, a.workout_id, a.link_by], [62, "extra", w.id, "me"]);
@@ -1591,26 +1593,32 @@ async function garmin() {
     assert.equal(db.garmin_activities.find((x) => x.day === MONDAY).link_by, "me", "fetching again doesn't undo what you chose");
   });
 
-  await step("after a rough night Today offers a lighter session, and takes it back", async () => {
-    await go("today"); const box = page.getByTestId("poor-night"); await box.getByText(/You slept 4 h 42 min, your resting heart rate is 1\d above usual and your heart rate variability is low\. If you feel ill, rest\./).waitFor(); await shot(page, "76-rough-night");
-    await box.getByRole("button", { name: "Make it lighter" }).click(); await expectSaved(page); await box.waitFor({ state: "detached" });
+  await step("after a rough night the coach's call says why, offers a rest or a lighter session, and leaves it to you", async () => {
+    const football = db.workouts.splice(db.workouts.findIndex((x) => x.title === "Football"), 1);   // as it was that morning, before the football
+    await go("today"); await page.reload(); const box = page.getByTestId("call"); await box.getByRole("heading", { name: "Rest" }).waitFor(); await box.getByText(/You slept 4\sh\s42\smin, your resting heart rate is 1\d\sabove your usual and your heart rate variability is low\. If you feel ill, rest today/).waitFor(); await shot(page, "76-rough-night");
+    await box.getByText("What this goes by").click(); await box.getByText(/^66\sbpm, usual 5\d\sbpm$/).waitFor(); await box.getByText(/not medical advice/).waitFor();
+    await page.getByTestId("call-rest").click(); await expectSaved(page); assert.equal(db.user_settings[0].prefs.restOn, SUNDAY); await box.getByText(/Resting today, your choice/).waitFor(); await box.getByRole("button", { name: "Change my mind" }).click();
+    await page.getByTestId("call-fine").click(); await expectSaved(page); await box.getByRole("heading", { name: "Train" }).waitFor(); assert.equal(db.user_settings[0].prefs.restOn ?? null, null);
+    await clock("16:50"); db.user_settings[0].prefs.fineOn = null; db.garmin_days.find((x) => x.day === SUNDAY).data.hr_rest = 62; await page.reload();
+    await box.getByRole("heading", { name: "Go easy" }).waitFor(); await page.getByTestId("call-lighter").click(); await expectSaved(page); await box.getByText(/already set lighter/).waitFor();
     const c = db.plan_changes.at(-1); assert.deepEqual([c.kind, c.payload.ease, c.effective_from, c.effective_to], ["adjust_session", 0.9, SUNDAY, SUNDAY]);
-    await page.getByText(/Changed for today: about 50 minutes, lighter weights\./).waitFor(); await page.locator(".targets .met").getByText("10,400").waitFor();
+    await page.getByText(/Changed for today: about 50 minutes, lighter weights\./).waitFor(); await page.getByTestId("tile-steps").getByText("10,400").waitFor();
+    db.workouts.push(...football); db.garmin_days.find((x) => x.day === SUNDAY).data.hr_rest = 66; await page.reload(); await box.getByRole("heading", { name: "Done for today" }).waitFor();
   });
 
   await step("the dashboard: a week, a month and the plan, all from the same figures", async () => {
     await go("progress"); const part = (id) => page.getByTestId("dash-" + id);
-    await part("training").getByText(/sessions of about 6 planned/).waitFor(); await part("training").getByText(/2 h 49 min in all\. 1 weights session, 2 classes\./).waitFor(); await part("strength").getByText("Personal best").waitFor();
+    await part("training").getByText(/of 6 sessions/).waitFor(); await part("muscles").getByText(/An estimate/).waitFor(); await part("training").getByText(/2 h 49 min in all\. 1 weights session, 2 classes\./).waitFor(); await part("strength").getByText("Personal best").waitFor();
     await part("weight").getByText(/^Down .* kg on the week before\. .* above your goal\.$/).waitFor(); await part("food").getByText(/less than you burned/).waitFor(); await part("composition").getByText("17.9%").waitFor(); await shot(page, "77-week");
     await page.getByTestId("metric-hr").click(); await part("recovery").locator("figcaption").getByText("66 bpm").waitFor(); await part("recovery").getByText("Show the numbers").click(); await part("recovery").getByRole("cell", { name: "66 bpm" }).waitFor();
-    await page.getByRole("button", { name: "The week before" }).click(); await page.getByTestId("period").getByText("Last week").waitFor(); await part("training").getByText(/^4 sessions of about 6 planned$/).waitFor();
+    await page.getByRole("button", { name: "The week before" }).click(); await page.getByTestId("period").getByText("Last week").waitFor(); await part("training").getByText(/^4 of 6 sessions$/).waitFor();
     await page.getByRole("button", { name: "Month" }).click(); await page.getByTestId("period").getByText("March 2027").waitFor(); await part("strength").getByText("stuck for 4 weeks").waitFor(); await shot(page, "78-month");
     await page.getByRole("button", { name: "The month before" }).click(); await page.getByTestId("period").getByText("February 2027").waitFor(); await page.reload(); await page.getByTestId("period").getByText("February 2027").waitFor();
     await page.getByRole("button", { name: "Plan", exact: true }).click(); await part("training").getByLabel("Sessions each week").waitFor(); await part("strength").getByText(/up \d\d%/).waitFor(); await shot(page, "79-plan");
   });
 
   await step("the weekly check-in: what you did, what changed, one suggestion, then it's put away", async () => {
-    await go("today"); await page.getByTestId("review-card").getByText("Training: 3 sessions of about 6 planned").waitFor(); await page.getByTestId("open-review").click();
+    await go("today"); await page.getByTestId("review-card").getByText("Training: 3 of 6 sessions").waitFor(); await page.getByTestId("open-review").click();
     await page.getByText("Back squat 100 kg × 6").first().waitFor(); await page.getByTestId("advice").getByText("One suggestion").waitFor(); await shot(page, "80-review");
     await page.getByTestId("review-done").click(); await expectSaved(page); assert.equal(db.user_settings[0].prefs.review.week, MONDAY); assert.equal(await page.getByTestId("review-card").count(), 0);
     await go("progress"); await page.getByTestId("to-review").click(); await page.getByTestId("advice").waitFor();   // still there to look back at
@@ -1628,7 +1636,7 @@ async function garmin() {
   await step("a missed week: do it again from the check-in, see the plan move, and undo it", async () => {
     const day = add(SUNDAY, 1), e = exampleData(USER.id, day, { missed: true, watch: false }), other = createFakeSupabase(), odb = other.state.db; for (const [t, rows] of Object.entries(e.rows)) odb[t].push(...rows);
     other.state.clock = () => +at("09:00", day); const { ctx: c2, page: p } = await newPhone(other); await p.clock.setFixedTime(at("09:00", day)); await login(p);
-    await p.getByTestId("review-card").getByText(/no sessions of about 6 planned/).waitFor(); await p.getByTestId("open-review").click(); await p.getByText("Rework the week you missed").waitFor(); await shot(p, "82-missed");
+    await p.getByTestId("review-card").getByText("Training: 0 of 6 sessions").waitFor(); await p.getByTestId("open-review").click(); await p.getByText("Rework the week you missed").waitFor(); await shot(p, "82-missed");
     await p.getByTestId("choose-push_back").click(); await p.getByTestId("advice").getByText("Plan moved back a week.").waitFor(); await expectSaved(p);
     assert.equal(odb.plan_changes.length, 1); assert.deepEqual(odb.plan_changes[0].payload.shift, { from: day, days: 7 }); assert.equal(odb.user_settings[0].prefs.review.did, "Plan moved back a week");
     await p.getByTestId("advice").getByRole("button", { name: "Undo" }).click(); await p.getByText("Rework the week you missed").waitFor(); await expectSaved(p); assert.ok(odb.plan_changes[0].undone_at);
@@ -1723,8 +1731,7 @@ async function backup() {
   await page.getByTestId("swap-name").fill("Bench dips");
   await page.getByTestId("swap-confirm").click();
   await page.goto(BASE + "/#/today");
-  await page.getByTestId("bodyweight-input").fill("82.4");
-  await page.getByTestId("bodyweight-log").click();
+  await weigh(page, "82.4");
   await page.getByText(/last: 82.4 kg/).waitFor();
   await expectSaved(page);
   db.sets.at(-1).note = "cold water";
@@ -1841,7 +1848,7 @@ async function redeploy() {
     await p.reload();
     await p.getByTestId("start").waitFor();
     await p.getByTestId("offline-note").getByText(/No signal\. This is the copy on/).waitFor();
-    await p.getByTestId("bodyweight-input").fill("95"); await p.getByTestId("bodyweight-log").click();
+    await weigh(p, "95");
     await statusIs(p, "1 entry waiting");
     fake.state.offline = false; await ctx.setOffline(false);   // the phone says it's back: nothing to tap
     await expectSaved(p);

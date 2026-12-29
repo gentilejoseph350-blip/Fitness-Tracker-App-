@@ -93,14 +93,14 @@ describe("the weekly check-in", () => {
     await start(SUNDAY);
     expect(Review.dueReview()).toBe(MONDAY);
     const r = Review.reviewFor(MONDAY), text = [...r.did, ...r.changed].map((l) => l.name + ": " + l.text).join("\n");
-    expect(text).toMatch(/^Training: 3 sessions of about 6 planned, 2 h 37 min in all\nPersonal best: back squat 100 kg × 6\nFood: 2,0\d\d kcal and 148 g of protein a day, with targets of 2,300 and 160 g\. From \d full days\nSteps: /);
+    expect(text).toMatch(/^Training: 3 of 6 sessions, 2 h 37 min in all\nPersonal best: back squat 100 kg × 6\nFood: 2,0\d\d kcal and 148 g of protein a day, with targets of 2,300 and 160 g\. From \d full days\nSteps: /);
     expect(text).toMatch(/Weight: 8\d\.\d kg on average, down 0\.\d kg on the week before/); expect(text).toMatch(/Body scan: muscle 36\.3 kg \(up 0\.3\), fat 14\.6 kg \(down 1\.3\), body fat 17\.9% \(down 1\.3\)/);
     expect(r.advice.id).toBe("short");   // 3 sessions, and the plan's minimum is 4
   });
   test("a missed week can be done again, and undone", async () => {
     await start(MONDAY, { missed: true });
     expect(Review.dueReview()).toBe(addDays(MONDAY, -7));
-    const r = Review.reviewFor(addDays(MONDAY, -7)), ends = Store.planOn(MONDAY)!.endsOn; expect(r.did[0].text).toBe("no sessions of about 6 planned"); expect(r.advice.id).toBe("missed");
+    const r = Review.reviewFor(addDays(MONDAY, -7)), ends = Store.planOn(MONDAY)!.endsOn; expect(r.did[0].text).toBe("0 of 6 sessions"); expect(r.advice.id).toBe("missed");
     const { said, undo } = Review.carryOut(r.week, r.advice.choices[0].do); await settled();
     expect(said).toBe("Plan moved back a week"); expect(Store.planOn(MONDAY)!.endsOn).toBe(addDays(ends, 7)); expect(Review.dueReview()).toBeNull(); expect(Review.reviewFor(r.week).chosen).toBe(said);
     undo!(); await settled(); expect(Store.planOn(MONDAY)!.endsOn).toBe(ends); expect(Review.dueReview()).toBe(r.week);

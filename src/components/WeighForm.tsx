@@ -3,7 +3,14 @@
 import { useEffect, useState } from "react";
 import * as Store from "../data/store";
 import { NumInput, useStore } from "./common";
-import { todayDate } from "../lib/dates";
+import { relativeDate, todayDate } from "../lib/dates";
+
+/** Your last weigh-in, and whether it's still waiting for signal. */
+export function LastWeighed() {
+  useStore();
+  const waits = (day: string) => Store.queue.keyState(Store.bodyweightSaveKey(day))?.state === "waiting", last = Store.bodyweightEntries().find((b) => b.id || waits(b.measuredOn));
+  return <p className="dim">{last ? "last: " + last.weight + " kg, " + relativeDate(last.measuredOn, todayDate()) + (waits(last.measuredOn) ? ", waiting to send" : "") : "no weigh-ins yet"}</p>;
+}
 
 export function WeighForm() {
   useStore();

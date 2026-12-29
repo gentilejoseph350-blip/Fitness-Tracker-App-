@@ -4,9 +4,10 @@ import { useState } from "react";
 import * as Garmin from "../data/garmin";
 import * as Review from "../data/review";
 import * as Store from "../data/store";
-import { burnedOn, eatenOn, foodIn, FULL_DAY_KCAL, hoursAndMinutes, liftsIn, METRICS, averageOf, aimIn, daysIn, firstDay, minutesIn, periodOf, sessionsIn, spanText, stepped, stuckLifts, targetsFor, weekly, weightIn, type Metric, type Period, type SpanKind } from "../data/figures";
+import { musclesIn, burnedOn, eatenOn, foodIn, FULL_DAY_KCAL, hoursAndMinutes, liftsIn, METRICS, averageOf, aimIn, daysIn, firstDay, minutesIn, periodOf, sessionsIn, spanText, stepped, stuckLifts, targetsFor, weekly, weightIn, type Metric, type Period, type SpanKind } from "../data/figures";
 import { Chart } from "../components/Chart";
 import { Choice, ICONS } from "../components/common";
+import { MuscleMap } from "../components/MuscleMap";
 import { ReviewCard } from "../components/ReviewCard";
 import { bestHref, bestOf, shareHref } from "../data/share";
 import { sessionHref, useGarmin } from "../components/Watch";
@@ -27,7 +28,7 @@ export function ProgressView({ arg }: { arg: string }) {
   const go = (to: SpanKind, day?: string) => location.replace("#/progress/" + to + (day && day < today ? "@" + day : ""));
   return (
     <div className="view dash">
-      <header className="top"><h1>Progress</h1>{kind !== "plan" && sessionsIn(p.from, p.upTo).length > 0 && <a className="iconbtn" aria-label={"Share this " + kind} data-testid="to-share" href={shareHref(kind, p.from)}>{ICONS.share()}</a>}</header>
+      <header className="top"><h1>Progress</h1>{kind !== "plan" && sessionsIn(p.from, p.upTo).length > 0 && <a className="btn small sharebtn" aria-label={"Share this " + kind} data-testid="to-share" href={shareHref(kind, p.from)}>{ICONS.share()}Share</a>}</header>
       <nav className="hub" aria-label="Look back at">{HUB.map(([to, name, icon]) => <a key={to} className="btn" href={"#/" + to} data-testid={"to-" + to}>{icon()}{name}</a>)}</nav>
       {due && <ReviewCard />}
       <section className="when">
@@ -39,6 +40,7 @@ export function ProgressView({ arg }: { arg: string }) {
         </div>
       </section>
       <Training p={p} today={today} />
+      {p.kind === "week" && <Muscles p={p} />}
       <Strength p={p} today={today} />
       <Weight p={p} today={today} />
       <Food p={p} />
@@ -64,7 +66,7 @@ function Training({ p, today }: { p: Period; today: string }) {
   const kinds = TYPES.flatMap(([t, one, many]) => { const n = mine.filter((w) => w.type === t).length; return n ? [n + " " + (n === 1 ? one : many)] : []; }).join(", ");
   return (
     <Part id="training" title="Training" href="#/history" more="History">
-      <p><b className="bignum">{mine.length}</b> {mine.length === 1 ? "session" : "sessions"}{aim > 0 && " of about " + Review.aimText(aim) + (p.now && p.kind !== "week" ? " planned by now" : " planned")}</p>
+      <p><b className="bignum">{mine.length}</b> {aim > 0 && p.kind === "week" ? "of " + aim + " sessions" : (mine.length === 1 ? "session" : "sessions") + (aim > 0 ? " of about " + Review.aimText(aim) + (p.now ? " planned by now" : " planned") : "")}</p>
       {mine.length > 0 && <p className="dim">{[minutes && hoursAndMinutes(minutes) + " in all", kinds].filter(Boolean).join(". ")}.</p>}
       {p.kind === "plan" ? <Weeks p={p} mine={mine} /> : (
         <div className="days month" role="img" aria-label={on.size ? "Trained on " + [...on].map((d) => shortDate(d)).join(", ") : "No training days"}>
@@ -76,6 +78,12 @@ function Training({ p, today }: { p: Period; today: string }) {
       {p.kind === "week" && mine.length > 0 && <div className="list tight">{mine.map((w) => { const m = Garmin.minutesFor(w); return <a key={w.key} className="listrow" href={w.sessionKey ? sessionHref(w) : "#/log/" + encodeURIComponent(w.key)}><span>{w.title}</span><span className="dim">{dayDate(w.date).split(" ")[0]}{m && ", " + m.n + " min"}</span></a>; })}</div>}
     </Part>
   );
+}
+/** The week's muscle map. Longer spans leave it out: the shades are for a week. */
+function Muscles({ p }: { p: Period }) {
+  const m = musclesIn(p.from, p.upTo);
+  if (!m.total) return null;
+  return <Part id="muscles" title="Muscles" href={"#/muscles" + (p.now ? "" : "/" + p.from)} more="See each one"><MuscleMap sets={m.sets} /><p className="dim">An estimate, from the sets you've logged.</p></Part>;
 }
 function Weeks({ p, mine }: { p: Period; mine: Store.Workout[] }) {
   const weeks: { date: string; value: number }[] = [];

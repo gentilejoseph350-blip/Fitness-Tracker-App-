@@ -15,11 +15,11 @@ export function CallCard({ today }: { today: string }) {
   const { call, facts } = c, w = WORDS[call.word], plan = Store.planOn(today), session = plan?.sessions.find((x) => x.key === Store.suggestion(today)?.key), light = session?.type === "weights" && session.items.length > 0 && !session.ease;
   const lighter = () => { try { Store.adjustSession(session!.key, today, 0, true); toast("Lighter, just for today"); } catch (e) { toast((e as Error).message); } };
   return (
-    <section className={"panel call " + call.word} data-testid="call" aria-label="Coach's call">
+    <section className={"panel call is-" + call.word} data-testid="call" aria-label="Coach's call">
       <p className="label">Coach's call</p>
       <h2 className="callword"><span>{w.icon()}</span>{w.word}</h2>
       <p>{tie(call.why)}{call.word === "easy" && session?.ease ? " Today's session is already set lighter." : ""}</p>
-      {call.offer && !Store.needsStage1() && <div className="row lead">
+      {call.offer && !Store.needsStage1() && <div className="row">
         {facts.said === "rest" ? <button className="btn small" onClick={() => Store.setPrefs({ restOn: null })}>Change my mind</button> : <>
           {call.word === "easy" && light && <button className="btn small" data-testid="call-lighter" onClick={lighter}>Make it lighter</button>}
           {call.word === "rest" && facts.next && !facts.next.bonus && session && <button className="btn small" data-testid="call-rest" onClick={() => Store.setPrefs({ restOn: today })}>Rest today</button>}

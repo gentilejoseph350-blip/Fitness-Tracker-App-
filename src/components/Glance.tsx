@@ -11,7 +11,7 @@ import { hoursText, tileText } from "../lib/checkins";
 import { totals } from "../lib/food";
 import { CheckInSheet } from "./CheckInSheet";
 import { ICONS, Sheet, tie } from "./common";
-import { WeighForm } from "./WeighForm";
+import { LastWeighed, WeighForm } from "./WeighForm";
 
 const n0 = (n: number) => Math.round(n).toLocaleString("en-GB");
 const WORD: Record<Tone, string> = { good: "Going well", watch: "Worth a look", plain: "", none: "" };
@@ -65,7 +65,7 @@ function WeightSheet({ today, onClose }: { today: string; onClose: () => void })
   const t = weightTile(today);
   return (
     <Sheet title="Weight" onClose={onClose}>
-      {t.tone !== "none" && <p><b>{t.value}</b>. {t.text}.</p>}
+      <div>{t.tone !== "none" && <p><b>{t.value}</b>. {t.text}.</p>}<LastWeighed /></div>
       <WeighForm />
       <p className="dim">Weight moves a kilo or two from day to day with water, salt and food, so the app goes by your 7-day average. Same scales, first thing, works best.</p>
       <a className="btn wide" href="#/body">Weight and body scans</a>

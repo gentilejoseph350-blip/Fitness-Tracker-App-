@@ -42,7 +42,7 @@ export interface Review { week: string; to: string; over: boolean; did: Line[]; 
 export function reviewFor(week: string): Review {
   const today = todayDate(), to = addDays(week, 6), upTo = to < today ? to : today, before = addDays(week, -7), did: Line[] = [], changed: Line[] = [];
   const mine = sessionsIn(week, to), aim = aimIn(week, to), minutes = minutesIn(mine), lifts = liftsIn(week, upTo), records = bestsIn(week, upTo);
-  did.push({ name: "Training", text: (mine.length ? plural(mine.length, "session") : "no sessions") + (aim ? " of about " + aimText(aim) + " planned" : "") + (minutes ? ", " + hoursAndMinutes(minutes) + " in all" : ""), href: "#/history" });
+  did.push({ name: "Training", text: (aim ? mine.length + " of " + aimText(aim) + " sessions" : mine.length ? plural(mine.length, "session") : "no sessions") + (minutes ? ", " + hoursAndMinutes(minutes) + " in all" : ""), href: "#/history" });
   if (records.length) did.push({ name: records.length > 1 ? "Personal bests" : "Personal best", text: list(records.slice(0, 4).map((l) => l.name.toLowerCase() + " " + setsText([l.set], l.load))), href: "#/lifts" });
   const food = foodIn(week, upTo);
   if (food?.days) did.push({ name: "Food", text: n0(food.kcal) + " kcal and " + n0(food.protein) + " g of protein a day" + (food.target ? ", with targets of " + n0(food.target.kcal) + " and " + n0(food.target.protein) + " g" : "") + ". From " + plural(food.days, "full day"), href: "#/food" });

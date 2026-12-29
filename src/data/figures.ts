@@ -7,7 +7,7 @@ import { addDays, dayDate, daysBetween, mondayOf, shortDate, todayDate, localDay
 import { hoursText } from "../lib/checkins";
 import { countSets } from "../lib/exercises";
 import { totals, type Totals } from "../lib/food";
-import { phaseOn, type Load, type Phase, type PlanItem } from "../lib/plan";
+import { phaseOn, weekOf, type Load, type Phase, type PlanItem } from "../lib/plan";
 import { bestBy, isMainLift, stalledSince, weekAverage, type LoggedSet } from "../lib/training";
 import { WHOLE_DAY } from "../lib/watch";
 
@@ -42,13 +42,16 @@ const known = <T>(xs: (T | null | undefined)[]) => xs.filter((x): x is T => x !=
 export function sessionsIn(from: string, to: string): Store.Workout[] { return Store.workoutsNewestFirst().filter((w) => w.completed && !w.legacy && w.date >= from && w.date <= to).reverse(); }
 export const minutesIn = (ws: Store.Workout[]) => ws.reduce((n, w) => n + (Garmin.minutesFor(w)?.n || 0), 0);
 const phaseFor = (d: string): Phase | null => { const p = Store.planOn(d); return p && phaseOn(p, d); };
-/** How many sessions the plan asks for between those days (or its minimum), a day's share at a
-    time. The plan is looked up week by week, as it was then. */
+/** How many sessions the plan asks for between those days (or its minimum): a whole number for
+    each full week, the same one Today shows, and a day's share at a time for part of one. The
+    plan is looked up week by week, as it was then. */
 export function aimIn(from: string, to: string, which: "target" | "floor" = "target"): number {
   let n = 0;
   for (let d = from; d <= to;) {
-    const end = addDays(mondayOf(d), 6) < to ? addDays(mondayOf(d), 6) : to, plan = Store.planOn(d) || Store.planOn(end);
-    if (plan) for (const x of daysIn(d, end)) n += (phaseOn(plan, x)?.[which] || 0) / 14;
+    const monday = mondayOf(d), sunday = addDays(monday, 6), end = sunday < to ? sunday : to, plan = Store.planOn(d) || Store.planOn(end);
+    const week = plan && d === monday && end === sunday && (weekOf(plan, d) || weekOf(plan, end));
+    if (week) n += week[which];
+    else if (plan) for (const x of daysIn(d, end)) n += (phaseOn(plan, x)?.[which] || 0) / 14;
     d = addDays(end, 1);
   }
   return Math.round(n * 10) / 10;

@@ -49,7 +49,7 @@ function Overview({ plan, when }: Now) {
       <nav className="list" aria-label="The rest of your plan">
         {row("sessions", "Sessions", plan.sessions.length ? plan.sessions.map((x) => x.name).join(", ") : "None yet")}
         {row("phases", "Phases", plan.phases.map((f) => f.name).join(", "))}
-        <button className="listrow" data-testid="edit-goal" onClick={() => setOpen({ k: "goal" })}><span><b>Goal</b><span className="dim">{plan.goal}{kg ? " Goal weight " + num(kg) + " kg." : ""}</span></span><span className="chev">{ICONS.right()}</span></button>
+        <button className="listrow" data-testid="edit-goal" onClick={() => setOpen({ k: "goal" })}><span><b>Goal</b><span className="dim">{plan.goal}{kg && !plan.goal.includes(num(kg)) ? " Goal weight " + num(kg) + " kg." : ""}</span></span><span className="chev">{ICONS.right()}</span></button>
         {row("checkins", "Check-ins", next ? "Next one " + relativeDate(next.date, today) : plan.checkins.length ? "All done" : "None yet")}
         <button className="listrow" data-testid="edit-rules" onClick={() => setOpen({ k: "rules" })}><span><b>Rules</b><span className="dim">{plan.rules[0] ? plan.rules[0] + (plan.rules.length > 1 ? " And " + (plan.rules.length - 1) + " more." : "") : "None yet"}</span></span><span className="chev">{ICONS.right()}</span></button>
         <button className="listrow" data-testid="new-plan" onClick={() => setOpen({ k: "plan" })}><span><b>Start a new plan</b><span className="dim">With the coach, or from a file</span></span><span className="chev">{ICONS.right()}</span></button>
