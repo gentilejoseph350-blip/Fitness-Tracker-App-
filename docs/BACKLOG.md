@@ -78,12 +78,12 @@ How some of it works, so it isn't a surprise:
 - A card is worked out by the app from what the coach sends, not by the coach. Dates, exercise names and weight steps are checked, and unsafe targets are refused.
 - The app won't save a calorie target under 1,500. It says to speak to a GP or dietitian instead. That's a rule in the app, not only something the coach is told.
 - Photo estimates are marked "estimate" for as long as the entry exists. The photo isn't kept.
-- A session you add yourself doesn't count towards the plan's sessions.
+- A session you add yourself counts towards your week. (It didn't until round 2.)
 
 Could not be checked from here:
 
 - **Real Claude replies.** There's no API key here, so everything was tested against a stand-in that answers in the same format. How well it understands you is the first thing to try.
-- **On a real iPhone:** the mic, read-aloud, the camera and barcode focus, and how the keyboard sits against the message box. Reports disagree on whether speech works in web apps added to the home screen. If it doesn't, the button goes away and the app says to use the keyboard's own mic.
+- **On a real iPhone:** the mic, read-aloud, the camera and barcode focus, and how the keyboard sits against the message box. Reports disagree on whether speech works in web apps added to the home screen. If it doesn't, the button opens the keyboard, which has a mic of its own.
 - **A real MyFitnessPal file.** Their export needs their paid plan. The reader was written from published descriptions of the format and tested with made-up files. Don't pay just for this.
 
 ### Part 2: body and photos
@@ -170,6 +170,95 @@ How some of it works, so it isn't a surprise:
 Could not be checked from here:
 
 - **On a real iPhone:** the share sheet itself, which apps it offers for a picture, and holding a picture to save it. The pictures were made and checked in a desktop browser at iPhone size.
+
+## Round 2: a real dashboard, a smarter coach and less clutter (live 29 December 2026)
+
+Built in five parts, each put live once it was tested. None of it needs a new database file. The
+way Today is laid out, and what you've put away with "Not now", are kept with your other settings.
+
+### Today, the week and the Plan tab
+
+Done:
+
+- [x] **Today is a dashboard.** From the top: the coach's call (train, go easy or rest) with its reasons, today's session with Start, this week against your target, tiles for sleep, recovery, weight and food, and a muscle map.
+- [x] **Edit**, at the top of Today and in Settings, shows, hides and moves every part. You pick which tiles show too. The coach can do it for you.
+- [x] Everything is a week, Monday to Sunday. Nothing counts in fortnights any more.
+- [x] **Plan tab** shows this week. Sessions, phases, goal, check-ins and rules are a tap away. The list of changes is in Settings.
+
+How some of it works, so it isn't a surprise:
+
+- The call and the tiles compare last night and your recent training with your own last 4 weeks. There's no score. If the watch has nothing for last night, it says so and goes by your training.
+- When the call is to go easy or rest, buttons on it make today's session lighter, rest today, or say you feel fine and carry on.
+- Saved plans still keep their numbers for two weeks, because the first ones were written that way. The app halves them. With an odd number it asks for one more in one week and one fewer in the next.
+- To add a part to Today: a line in `src/data/home.ts`, what it shows in `src/views/Today.tsx`, and its name in `server/tools.js`.
+
+### In a session
+
+Done:
+
+- [x] **Swap in one tap** ("machine's busy"): likely alternatives for the same muscles, with weights to start from. It changes today only, unless you pick "From now on". Undo is right there.
+- [x] **How to do it** on every exercise the app knows: two drawings and two or three tips. For anything else it asks the coach.
+- [x] **Finish screen** with a big Share button, your numbers, any personal bests and what you worked.
+- [x] A mic on every box you can type in. In a session, say a whole set: "80 for 8".
+
+How some of it works, so it isn't a surprise:
+
+- The how-to drawings are made by the app itself, so there's no licence to follow, and they work with no signal.
+- The mic never saves anything. It fills the box, and you check it.
+
+### The coach
+
+Done:
+
+- [x] It's told about every exercise you've ever logged, every session, and totals for every week or month. If it needs more it can look things up before it answers (every set of a lift, a month's food, old sessions and so on). That only reads.
+- [x] **Paperclip:** photos, screenshots, PDFs, CSV, Excel, Word and exports. It says what it found and puts it on a card. Nothing saves until you confirm. Session notes, About you, goals, rules and check-in lists can be filled in from a file too.
+- [x] **Suggestions with reasons**, from your own figures. "Not now" hides one for a week.
+- [x] **Worth knowing:** one short line a day about your plan, food or recovery.
+- [x] **Weekly wins** in place of streaks. Good news only.
+
+How some of it works, so it isn't a surprise:
+
+- Suggestions, wins and the daily line are plain rules, not Claude. They cost nothing and work with no signal. They stay quiet when there's too little to go on, so there may be none at first.
+- Repeated pain or high blood pressure readings always point to a physio or GP.
+- Files go to Claude to be read and aren't stored. Up to 4 at a time, 3 MB each, and 20 pages for a PDF. Reading one uses some of the day's limit. An export the app knows (its own, a plan, MyFitnessPal or InBody) is read on the phone, for free.
+
+### The Food tab
+
+Done:
+
+- [x] **What you could eat:** meals that fit what's left of today's calories and protein, from your own food first.
+- [x] **How you're eating:** what's going well, what's missing and what it means for your goal.
+- [x] **Why this target:** what your weight trend says about it, and why it changes when it does.
+
+How some of it works, so it isn't a surprise:
+
+- It needs 4 fully logged days before it says anything about how you're eating, and says so until then.
+- It never suggests less than 1,500 kcal. It won't suggest a cut in a phase meant for holding steady, within two weeks of the last change, just before the plan lowers it anyway, or when you're already eating under it.
+- If you've been eating very little, that comes first, and it points to your GP.
+
+### The muscle map, your body and sharing
+
+Done:
+
+- [x] **Muscle map**, front and back, on Today, after a session and on its own screen. Always marked as an estimate.
+- [x] **A body beside your numbers** (Progress → Body). Tap weight, muscle or fat and the part it measures lights up, with its line and what it means.
+- [x] Figures for each arm, each leg and the middle, if your scan has them.
+- [x] **A story on your own photo**, with the session's numbers and its muscle map. It also works for a week or a month, and on dark or yellow.
+
+How some of it works, so it isn't a surprise:
+
+- The muscle map counts a full set for the main muscle and half for the ones that help. Classes, swims and football have no sets, so they're listed, not guessed at.
+- On a shared session, the brightest muscle is the one that session worked most. On a shared week it's the app's usual scale.
+- InBody's arm and leg figures are lean weight, which is everything there but fat. So the app doesn't call it muscle.
+- Scans added before this don't have the arm and leg figures. Add the photo again to get them.
+
+### Could not be checked from here
+
+- **On a real iPhone:** the mic in the home-screen app, picking files and pasting pictures, the camera, and the share sheet. All of it was tested in a desktop browser at iPhone size.
+- **Real Claude replies:** how well it reads your photos, PDFs and InBody sheet, and how well it uses the look-ups. There's no API key here, so it was tested against a stand-in that answers in the same format.
+- **Real Garmin figures**, as before.
+- **Your own data.** Suggestions, wins and the food analysis were tested on made-up logs, and on the real plan with made-up logs.
+- **InBody's own names for the arm and leg columns** in a CSV aren't published, so those are a best guess. A photo of the sheet doesn't depend on them.
 
 ## Not in this version
 

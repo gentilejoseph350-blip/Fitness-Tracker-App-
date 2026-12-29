@@ -1,8 +1,8 @@
 # FAT2FIT
 
-A personal training hub that installs to the iPhone home screen (a PWA): today's session,
-quick logging, a food diary, an editable training plan, pictures to share, and an optional
-built-in coach (Claude).
+A personal training hub that installs to the iPhone home screen (a PWA): a daily call on whether
+to train or rest, today's session, quick logging, a food diary, an editable training plan,
+pictures to share, and an optional built-in coach (Claude).
 All data lives in a Supabase database. The phone keeps only the login, entries that haven't
 been sent yet, and a copy of recent data so the app opens with no signal.
 
@@ -18,15 +18,22 @@ app, which keeps it in your own database.
 | **Supabase** (free tier) | Postgres database + login. The home of all your data. |
 | **Vercel** (free Hobby tier) | Builds and hosts the app at a fixed `https://….vercel.app` address. |
 | **App** | Vite + React + TypeScript. |
-| **Coach** (optional, **costs money**) | `api/chat.js`, a small server function on Vercel that talks to the Claude API. Off until you add a key. `api/read.js` reads photos of food, labels and body scans the same way. |
+| **Coach** (optional, **costs money**) | `api/chat.js`, a small server function on Vercel that talks to the Claude API. Off until you add a key. `api/read.js` reads photos and files the same way: food, labels, body scans, check-in results, and lists or notes. |
 | **Garmin** (optional, free) | `api/garmin.js` fetches your watch's figures through Garmin's official Personal API. Off until you add a key. |
 | **Food search** (free) | A UK food list built into the app, then [Open Food Facts](https://world.openfoodfacts.org) for shop-bought food, only when you ask it to. |
 
 - **The plan** is one document plus a list of dated changes. A swap "from Monday on" adds a
   change that starts on Monday. The original is never edited, and any change can be undone.
 - **Past sessions can't change.** Each session keeps its own copy of what was planned that day.
-- **Today's suggestion** comes from what's left in the two-week block, and never puts legs the
-  day after a hard class. It's plain rules (`src/lib/training.ts`), not AI.
+- **The week** runs Monday to Sunday. Saved plans keep their numbers for two weeks, because the
+  first ones were written that way, and `src/lib/plan.ts` turns them into a week.
+- **Today's session** comes from what's left of this week, and never puts legs the day after a
+  hard class. It's plain rules (`src/lib/training.ts`), not AI.
+- **The coach's call, suggestions, weekly wins, meal ideas and food analysis** are plain rules
+  too. They compare your figures with your own usual, cost nothing, and say so when there's too
+  little to go on. There's no made-up score.
+- **The muscle map** is an estimate from the names of the exercises you logged
+  (`src/lib/exercises.ts`). The body figures and the how-to drawings are made by the app itself.
 - **Weights** start blank. After that the app shows last time's numbers, and adds weight once
   every set reached the top of the rep range.
 - **The old 40-week programme's** sessions are kept, read-only, under History.
@@ -129,10 +136,11 @@ In Vercel → Settings → Environment Variables, then redeploy:
 - Before each message the server sets aside the most it could cost, in the database. If that
   would go over the day's limit, Claude isn't called.
 - The coach can only *propose*. It shows a card, and nothing is saved until you confirm it.
-- Your message, plan, recent sessions, food, weigh-ins, check-in results, the last 7 days from
-  your watch and "About you" notes go to Anthropic with each message. A photo of food or a body scan goes only when you take
-  one, and isn't kept. Progress photos go only when you ask for a comment on two of them. Your
-  email doesn't go.
+- Your message, plan, sessions, every exercise you've logged, food, weigh-ins, check-in results,
+  the last 7 days from your watch and "About you" notes go to Anthropic with each message. If it
+  needs older detail it asks the app for it, and only what it asked for goes.
+- A photo or file goes only when you add one, and isn't kept. Progress photos go only when you
+  ask for a comment on two of them. Your email doesn't go.
 
 ## Connecting Garmin (optional, free)
 
@@ -175,8 +183,8 @@ psql -d <scratch-db> -f supabase/tests/local_auth_stub.sql \
 ```
 index.html                 app shell (Vite entry)
 src/main.tsx, App.tsx      start-up, login gate, screens + tab bar
-src/views/                 Today, Session, Food, Coach, Plan, Progress (the dashboard), Review (weekly check-in), Lifts, Body, Photos, History, Garmin, Share, Settings, Fresh (start again), Login
-src/components/            shared pieces: chart, swap, set, food, check-in and plan forms, scanner, rest timer, save status
+src/views/                 Today, Session, Done (just finished), Food, Eating (how you're eating), Coach, Plan, Changes, Progress, Review (weekly check-in), Lifts, Muscles, Body, Photos, History, Garmin, Share, Settings, Fresh (start again), Login
+src/components/            shared pieces: chart, muscle map, body figure, swaps, how-tos, mic, file boxes, food, check-in and plan forms, scanner, rest timer, save status
 src/data/store.ts          the app's data while it's open, and what each change does
 src/data/tables.ts         what each food, photo and Garmin row looks like, both ways
 src/data/db.ts             the few database calls it uses
@@ -188,17 +196,26 @@ src/data/exportImport.ts   export all data / import an export
 src/data/figures.ts        what a week, a month or the plan adds up to. The dashboard, check-in and coach all use it
 src/data/review.ts         the weekly check-in: gathers the facts, and does what you choose
 src/data/share.ts          what a share picture may say about a session, a best, a week or a month
+src/data/call.ts, suggest.ts, wins.ts, why.ts, mealIdeas.ts, eating.ts   gather the facts for the rules of the same name in src/lib/
+src/data/simpleMeals.ts    plain meals to suggest, made from the UK food list
 src/data/garmin.ts         fetching from Garmin, and which session each activity belongs to
 src/data/home.ts           the parts of the Today screen, their order and which are shown
 src/data/coachApi.ts       talks to /api/chat
 src/data/ukFoods.json      the built-in UK food list
 src/coach/actions.ts       every card the coach can show: what it says, what it does, how it's undone
 src/coach/context.ts       what the coach is told about you
+src/coach/lookup.ts        what it can ask to see on top of that
 src/coach/voice.ts         the mic and reading replies out
-src/lib/plan.ts            the plan as data: dated changes, undo, two-week blocks
+src/lib/plan.ts            the plan as data: dated changes, undo, weeks
 src/lib/planBuild.ts       turns "4 weeks, 3 sessions" into a full plan with dates
 src/lib/training.ts        today's suggestion, next weights, shorter sessions, weekly average
 src/lib/review.ts          the rules behind the weekly suggestion and the rough-night nudge
+src/lib/call.ts            the rules behind train, go easy or rest
+src/lib/suggest.ts, why.ts, mealIdeas.ts, eating.ts, calories.ts   the rules behind suggestions, the daily line, meal ideas and the food analysis
+src/lib/exercises.ts       the exercises it knows: muscles, kit and likely swaps
+src/lib/figure.ts, howto.ts   the body the muscle map is drawn on, and the how-to drawings and tips
+src/lib/spoken.ts          numbers and sets out of what you said
+src/lib/files.ts           opens CSV, Excel and Word files on the phone
 src/lib/watch.ts           what each Garmin activity is called, and which session it fits
 src/lib/checkins.ts        check-in results, and what a blood pressure reading means
 src/lib/bodyscan.ts        reads InBody files, and spots figures that don't agree
@@ -209,7 +226,7 @@ src/lib/rest.ts            the rest timer
 src/lib/supabase.ts        the database connection (env vars, 15 s timeout)
 src/pwa.ts                 service worker registration + safe auto-update
 api/                       chat.js (the coach), read.js (reading photos) and garmin.js. Plain JavaScript, never in the browser
-server/                    what those three do, and login.js, which checks it's you
+server/                    what those three do, files.js (checks what's sent), and login.js, which checks it's you
 server/tools.js            what the coach is allowed to propose, and its instructions
 server/config.js           which model, the prices and the daily limit
 public/                    icons, font, manifest

@@ -43,7 +43,6 @@ export interface Advice { id: string; title: string; why: string; choices: Choic
 const n0 = (x: number) => Math.round(x).toLocaleString("en-GB");
 const kgText = (x: number) => String(Math.round(Math.abs(x) * 10) / 10) + " kg";
 const LEAVE: Choice = { label: "Leave the plan as it is", do: { what: "nothing" } };
-const about = (n: number) => { const lo = Math.floor(n), hi = Math.ceil(n); return lo === hi ? String(n) : lo + " or " + hi; };
 /** "7 h 5 min" */
 const sleepText = (h: number) => { const m = Math.round(h * 60); return Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) + " min" : ""); };
 
@@ -97,7 +96,7 @@ const RULES: ((f: WeekFacts) => Advice | null)[] = [
   (f) => {
     if (!f.plan || !f.missed || !f.endsOn) return null;
     const weeks = Math.min(f.missed, 3), days = weeks * 7, never = weeks > 1 && !f.started, ends = (never ? "Your" : "Everything after " + (weeks > 1 ? "them" : "it") + " moves back too, so your") + " plan ends on " + dayDate(addDays(f.endsOn, days)) + " instead.";
-    return { id: "missed", title: never ? "Get your plan started" : weeks > 1 ? "Pick it back up" : "Rework the week you missed", why: (never ? "Nothing's been logged since your plan began." : weeks > 1 ? "That's " + (f.missed > 3 ? "more than 3" : weeks) + " quiet weeks. You haven't lost much, and it comes back quickly." : "You did " + (f.sessions || "no") + (f.sessions === 1 ? " session" : " sessions") + " out of about " + about(f.aim) + ". One week does no harm.") + " How do you want to carry on?",
+    return { id: "missed", title: never ? "Get your plan started" : weeks > 1 ? "Pick it back up" : "Pick up where you left off", why: (never ? "Nothing's been logged since your plan began." : weeks > 1 ? "That's " + (f.missed > 3 ? "more than 3" : weeks) + " quiet weeks. You haven't lost much, and it comes back quickly." : "It was a quiet week, and one of those does no harm.") + " How do you want to carry on?",
       choices: [{ label: never ? "Move it back " + weeks + " weeks" : weeks > 1 ? "Do the last " + weeks + " weeks again" : "Do that week again", note: ends, do: { what: "push_back", days } }, { label: "Ease back in", note: "Lighter weights and a set fewer for the next 7 days. Your plan's dates stay the same.", do: { what: "lighter_week" } }, LEAVE] };
   },
 

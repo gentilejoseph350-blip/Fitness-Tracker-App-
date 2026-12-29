@@ -63,6 +63,11 @@ describe("two-week blocks", () => {
     expect(weekOf(plan, "2028-01-01")).toBeNull();
     expect(weekOn(plan, "2027-02-08")).toBe(2);
   });
+  test("an old rule about two-week blocks reads as a week, and the saved plan isn't touched", () => {
+    const old = { ...plan, rules: ["Plan in two-week blocks. Doubling up in a day counts.", "Protein first."] };
+    expect(planAt(old, [], START).rules).toEqual(["Plan a week at a time, Monday to Sunday. Doubling up in a day counts.", "Protein first."]);
+    expect(old.rules[0]).toBe("Plan in two-week blocks. Doubling up in a day counts."); expect(planAt(plan, [], START)).toBe(plan);
+  });
   test("a week the plan only covers part of asks for its share", () => {
     const wed = { ...plan, startsOn: "2027-02-03", phases: plan.phases.map((f, i) => (i ? f : { ...f, from: "2027-02-03" })) };
     expect(weekOf(wed, "2027-02-04")).toEqual({ from: "2027-02-01", to: "2027-02-07", days: 5, target: 4, floor: 2 });

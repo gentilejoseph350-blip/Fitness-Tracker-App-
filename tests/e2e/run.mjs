@@ -1769,10 +1769,10 @@ async function garmin() {
   await step("a missed week: do it again from the check-in, see the plan move, and undo it", async () => {
     const day = add(SUNDAY, 1), e = exampleData(USER.id, day, { missed: true, watch: false }), other = createFakeSupabase(), odb = other.state.db; for (const [t, rows] of Object.entries(e.rows)) odb[t].push(...rows);
     other.state.clock = () => +at("09:00", day); const { ctx: c2, page: p } = await newPhone(other); await p.clock.setFixedTime(at("09:00", day)); await login(p);
-    await p.getByTestId("review-card").getByText("Training: 0 of 6 sessions").waitFor(); await p.getByTestId("open-review").click(); await p.getByText("Rework the week you missed").waitFor(); await shot(p, "82-missed");
+    await p.getByTestId("review-card").getByText("Training: 0 of 6 sessions").waitFor(); await p.getByTestId("open-review").click(); await p.getByText("Pick up where you left off").waitFor(); await shot(p, "82-missed");
     await p.getByTestId("choose-push_back").click(); await p.getByTestId("advice").getByText("Plan moved back a week.").waitFor(); await expectSaved(p);
     assert.equal(odb.plan_changes.length, 1); assert.deepEqual(odb.plan_changes[0].payload.shift, { from: day, days: 7 }); assert.equal(odb.user_settings[0].prefs.review.did, "Plan moved back a week");
-    await p.getByTestId("advice").getByRole("button", { name: "Undo" }).click(); await p.getByText("Rework the week you missed").waitFor(); await expectSaved(p); assert.ok(odb.plan_changes[0].undone_at);
+    await p.getByTestId("advice").getByRole("button", { name: "Undo" }).click(); await p.getByText("Pick up where you left off").waitFor(); await expectSaved(p); assert.ok(odb.plan_changes[0].undone_at);
     await c2.close();
   });
 }

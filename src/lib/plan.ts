@@ -232,13 +232,16 @@ function applyChange(plan: Plan, c: ChangeBody): void {
   }
 }
 
+/** The first plans had a rule to plan in two-week blocks. The app goes a week at a time now, so
+    the rule says so too. What's saved stays as it was. */
+const weekly = (rule: string) => rule.replace(/\bplan in (two|2)[- ]week blocks\b/i, "Plan a week at a time, Monday to Sunday");
 /** The plan as it stands on `date`. The most recent decision wins. */
 export function planAt(plan: Plan, changes: PlanChange[], date: string): Plan {
   const live = changes.filter((c) => c.planId === plan.id && isLive(c, date)).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
-  if (!live.length) return plan;
-  const copy = structuredClone(plan);
-  for (const c of live) applyChange(copy, c);
-  return copy;
+  const now = live.length ? structuredClone(plan) : plan;
+  for (const c of live) applyChange(now, c);
+  const rules = now.rules.map(weekly);
+  return rules.some((r, i) => r !== now.rules[i]) ? { ...now, rules } : now;
 }
 
 export function phaseOn(plan: Plan, date: string): Phase | null {

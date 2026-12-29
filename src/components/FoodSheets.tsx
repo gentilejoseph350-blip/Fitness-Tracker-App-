@@ -226,7 +226,8 @@ export function PhotoSheet({ meal, date, onDone, onClose }: { meal: Meal; date: 
         <div className="guesses">{guess.items.map((i, x) => (
           <div key={x} className={rows[x].on ? "" : "off"}>
             <button className="tickbtn" aria-pressed={rows[x].on} aria-label={"Include " + i.name} onClick={() => set(x, { on: !rows[x].on })}>{ICONS.check()}</button>
-            <label><input value={rows[x].name} aria-label="Name" onChange={(e) => set(x, { name: e.target.value })} /><span className="dim">{i.portion}</span></label>
+            <TextBox value={rows[x].name} label="Name" maxLength={120} onChange={(name) => set(x, { name })} />
+            <span className="dim">{i.portion}</span>
             <label className="kcal"><NumInput className="field num" value={rows[x].kcal} onChange={(v) => set(x, { kcal: v })} ariaLabel={"Calories in " + i.name} /><span className="dim">kcal</span></label>
           </div>
         ))}</div>
