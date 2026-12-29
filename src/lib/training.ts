@@ -21,7 +21,7 @@ export interface Suggestion {
 export function suggest(plan: Plan, done: Done[], today: string, moves: Move[] = []): Suggestion | null {
   const week = weekOf(plan, today);
   if (!week) return null;
-  const inWeek = done.filter((d) => d.date >= week.from && d.date <= week.to);
+  const inWeek = done.filter((d) => d.date >= week.first && d.date <= week.to);   // anything from before the plan started doesn't count
   const count = (key: string, from = week.from) => done.filter((d) => d.key === key && d.date >= from && d.date < addDays(from, 7)).length;
   const typeOf = new Map(plan.sessions.map((s) => [s.key, s.type]));
   const doneToday = done.filter((d) => d.date === today);
@@ -96,7 +96,7 @@ export function weekAhead(plan: Plan, done: Done[], today: string, moves: Move[]
   const all = [...done], first = done.some((d) => d.date === today) ? addDays(today, 1) : today, days: string[] = [];
   for (let d = first; d <= week.to && d <= plan.endsOn; d = addDays(d, 1)) days.push(d);
   const put = new Set(moves.map((m) => m.day).filter((d) => days.includes(d))), free = days.filter((d) => !put.has(d) && !(resting && d === today));
-  const left = Math.min(free.length, Math.max(0, week.target - done.filter((d) => d.date >= week.from && d.date <= week.to).length - put.size));
+  const left = Math.min(free.length, Math.max(0, week.target - done.filter((d) => d.date >= week.first && d.date <= week.to).length - put.size));
   const train = new Set(free.filter((_, i) => Math.ceil((i + 1) * left / free.length) > Math.ceil(i * left / free.length)));
   return days.map((date) => {
     const s = put.has(date) || train.has(date) ? suggest(plan, all, date, moves) : null, key = s && !s.bonus ? s.key : null;
@@ -109,6 +109,8 @@ export function weekAhead(plan: Plan, done: Done[], today: string, moves: Move[]
 /** Roughly how long one set and its rest take, in minutes. */
 const setMinutes = (e: Exercise) => (e.unit === "seconds" ? 1.5 : isMainLift(e) ? 3.25 : 2.25);
 const WARM_UP = 5;
+/** About how long those exercises take with their rests, to the nearest 5 minutes. */
+export const minutesFor = (items: Exercise[]) => Math.max(15, Math.round((WARM_UP + items.reduce((n, i) => n + i.sets * setMinutes(i), 0)) / 5) * 5);
 export const LIGHTER = 0.9;   // a lighter day: 10% off the weights, and one set fewer
 /** What to keep of a session when there's less time. The main lifts come first, and everything
     kept gets two sets before anything gets a third. */

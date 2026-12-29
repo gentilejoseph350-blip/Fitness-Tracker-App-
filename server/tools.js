@@ -107,6 +107,24 @@ export function buildTools(cat, looks = 0) {
   return tools.filter((t) => t.plan !== false).map(({ name, description, fields, loose, reads }) => ({ name, description: (reads ? "" : "Propose this. ") + description, input_schema: obj(reads ? fields : { ...fields, replaces: replaces() }), ...(loose ? {} : { strict: true }) }));
 }
 
+/** A plan read out of somebody's own document (read.js). Much like build_plan, but the document may
+    not say everything, and then nothing is what should come back. */
+export const COPY_PLAN = {
+  name: "copy_plan", description: "The training plan in the document, just as it has it.",
+  input_schema: obj({
+    found: yes("false if there's no training plan in it."), name: text("What it's called, or a short name for what it's for."), goal: text("What it's for, in its own words. Empty if it doesn't say."),
+    goal_kg: maybe(number("Goal weight in kg. 0 if there isn't one.")), starts_on: text("Its first day as YYYY-MM-DD, if it gives one. Otherwise empty."),
+    phases: list(obj({
+      name: text(), weeks: maybe(whole("How many weeks it lasts. 0 if it doesn't say.")), ends_on: text("Its last day as YYYY-MM-DD, if it gives dates. Otherwise empty."),
+      kcal: maybe(whole("A day. 0 if it doesn't say.")), protein: maybe(whole("Grams a day. 0 if it doesn't say.")), fat: maybe(whole("Grams a day. 0 if it doesn't say.")), steps: maybe(whole("A day. 0 if it doesn't say.")),
+      sessions_a_week: maybe(number("0 if it doesn't say.")), fewest_a_week: maybe(number("The minimum it sets. 0 if it doesn't say.")), aim: text("A few words, or empty."),
+    }), "In order. One phase if the plan isn't split up."),
+    sessions: list(obj(sessionShape()), "Each different session once. Minutes are 0 if it doesn't say."),
+    checkins: list(obj({ week: maybe(whole("At the end of which week. 0 if it gives a date.")), on: text("Its date as YYYY-MM-DD, if it gives one. Otherwise empty."), items: list(text()) }), "Days it says to measure or test something. None if it doesn't."),
+    rules: list(text(), "Short rules or habits it sets, copied. None if there aren't any."), missing: list(text(), "What it leaves out that they'd need to know, in a few plain words each. None if it's all there."),
+  }),
+};
+
 /** Make what Claude sent fit the shape: numbers as numbers, nothing missing, nothing extra, and
     stand-ins turned back into null. Whether it makes sense is for the app to check. */
 export function tidy(schema, v) {

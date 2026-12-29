@@ -46,7 +46,7 @@ export function optionsFor(kind: ShareKind, chosen = ""): Option[] {
   const today = todayDate();
   if (kind === "session") return finished().filter((w, i) => i < 60 || w.key === chosen).map((w) => ({ id: w.key, name: w.title + ", " + relativeDate(w.date, today) }));
   if (kind === "best") return personalBests().filter((b, i) => i < 60 || bestId(b) === chosen).map((b) => ({ id: bestId(b), name: b.name + " " + setWords(b.set, b.load) + ", " + relativeDate(b.date, today) }));
-  const starts = Array.from(new Set(finished().filter((w) => w.date <= today).map((w) => (kind === "week" ? mondayOf(w.date) : w.date.slice(0, 8) + "01"))));
+  const starts = Array.from(new Set(finished().filter((w) => w.date <= today && w.date >= Store.dayOne()).map((w) => (kind === "week" ? mondayOf(w.date) : w.date.slice(0, 8) + "01"))));
   return starts.filter((d, i) => i < 26 || d === chosen).map((d) => ({ id: d, name: periodOf(kind, d).name }));
 }
 

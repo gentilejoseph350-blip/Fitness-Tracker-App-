@@ -17,7 +17,7 @@ import { CHECKS, KINDS, pressureAverage, pressureNote, resultText } from "../lib
 import { addDays, dayDate, longDate, mondayOf, todayDate, localDay } from "../lib/dates";
 import { MUSCLES, MUSCLE_IDS, setsWord } from "../lib/exercises";
 import { amountText, foodKey, nice, pickOf, totals, WATER } from "../lib/food";
-import { aWeek, daysText, oftenText, phaseOn, schemeText, snapshotOf, stageIndex, weekOf, weekOn, type Load } from "../lib/plan";
+import { aWeek, daysText, oftenText, phaseOn, programme, schemeText, snapshotOf, stageIndex, weekOf, type Load } from "../lib/plan";
 import { bestBy, num, setsText, weekAverage, type LoggedSet } from "../lib/training";
 import { activityText, typeName, type DayFigures } from "../lib/watch";
 import { describeAction, type ChatAction } from "./actions";
@@ -46,13 +46,13 @@ export function fit(lines: string[], room: number, left: (n: number) => string):
 function thePlan(L: string[], today: string, tag: Tag) {
   const plan = Store.planOn(today);
   if (!plan) { L.push("", "No training plan is loaded."); return; }
-  const f = phaseOn(plan, today), b = weekOf(plan, today), done = Store.finished();
+  const f = phaseOn(plan, today), b = weekOf(plan, today), done = Store.finished(), at = programme(plan, today);
   L.push("", "## Plan: " + plan.name + " (" + plan.startsOn + " to " + plan.endsOn + ")", "Goal: " + plan.goal + (plan.goalKg ? " (goal weight " + plan.goalKg + " kg)" : ""));
-  if (today < plan.startsOn) L.push("It hasn't started yet.");
+  if (at.state === "before") L.push("It hasn't started yet. Week 1 of " + at.weeks + " begins on " + plan.startsOn + ".");
   if (today > plan.endsOn) L.push("It has finished.");
   if (f && b) {
-    L.push("Now: week " + weekOn(plan, today) + ", phase " + f.name + ". Aim: " + f.aim + ".",
-      "This week (Monday " + b.from + " to Sunday " + b.to + "): " + done.filter((d) => d.date >= b.from && d.date <= b.to).length + " sessions done, target " + b.target + ", minimum " + b.floor + ".");
+    L.push("Now: week " + at.week + " of " + at.weeks + ", phase " + f.name + ". Aim: " + f.aim + ".",
+      "This week (Monday " + b.from + " to Sunday " + b.to + "): " + done.filter((d) => d.date >= b.first && d.date <= b.to).length + " sessions done, target " + b.target + ", minimum " + b.floor + ".");
     const sg = Store.suggestion(today);
     if (sg) L.push("App's suggestion today: " + (plan.sessions.find((s) => s.key === sg.key)?.name || "nothing required") + ". " + sg.reason);
   }
@@ -114,7 +114,7 @@ function theBody(L: string[], today: string) {
     L.push("", "## Weight", "Last weigh-ins: " + w.slice(0, 10).map((x) => x.date + " " + num(x.kg)).join(", ") + (w.length > 10 ? ". There are " + w.length + " in all, and the first was " + w[w.length - 1].date + " " + num(w[w.length - 1].kg) + " kg" : ""),
       "7-day average now, 1, 2 and 4 weeks ago: " + avg.map((x) => (x ? x.avg.toFixed(1) : "none")).join(", ") + " kg");
   }
-  const all = Store.checkResults(), bp = pressureAverage(all, today);
+  const all = Store.checkResults(), bp = pressureAverage(Store.checkResults("blood_pressure", true), today);
   if (all.length) L.push("", "## Results (newest first)", ...KINDS.flatMap((k) => { const mine = all.filter((c) => c.kind === k), few = mine.slice(0, k === "sleep" ? 7 : 4), first = mine[mine.length - 1]; return few.length ? ["- " + CHECKS[k].name + ": " + few.map((c, i) => c.date + " " + resultText(c, i === 0) + pressureNote(c) + (c.note ? " (" + c.note + ")" : "")).join("; ") + (mine.length > few.length ? ". There are " + mine.length + " in all, and the first was " + first.date + " " + resultText(first) : "")] : []; }));
   if (bp) L.push("Blood pressure average this week: " + bp.systolic + "/" + bp.diastolic + " over " + bp.n + " readings");
   const photos = Array.from(new Set(Store.rows("photos").map((p) => p.date))).sort();
@@ -250,6 +250,8 @@ export function buildContext(withIds = true): string {
   L.push("Today is " + longDate(today) + " (" + today + "), " + String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0") + ".");
   // The oldest sessions go last: if this ever gets too long, that's what is cut off.
   if (Store.isPartial()) L.push("Only the last 90 days have loaded so far.");
+  const began = Store.prefs().startedOn;
+  if (began) L.push(began > today ? "They're starting fresh on " + began + ", and everything before that is practice." : "They started fresh on " + began + ". Anything dated before it is old practice, so don't count it as progress on this programme.");
   if (Store.coachNotes().trim()) L.push("", "## About the person (their own notes)", Store.coachNotes().trim().slice(0, 4000));
   theCall(L, today);
   thePlan(L, today, tag);

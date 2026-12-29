@@ -18,7 +18,7 @@ import * as phone from "./phone";
 import { forgetPictures, removeFiles } from "./files";
 import { deleteUpTo, deleteWhere, fetchAll, fetchIfThere, findId, isClash, isOrphan, upsertMany, upsertOne } from "./db";
 import { noRows, ROW_KINDS, ROWS, toItem, toRow, type RowKind, type Rows, type RowTypes } from "./tables";
-import { addDays, dayDate, todayDate, localDay } from "../lib/dates";
+import { addDays, dayDate, isDate, todayDate, localDay } from "../lib/dates";
 import { LEGACY_VERSION, legacyName } from "../lib/programme";
 import { changeProblem, describeChange, isLive, numbered, planAt, pushedBack, snapshotOf, type ChangeBody, type Load, type Plan, type PlanChange, type PlanItem, type SessionType, type Snapshot, type Unit } from "../lib/plan";
 import { LIGHTER, nextTarget, shorten, suggest, weekAhead, type DayAhead, type Done, type Effort, type LoggedSet, type Move, type NextTarget, type Suggestion, type WeighIn } from "../lib/training";
@@ -52,8 +52,9 @@ export interface Prefs {
   home: { order: string[]; hidden: string[]; /** Which of the small tiles are switched off. */ tiles: string[]; /** Layouts from before this number get the new order: see data/home.ts. */ v: number };
   /** Coach reads its replies out loud. */
   speak: boolean;
-  /** When Garmin last sent anything, and the day its key runs out. */
-  garmin: { lastSyncAt: string | null; keyEnds: string | null };
+  /** When Garmin last sent anything, the day its key runs out, and the first day it may fetch by
+      itself: set when you erase the older ones, so they don't come straight back. */
+  garmin: { lastSyncAt: string | null; keyEnds: string | null; from: string | null };
   /** The last weekly check-in you dealt with: that week's Monday, and what you chose. */
   review: { week: string; did: string } | null;
   /** The day you said you were fine to train as planned after a poor night, and the last day you chose to rest. */
@@ -62,6 +63,8 @@ export interface Prefs {
   notNow: Record<string, string>;
   /** Meal ideas you've said aren't for you. */
   notMe: string[];
+  /** The day you started fresh. Use dayOne(), which waits until that day has come. */
+  startedOn: string | null;
 }
 
 export interface StoredPlan { plan: Plan; activated: string }   // the one activated last is in use
@@ -92,9 +95,9 @@ function readPrefs(p: unknown): Prefs {
   return {
     ...o, rest: { on: r.on !== false, main: secs(r.main, 120), other: secs(r.other, 90), sound: r.sound !== false }, lastExportAt: o.lastExportAt || null, exportLaterUntil: o.exportLaterUntil || null,
     home: { order: words(o.home?.order), hidden: words(o.home?.hidden), tiles: words(o.home?.tiles), v: typeof o.home?.v === "number" ? o.home.v : 0 }, speak: o.speak === true,
-    garmin: { lastSyncAt: word(o.garmin?.lastSyncAt), keyEnds: word(o.garmin?.keyEnds) }, review: word(o.review?.week) ? { week: o.review!.week, did: word(o.review!.did) || "" } : null, fineOn: word(o.fineOn), restOn: word(o.restOn),
+    garmin: { lastSyncAt: word(o.garmin?.lastSyncAt), keyEnds: word(o.garmin?.keyEnds), from: word(o.garmin?.from) }, review: word(o.review?.week) ? { week: o.review!.week, did: word(o.review!.did) || "" } : null, fineOn: word(o.fineOn), restOn: word(o.restOn),
     notNow: Object.fromEntries(Object.entries(o.notNow && typeof o.notNow === "object" ? o.notNow : {}).filter((x): x is [string, string] => typeof x[1] === "string")),
-    notMe: words(o.notMe),
+    notMe: words(o.notMe), startedOn: isDate(o.startedOn) ? o.startedOn : null,
   };
 }
 const empty = (): Loaded => ({ level: 3, partial: false, coachNotes: "", prefs: readPrefs(null), plan: null, plans: [], changes: [], chat: [], workouts: new Map(), sets: new Map(), bodyweight: new Map(), oneRepMaxes: [], checks: [], rows: noRows() });
@@ -241,6 +244,10 @@ export function needsStage2() { return s.level < 3; }
 /** Showing the phone's copy, not the database's latest. */
 export function isPartial() { return s.partial; }
 
+export const toChange = (r: Record<string, unknown>) => ({
+  id: String(r.id), planId: String(r.plan_id), kind: r.kind, payload: r.payload, from: String(r.effective_from),
+  to: (r.effective_to as string) || null, summary: String(r.summary || ""), source: r.source, undoneAt: (r.undone_at as string) || null, createdAt: String(r.created_at),
+}) as PlanChange;
 async function fetchEverything(): Promise<Loaded> {
   await needLogin();
   const [[st, wo, se, bw, orm, pl, ch, msgs, ci], simple] = await Promise.all([Promise.all([
@@ -257,10 +264,7 @@ async function fetchEverything(): Promise<Loaded> {
 
   out.plans = (pl || []).map((r) => ({ plan: numbered({ ...(r.doc as Plan), id: String(r.id) }), activated: String(r.activated_at) }));
   out.plan = inUse(out.plans);
-  out.changes = (ch || []).map((r) => ({
-    id: String(r.id), planId: String(r.plan_id), kind: r.kind, payload: r.payload, from: String(r.effective_from),
-    to: (r.effective_to as string) || null, summary: String(r.summary || ""), source: r.source, undoneAt: (r.undone_at as string) || null, createdAt: String(r.created_at),
-  }) as PlanChange);
+  out.changes = (ch || []).map(toChange);
   out.chat = (msgs || []).map((r) => ({ id: String(r.id), role: r.role as ChatMessage["role"], text: String(r.content || ""), actions: (r.actions as ChatAction[]) || [], createdAt: String(r.created_at) }));
 
   const byId = new Map<string, Workout>();
@@ -372,7 +376,7 @@ export function signedOut() {
   clearTimeout(copyTimer);
   queue.clear();
   forgetPictures();
-  phase = "signed-out"; userId = ""; email = ""; loadedAt = null; s = empty(); leftBehind = 0;
+  phase = "signed-out"; userId = ""; email = ""; loadedAt = null; s = empty(); aside = null; leftBehind = 0;
   emit();
   if (who) void phone.held(who).then((h) => { if (!userId) { leftBehind = h?.length || 0; emit(); } });
 }
@@ -399,6 +403,10 @@ export function setPrefs(patch: Partial<Prefs>, delayMs = 0) {
   s.prefs = readPrefs({ ...s.prefs, ...patch });
   save("prefs", "prefs", "Settings", s.prefs, async () => { await upsertOne("user_settings", { user_id: userId, prefs: s.prefs }, "user_id"); }, delayMs);
 }
+
+/** The first day that counts, once it's come, or "". Anything from before it stays in History, but
+    no total, average, chart or target includes it. */
+export function dayOne(today = todayDate()): string { const d = s.prefs.startedOn; return d && d <= today ? d : ""; }
 
 // ---------------- the plan ----------------
 export function basePlan(): Plan | null { return s.plan; }
@@ -557,7 +565,8 @@ export function hasContent(w: Workout): boolean { return w.completed || isExtra(
 /** Finished sessions. Ones that aren't in today's plan have no key: they count towards the
     week, but not towards any one of the plan's sessions. */
 export function finished(): Done[] {
-  return Array.from(s.workouts.values()).filter((w) => w.completed && !w.legacy && w.snapshot)
+  const first = dayOne();
+  return Array.from(s.workouts.values()).filter((w) => w.completed && !w.legacy && w.snapshot && w.date >= first)
     .map((w) => ({ key: w.planVersion === planVersion() ? w.snapshot!.key : "", date: w.date, effort: w.effort }));
 }
 export function suggestion(date: string): Suggestion | null { const p = planOn(date); return p && suggest(p, finished(), date, moves(date)); }
@@ -861,9 +870,10 @@ export function undoLogged(u: LoggedUndo) {
 }
 
 // ---------------- check-in results ----------------
-/** Newest first. */
-export function checkResults(kind?: CheckKind): CheckResult[] {
-  return s.checks.filter((c) => !kind || c.kind === kind).sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1));
+/** Newest first, from day one on. `all` = the ones from before it too. */
+export function checkResults(kind?: CheckKind, all = false): CheckResult[] {
+  const first = all ? "" : dayOne();
+  return s.checks.filter((c) => (!kind || c.kind === kind) && c.date >= first).sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1));
 }
 export const checkSaveKey = (id: string) => "check:" + id;
 export function addCheckResult(kind: CheckKind, date: string, result: Record<string, number>, note: string): string {
@@ -954,11 +964,13 @@ function saveBest(e: OneRepMaxEntry) {
 export function bodyweightEntries(): BodyweightEntry[] {
   return Array.from(s.bodyweight.values()).sort((a, b) => (a.measuredOn < b.measuredOn ? 1 : -1));
 }
-export function weighIns(): WeighIn[] {
-  return bodyweightEntries().map((b) => ({ date: b.measuredOn, kg: Number(b.weight.replace(",", ".")) })).filter((b) => isFinite(b.kg) && b.kg > 0);
+/** Newest first, from day one on. `all` = the ones from before it too. */
+export function weighIns(all = false): WeighIn[] {
+  const first = all ? "" : dayOne();
+  return bodyweightEntries().map((b) => ({ date: b.measuredOn, kg: Number(b.weight.replace(",", ".")) })).filter((b) => isFinite(b.kg) && b.kg > 0 && b.date >= first);
 }
 /** What you weighed around then: the last weigh-in up to that day, or the first after it. */
-export function bodyweightOn(date: string): number | null { const w = weighIns(); return (w.find((x) => x.date <= date) || w[w.length - 1])?.kg ?? null; }
+export function bodyweightOn(date: string): number | null { const w = weighIns(true); return (w.find((x) => x.date <= date) || w[w.length - 1])?.kg ?? null; }
 export function bodyweightSaveKey(date: string) { return "bw:" + date; }
 export function logBodyweight(date: string, text: string) {
   s.bodyweight.set(date, { id: s.bodyweight.get(date)?.id || null, measuredOn: date, weight: text });
@@ -999,45 +1011,52 @@ export function newChatMessage(role: ChatMessage["role"], text: string, actions:
 }
 
 // ---------------- starting fresh ----------------
-/* Clearing practice data. Unlike everything else this isn't queued: it needs signal, happens
-   while you watch, and what's on screen is then read again from the database. */
-interface Clear { id: string; name: string; one: string; many: string; on: boolean; days: () => string[]; go: (upTo: string) => Promise<void> }
+/* Erasing practice data. Unlike everything else this isn't queued: it needs signal, happens
+   while you watch, and what's on screen is then read again from the database. `on` = ticked
+   unless you say otherwise. */
+export interface Clear { id: string; name: string; one: string; many: string; on: boolean; days: () => string[]; go: (upTo: string) => Promise<void> }
 /** The last moment of that day where you are, for things that carry a time. */
 const endOf = (day: string) => new Date(day + "T23:59:59.999").toISOString();
 const inLevel = (n: number, c: Clear) => (s.level >= n ? [c] : []);
 export function clearable(): Clear[] {
   const ws = Array.from(s.workouts.values()), rowDays = (k: RowKind) => rows(k).map((x) => (ROWS[k].day as ((y: unknown) => string) | undefined)?.(x) || localDay(x.createdAt));
   return [
-    { id: "sessions", name: "Sessions and sets", one: "session", many: "sessions", on: true, days: () => ws.filter((w) => !w.legacy).map((w) => w.date), go: (d: string) => deleteUpTo("workouts", "performed_on", d, { not: { plan_version: LEGACY_VERSION } }) },
+    { id: "sessions", name: "Training sessions", one: "session", many: "sessions", on: true, days: () => ws.filter((w) => !w.legacy).map((w) => w.date), go: (d: string) => deleteUpTo("workouts", "performed_on", d, { not: { plan_version: LEGACY_VERSION } }) },
     { id: "weight", name: "Weigh-ins", one: "weigh-in", many: "weigh-ins", on: true, days: () => bodyweightEntries().map((b) => b.measuredOn), go: (d: string) => deleteUpTo("bodyweight", "measured_on", d) },
     ...inLevel(3, { id: "food", name: "Food diary", one: "food entry", many: "food entries", on: true, days: () => rowDays("food"), go: (d) => deleteUpTo("food_entries", "eaten_on", d) }),
-    ...inLevel(2, { id: "results", name: "Check-in results", one: "check-in result", many: "check-in results", on: true, days: () => s.checks.map((c) => c.date), go: (d) => deleteUpTo("check_ins", "measured_on", d) }),
+    ...inLevel(2, { id: "results", name: "Body scans and tests", one: "scan or test", many: "scans and tests", on: true, days: () => s.checks.map((c) => c.date), go: (d) => deleteUpTo("check_ins", "measured_on", d) }),
     ...inLevel(3, { id: "photos", name: "Progress photos", one: "photo", many: "photos", on: false, days: () => rowDays("photos"), go: async (d) => {
       await removeFiles(userId, rows("photos").filter((p) => p.date <= d).map((p) => p.path));   // the pictures first, so none is left behind without its row
       await deleteUpTo("progress_photos", "taken_on", d);
       forgetPictures();
     } }),
     { id: "best", name: "Best lifts you typed in", one: "best lift", many: "best lifts", on: false, days: () => s.oneRepMaxes.map((b) => localDay(b.recordedAt)), go: (d: string) => deleteUpTo("one_rep_maxes", "recorded_at", endOf(d)) },
-    ...inLevel(1, { id: "chat", name: "Coach conversation", one: "coach message", many: "coach messages", on: true, days: () => s.chat.map((m) => localDay(m.createdAt)), go: (d) => deleteUpTo("chat_messages", "created_at", endOf(d)) }),
+    ...inLevel(1, { id: "chat", name: "Coach chat", one: "coach message", many: "coach messages", on: true, days: () => s.chat.map((m) => localDay(m.createdAt)), go: (d) => deleteUpTo("chat_messages", "created_at", endOf(d)) }),
+    ...inLevel(1, { id: "plans", name: "Old plan", one: "plan", many: "plans", on: true, days: () => s.plans.map((p) => p.plan.startsOn), go: (d) => deleteUpTo("plans", "starts_on", d) }),   // its changes go with it
     ...inLevel(3, { id: "foods", name: "Your saved foods", one: "saved food", many: "saved foods", on: false, days: () => rowDays("foods"), go: (d) => deleteUpTo("foods", "created_at", endOf(d)) }),
     ...inLevel(3, { id: "meals", name: "Your saved meals", one: "saved meal", many: "saved meals", on: false, days: () => rowDays("meals"), go: (d) => deleteUpTo("saved_meals", "created_at", endOf(d)) }),
     ...inLevel(3, { id: "garmin", name: "Garmin days and activities", one: "Garmin day or activity", many: "Garmin days and activities", on: false, days: () => [...rowDays("days"), ...rowDays("activities")], go: async (d) => { await deleteUpTo("garmin_activities", "day", d); await deleteUpTo("garmin_days", "day", d); } }),
-    ...inLevel(1, { id: "changes", name: "Changes made to your plans", one: "plan change", many: "plan changes", on: false, days: () => s.changes.map((c) => localDay(c.createdAt)), go: (d) => deleteUpTo("plan_changes", "created_at", endOf(d)) }),
+    ...inLevel(1, { id: "changes", name: "Changes to your plans", one: "plan change", many: "plan changes", on: false, days: () => s.changes.map((c) => localDay(c.createdAt)), go: (d) => deleteUpTo("plan_changes", "created_at", endOf(d)) }),
     { id: "old", name: "Old 40-week programme", one: "old session", many: "old sessions", on: false, days: () => ws.filter((w) => w.legacy).map((w) => w.date), go: (d: string) => deleteUpTo("workouts", "performed_on", d, { only: { plan_version: LEGACY_VERSION } }) },
   ];
 }
+/** The plan you were on when you erased it, as it stood. Only kept while the app's open, so you can
+    start it again from another day. */
+let aside: Plan | null = null;
+export const planAside = () => aside;
 /** Delete those kinds of thing, up to and including that day. Only ever called after a confirm
     that names them. Stops at the first problem and says what had already gone. */
 export async function clearData(ids: string[], upTo: string): Promise<void> {
   if (s.partial) throw new Error("Your older data hasn't loaded yet. Try again in a moment.");
   if (queue.unsavedCount() || queue.busy()) throw new Error("Some entries haven't been saved yet. Wait until the top of the screen says Saved.");
-  const gone: string[] = [];
+  const gone: string[] = [], mine = ids.includes("plans") && s.plan && s.plan.startsOn <= upTo ? uncut(todayDate()) : null;
   try {
     for (const c of clearable()) if (ids.includes(c.id)) { version++; await c.go(upTo); gone.push(c.name.toLowerCase()); }
   } catch (e) {
     void refresh();
-    throw new Error(friendlyError(e) + (gone.length ? " Cleared so far: " + gone.join(", ") + "." : " Nothing was cleared."));
+    throw new Error(friendlyError(e) + (gone.length ? " Erased so far: " + gone.join(", ") + "." : " Nothing was erased."));
   }
   version++;
-  if (!(await refresh())) throw new Error("It's all cleared, but the screen couldn't reload. Close the app and open it again.");
+  if (mine) aside = mine;
+  if (!(await refresh())) throw new Error("It's all erased, but the screen couldn't reload. Close the app and open it again.");
 }

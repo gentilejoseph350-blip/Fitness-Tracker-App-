@@ -72,7 +72,7 @@ export function reviewFor(week: string): Review {
 /** The check-in to show on Today, or null. */
 export function dueReview(): string | null {
   const today = todayDate(), last = addDays(mondayOf(today), -7), week = weekToReview(today, isMissed(sessionsIn(last, addDays(last, 6)).length, aimIn(last, addDays(last, 6))));
-  if (!week || Store.needsStage1() || Store.isPartial() || (Store.prefs().review?.week || "") >= week) return null;
+  if (!week || Store.needsStage1() || Store.isPartial() || (Store.prefs().review?.week || "") >= week || addDays(week, 6) < Store.dayOne()) return null;
   return sessionsIn(week, addDays(week, 6)).length || aimIn(week, addDays(week, 6)) ? week : null;   // nothing to say before you've started
 }
 /** The latest one there is: this week's from Sunday, otherwise last week's. */

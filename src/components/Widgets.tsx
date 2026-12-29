@@ -1,0 +1,66 @@
+/* Widgets.tsx — the look every screen shares. Each area has one colour, used for its cards, icons
+   and charts everywhere: blue for training, orange for food, violet for recovery, teal for body.
+   Yellow, green, amber and red keep their own meanings (see styles.css), so none of them is an
+   area's colour, and nothing is ever said by colour alone. */
+import type { ReactNode } from "react";
+import { ICONS } from "./common";
+import { dayDate, daysBetween } from "../lib/dates";
+import { phaseWeeks, type Phase, type Plan, type SessionType } from "../lib/plan";
+
+export type Area = "train" | "food" | "rest" | "body" | "plain";
+export type IconName = keyof typeof ICONS;
+export const TYPE_ICON: Record<SessionType, IconName> = { weights: "weights", swim: "swim", class: "class", cardio: "cardio" };
+
+export const Chip = ({ icon, big }: { icon: IconName; big?: boolean }) => <span className={"chip" + (big ? " big" : "")}>{ICONS[icon]()}</span>;
+/** The top line of a card: what it is, and something on the right. */
+export function CardHead({ icon, title, right, more }: { icon: IconName; title: ReactNode; right?: ReactNode; more?: boolean }) {
+  return <div className="cardhead"><Chip icon={icon} /><h2>{title}</h2>{right}{more && <span className="chev">{ICONS.right()}</span>}</div>;
+}
+interface FactProps { area: Area; icon: IconName; name: string; value: ReactNode; note?: ReactNode; href?: string; onClick?: () => void; testId?: string }
+/** A small box with one number in it. It opens something if there's anywhere to go. */
+export function Fact({ area, icon, name, value, note, href, onClick, testId }: FactProps) {
+  const inside = <><span className="factname">{ICONS[icon]()}{name}</span><b>{value}</b>{note && <span className="factnote">{note}</span>}</>, cls = "fact in-" + area;
+  return href ? <a className={cls} href={href} data-testid={testId}>{inside}</a> : onClick ? <button type="button" className={cls} onClick={onClick} data-testid={testId}>{inside}</button> : <div className={cls} data-testid={testId}>{inside}</div>;
+}
+/** How far round you are, from 0 to 1. The number goes in the middle. */
+export function Ring({ share, children, size = 64, width = 8, label }: { share: number; children?: ReactNode; size?: number; width?: number; label?: string }) {
+  const r = (size - width) / 2, round = 2 * Math.PI * r, s = Math.min(1, Math.max(0, share || 0));
+  return (
+    <span className="ring" style={{ width: size, height: size }} role={label ? "img" : undefined} aria-label={label}>
+      <svg viewBox={`0 0 ${size} ${size}`} style={{ width: size, height: size }} aria-hidden="true">
+        <circle className="ringbase" cx={size / 2} cy={size / 2} r={r} strokeWidth={width} fill="none" />
+        {s > 0 && <circle className="ringfill" cx={size / 2} cy={size / 2} r={r} strokeWidth={width} fill="none" strokeDasharray={`${round * s} ${round}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} />}
+      </svg>
+      {children != null && <span>{children}</span>}
+    </span>
+  );
+}
+/** A trend in one small line, with a dot on the latest. The words beside it say what it shows. */
+export function Spark({ values, height = 34 }: { values: number[]; height?: number }) {
+  if (values.length < 2) return null;
+  const lo = Math.min(...values), hi = Math.max(...values), span = hi - lo || 1, x = (i: number) => 4 + (i * 92) / (values.length - 1), y = (v: number) => 4 + (1 - (hi === lo ? 0.5 : (v - lo) / span)) * (height - 8);
+  return (
+    <svg className="spark" viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" style={{ height }} aria-hidden="true">
+      <polyline points={values.map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1)).join(" ")} fill="none" vectorEffect="non-scaling-stroke" />
+      <path d={`M${x(values.length - 1)} ${y(values[values.length - 1])}h.01`} vectorEffect="non-scaling-stroke" className="sparkdot" />
+    </svg>
+  );
+}
+
+/** The plan's phases along one line, each as long as it lasts, with where you are now. */
+export function PhaseTrack({ plan, today, onPick, testId = "track" }: { plan: Plan; today: string; onPick?: (f: Phase) => void; testId?: string }) {
+  const all = daysBetween(plan.startsOn, plan.endsOn) + 1, on = today >= plan.startsOn && today <= plan.endsOn, at = on ? (daysBetween(plan.startsOn, today) + 0.5) / all : 0;
+  const part = (f: Phase) => (daysBetween(f.from, f.to) + 1) / all;
+  return (
+    <div className="track in-train" data-testid={testId}>
+      <div className="trackbar">
+        {plan.phases.map((f) => {
+          const cls = "leg" + (f.to < today ? " past" : f.from <= today ? " now" : ""), name = part(f) >= 0.13 ? f.name : "", words = f.name + ", " + phaseWeeks(plan, f) + (cls.endsWith("now") ? ", you're here" : "");
+          return onPick ? <button type="button" key={f.id} className={cls} style={{ flexGrow: part(f) }} aria-label={words} onClick={() => onPick(f)}><span>{name}</span></button> : <span key={f.id} className={cls} style={{ flexGrow: part(f) }} title={words}><span>{name}</span></span>;
+        })}
+        {on && <i className="here" style={{ left: (at * 100).toFixed(2) + "%" }} aria-hidden="true" />}
+      </div>
+      <div className="trackends"><span>{dayDate(plan.startsOn)}</span>{on && at > 0.24 && at < 0.76 && <b style={{ left: (at * 100).toFixed(2) + "%" }}>Today</b>}<span>{dayDate(plan.endsOn)}</span></div>
+    </div>
+  );
+}

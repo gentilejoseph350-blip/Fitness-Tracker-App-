@@ -297,7 +297,7 @@ export function takeBack(a: ChatAction): void {
     if (now != null && a.type === "log_bodyweight" && Number(now) !== a.kg) throw new Error("You've changed that weight since, so it's been left alone.");
     if (u.weight.was == null) Store.deleteBodyweight(u.weight.date); else Store.logBodyweight(u.weight.date, u.weight.was);
   }
-  else if ("check" in u) { const c = Store.checkResults().find((x) => x.id === u.check); if (c) Store.deleteCheckResult(c); }
+  else if ("check" in u) { const c = Store.checkResults(undefined, true).find((x) => x.id === u.check); if (c) Store.deleteCheckResult(c); }
   else if ("food" in u) for (const id of u.food) { const e = Store.row("food", id); if (e) Store.dropRow("food", e); }
   else if ("note" in u) { const lines = Store.coachNotes().split("\n"), at = lines.lastIndexOf(u.note); if (at >= 0) Store.setCoachNotes(lines.filter((_, i) => i !== at).join("\n")); }
   else if ("plan" in u) { const p = Store.planById(u.plan); if (!p) throw new Error("Your earlier plan hasn't loaded. Try again with signal."); Store.loadPlan(p); }

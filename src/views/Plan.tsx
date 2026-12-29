@@ -7,12 +7,13 @@ import { sessionsIn } from "../data/figures";
 import { goBack, ICONS, toast, useStore } from "../components/common";
 import { HowToButton } from "../components/HowTo";
 import { SwapSheet } from "../components/SwapSheet";
-import { PlanLoader } from "../components/PlanLoader";
+import { PlanUpload } from "../components/PlanUpload";
 import { UpdateNeeded } from "../components/UpdateNeeded";
 import { CheckInEditor, GoalSheet, MoveSheet, NewPlanSheet, PhaseSheet, RulesSheet, SessionSheet } from "../components/PlanSheets";
 import { weekLine } from "../lib/call";
 import { addDays, dayDate, daysBetween, longDate, mondayOf, relativeDate, shortDate, todayDate } from "../lib/dates";
 import { aWeek, daysText, goalWeight, oftenText, phaseOn, schemeText, stageIndex, weekOf, weekOn, type Phase, type Plan, type PlanItem, type PlannedCheckIn } from "../lib/plan";
+import { startToSuggest } from "../lib/planRead";
 import { num } from "../lib/training";
 
 export function PlanView({ id }: { id: string }) {
@@ -25,8 +26,8 @@ export function PlanView({ id }: { id: string }) {
 export function NoPlan() {
   return (
     <section className="panel notice"><h2>You don't have a plan yet</h2>
-      <p>Build one with the coach, or load a plan file. Plans are kept in your private database, not in the app's public code. You can log sessions and food without one.</p>
-      <a className="btn primary wide" href="#/coach/plan" data-testid="plan-with-coach">Build one with the coach</a><PlanLoader />
+      <p>Upload one you already have, or build one with the coach. You can log sessions and food without one.</p>
+      <PlanUpload suggest={startToSuggest(todayDate(), Store.prefs().startedOn, null)} /><a className="btn wide" href="#/coach/plan" data-testid="plan-with-coach">Build one with the coach</a>
     </section>
   );
 }

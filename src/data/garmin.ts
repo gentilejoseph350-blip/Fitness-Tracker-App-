@@ -86,15 +86,16 @@ async function fetchSpan(from: string, to: string) {
 }
 const FIRST_DAYS = 30, OVERLAP = 7, MORE_DAYS = 92;
 
-/** Fetch what's new. The first time, that's the last 30 days. */
+/** Fetch what's new. The first time, that's the last 30 days. Days you've erased aren't fetched
+    again, unless you ask for older ones. */
 export async function sync(): Promise<boolean> {
   if (busy || Store.isPartial() || Store.needsStage2()) return false;
   who = Store.getUserId(); lastTry = Date.now(); busy = "Asking Garmin"; emit();
   const today = todayDate(), last = lastSync();
   let ok = false;
   try {
-    const from = last ? addDays(last.day, -OVERLAP) : addDays(today, 1 - FIRST_DAYS);
-    await fetchSpan(from > addDays(today, -365) ? from : addDays(today, -365), today);
+    const from = [last ? addDays(last.day, -OVERLAP) : addDays(today, 1 - FIRST_DAYS), addDays(today, -365), Store.prefs().garmin.from || ""].reduce((a, b) => (b > a ? b : a));
+    await fetchSpan(from < today ? from : today, today);
     Store.setPrefs({ garmin: { ...Store.prefs().garmin, lastSyncAt: new Date().toISOString() } });
     status = { state: "ready" }; ok = true;
   } catch (e) { if (!(e instanceof NoGo && e.code === "signed_out")) note(e); }
@@ -194,5 +195,6 @@ export function logAs(a: GarminActivity, planKey: string | null): Store.Workout 
 /** Things the watch recorded today or yesterday that aren't in your history. Short walks and
     anything under 10 minutes are left alone. */
 export function unlogged(today: string): GarminActivity[] {
-  return activities().filter((a) => a.date >= addDays(today, -1) && a.date <= today && a.linkBy !== "me" && minutesOf(figures(a)) >= 10 && groupOf(figures(a).type) !== "walk" && !/breath|meditat|nap/.test(figures(a).type) && !workoutFor(a));
+  const first = Store.dayOne(today);
+  return activities().filter((a) => a.date >= addDays(today, -1) && a.date >= first && a.date <= today && a.linkBy !== "me" && minutesOf(figures(a)) >= 10 && groupOf(figures(a).type) !== "walk" && !/breath|meditat|nap/.test(figures(a).type) && !workoutFor(a));
 }

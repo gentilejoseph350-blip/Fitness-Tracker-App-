@@ -247,11 +247,41 @@ export function planAt(plan: Plan, changes: PlanChange[], date: string): Plan {
 export function phaseOn(plan: Plan, date: string): Phase | null {
   return plan.phases.find((f) => f.from <= date && date <= f.to) || null;
 }
-/** Which week of the plan it is. A week you did again doesn't count twice. */
+/** Which week of the plan it is, Monday to Sunday. The first one can be a part week: a plan that
+    starts on a Friday is in week 2 on the Monday. A week you did again doesn't count twice. */
 export function weekOn(plan: Plan, date: string): number {
   const held = (plan.held || []).reduce((n, h) => n + (h.from <= date ? h.days : 0), 0);
-  return Math.floor((daysBetween(plan.startsOn, date) - held) / 7) + 1;
+  return daysBetween(mondayOf(plan.startsOn), mondayOf(date)) / 7 - Math.round(held / 7) + 1;
 }
+/** Where you are in the plan, said the same way on every screen and by the coach. */
+export interface Programme { state: "before" | "on" | "after"; week: number; weeks: number; /** "Starts Fri 1 Jan", "Week 1 of 22", "Finished Sun 30 May" */ text: string; phase: Phase | null }
+export function programme(plan: Plan, today: string): Programme {
+  const weeks = weekOn(plan, plan.endsOn), state = today < plan.startsOn ? "before" : today > plan.endsOn ? "after" : "on", week = state === "before" ? 0 : state === "after" ? weeks : weekOn(plan, today);
+  return { state, week, weeks, phase: phaseOn(plan, today), text: state === "before" ? "Starts " + dayDate(plan.startsOn) : state === "after" ? "Finished " + dayDate(plan.endsOn) : "Week " + week + " of " + weeks };
+}
+/** The weeks of the plan one phase covers: "Week 5", "Weeks 1 to 9". */
+export function phaseWeeks(plan: Plan, f: Phase): string { const a = weekOn(plan, f.from), b = weekOn(plan, f.to); return a >= b ? "Week " + b : "Weeks " + a + " to " + b; }
+
+// ---------------- starting it again from another day ----------------
+/** The phase to begin with on that day: the one it falls in, or the next if that has under a week
+    left. A plan that's over begins again at its first. */
+export function phaseFrom(plan: Plan, day: string): Phase {
+  const at = plan.phases.findIndex((f) => day <= f.to), f = plan.phases[Math.max(0, at)], next = plan.phases[at + 1];
+  return at >= 0 && next && day > f.from && daysBetween(day, f.to) < 6 ? next : f;
+}
+/** The same plan, beginning on `startsOn` with that phase. The ones before it go. The rest move by
+    whole weeks, so they still run Monday to Sunday. The check-ins move with them, and the plan's
+    first one, where you measure your starting point, lands on the first day. */
+export function restarted(plan: Plan, phase: string, startsOn: string, id: string): Plan {
+  const { held: _held, ...rest } = plan, left = plan.phases.slice(Math.max(0, plan.phases.findIndex((f) => f.id === phase)));
+  let by = Math.round(daysBetween(left[0].from, startsOn) / 7) * 7;
+  while (addDays(left[0].to, by) < startsOn) by += 7;
+  const phases = left.map((f, i) => ({ ...f, from: i ? addDays(f.from, by) : startsOn, to: addDays(f.to, by) })), endsOn = phases[phases.length - 1].to;
+  const moved = plan.checkins.map((c) => ({ ...c, date: addDays(c.date, by) })), checkins = moved.filter((c) => c.date >= startsOn && c.date <= endsOn), start = moved.find((c) => c.date < startsOn);
+  if (start && !checkins.some((c) => c.date === startsOn)) checkins.unshift({ ...start, date: startsOn });
+  return { ...rest, id, startsOn, endsOn, phases, checkins };
+}
+
 /** Everything from today on, moved back by some days, to do what you missed again. The phase
     you're in carries on from today. Null if there's nothing to move. */
 export function pushedBack(plan: Plan, today: string, days: number): ChangeBody | null {
@@ -289,7 +319,7 @@ export function snapshotOf(plan: Plan, key: string, date: string): Snapshot | nu
 /* Plans are saved with their numbers for two weeks (perBlock, target, floor), because the first
    ones were written that way. Everything on screen is a week, Monday to Sunday, so this is where
    one becomes the other. An odd number is fine: 3 in two weeks is one, then two. */
-export interface Week { from: string; to: string; days: number; target: number; floor: number }
+export interface Week { from: string; to: string; /** The first day of it that's in the plan. Sessions count from then on. */ first: string; days: number; target: number; floor: number }
 /** The week that day is in, and how many sessions the plan asks for in it. When the plan starts
     or ends part-way through, or two phases share the week, it asks for its share. Null outside
     the plan. */
@@ -297,7 +327,7 @@ export function weekOf(plan: Plan, date: string): Week | null {
   if (!phaseOn(plan, date)) return null;
   const from = mondayOf(date), on = Array.from({ length: 7 }, (_, i) => phaseOn(plan, addDays(from, i))).filter((f): f is Phase => !!f);
   const share = (k: "target" | "floor") => on.reduce((n, f) => n + f[k] / 14, 0);
-  return { from, to: addDays(from, 6), days: on.length, target: Math.round(share("target") + 1e-9), floor: Math.floor(share("floor") + 1e-9) };
+  return { from, to: addDays(from, 6), first: plan.startsOn > from ? plan.startsOn : from, days: on.length, target: Math.round(share("target") + 1e-9), floor: Math.floor(share("floor") + 1e-9) };
 }
 /** How many of one session a week asks for. With an odd number, the extra one is due when the
     week before didn't have it. */

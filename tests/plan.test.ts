@@ -58,7 +58,7 @@ describe("changing the plan from a date", () => {
 
 describe("two-week blocks", () => {
   test("weeks run Monday to Sunday, with half of the plan's two-week numbers", () => {
-    expect(weekOf(plan, "2027-02-20")).toEqual({ from: "2027-02-15", to: "2027-02-21", days: 7, target: 5, floor: 3 });
+    expect(weekOf(plan, "2027-02-20")).toEqual({ from: "2027-02-15", first: "2027-02-15", to: "2027-02-21", days: 7, target: 5, floor: 3 });
     expect(weekOf(plan, "2027-03-03")).toMatchObject({ from: "2027-03-01", to: "2027-03-07", days: 7, target: 4, floor: 2 });
     expect(weekOf(plan, "2028-01-01")).toBeNull();
     expect(weekOn(plan, "2027-02-08")).toBe(2);
@@ -70,7 +70,7 @@ describe("two-week blocks", () => {
   });
   test("a week the plan only covers part of asks for its share", () => {
     const wed = { ...plan, startsOn: "2027-02-03", phases: plan.phases.map((f, i) => (i ? f : { ...f, from: "2027-02-03" })) };
-    expect(weekOf(wed, "2027-02-04")).toEqual({ from: "2027-02-01", to: "2027-02-07", days: 5, target: 4, floor: 2 });
+    expect(weekOf(wed, "2027-02-04")).toEqual({ from: "2027-02-01", first: "2027-02-03", to: "2027-02-07", days: 5, target: 4, floor: 2 });
     expect(quota({ perBlock: 4 }, weekOf(wed, "2027-02-04")!)).toBe(2);
   });
   test("an odd number of sessions takes turns: more one week, fewer the next", () => {

@@ -28,7 +28,7 @@ export function soreSince(from: string, to: string) {
 }
 export function weekSoFar(today: string): { done: number; target: number; floor: number } | null {
   const plan = Store.planOn(today), w = plan && weekOf(plan, today);
-  return w ? { done: sessionsIn(w.from, w.to).length, target: w.target, floor: w.floor } : null;
+  return w ? { done: sessionsIn(w.first, w.to).length, target: w.target, floor: w.floor } : null;
 }
 export function callFacts(today = todayDate()): CallFacts {
   const plan = Store.planOn(today), sg = Store.suggestion(today), next = plan?.sessions.find((x) => x.key === sg?.key), p = Store.prefs(), bp = Store.checkResults("blood_pressure")[0];

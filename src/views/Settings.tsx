@@ -8,7 +8,7 @@ import { HomeSheet } from "../components/HomeSheet";
 import { MfpSheet } from "../components/MfpSheet";
 import { FileBox } from "../components/FileBox";
 import { NewPlanSheet } from "../components/PlanSheets";
-import { PlanLoader } from "../components/PlanLoader";
+import { PlanUpload } from "../components/PlanUpload";
 import { HERE } from "../data/phone";
 import { relativeDate, todayDate } from "../lib/dates";
 import { clockText } from "../lib/rest";
@@ -51,8 +51,8 @@ function YourPlan() {
   return (
     <section className="panel"><h2>Training plan</h2><p>{plan ? "Using " + plan.name + "." : "No plan loaded yet."}</p>
       {plan && <a className="btn wide" href="#/changes" data-testid="to-changes">Changes you've made</a>}
-      {plan ? <button className="btn wide" onClick={() => setPicking(true)}>Start a new plan</button> : <PlanLoader />}
-      <a className="btn wide" href="#/fresh" data-testid="start-fresh">Clear practice data</a>
+      {plan ? <button className="btn wide" onClick={() => setPicking(true)}>Start a new plan</button> : <PlanUpload />}
+      <a className="btn wide" href="#/fresh" data-testid="start-fresh">Start fresh</a>
       {picking && <NewPlanSheet onClose={() => setPicking(false)} />}
     </section>
   );

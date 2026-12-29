@@ -5,6 +5,7 @@ import { turnDown, type ChatAction } from "../coach/actions";
 import { buildCatalogue, buildContext, recentDecisions } from "../coach/context";
 import { lookUp, lookWords, type Look } from "../coach/lookup";
 import { fits, withNote, type Paper } from "../lib/files";
+import type { PlanRead } from "../lib/planRead";
 
 export type CoachStatus = { state: "checking" } | { state: "off" } | { state: "ready"; spent: number; limit: number } | { state: "problem"; message: string };
 
@@ -123,12 +124,13 @@ export interface LabelRead { found: boolean; name: string; brand: string; per: "
 export interface ScanRead { found: boolean; date: string; converted: boolean; [number: string]: number | string | boolean | null }
 /** One result off a machine's screen. Anything it doesn't show is null. */
 export type ResultRead = ScanRead;
-interface Jobs { food: FoodGuess; label: LabelRead; scan: ScanRead; photos: { text: string }; result: ResultRead; words: { found: boolean; text: string } }
+interface Jobs { food: FoodGuess; label: LabelRead; scan: ScanRead; photos: { text: string }; result: ResultRead; words: { found: boolean; text: string }; plan: PlanRead }
 
-/** Send pictures (or a PDF) to be read. They aren't stored by the app or its server. */
-export async function read<J extends keyof Jobs>(job: J, files: Blob[], words = ""): Promise<Jobs[J]> {
+/** Send pictures (or a PDF) to be read. They aren't stored by the app or its server. `words` says
+    what's wanted, and `text` is a file that's only words, for the jobs that take one. */
+export async function read<J extends keyof Jobs>(job: J, files: Blob[], words = "", text = ""): Promise<Jobs[J]> {
   const sent = await Promise.all(files.map(async (f) => ({ type: f.type, data: await base64(f) })));
-  const { ok, json } = await callServer<{ result: Jobs[J] }>("/api/read", "POST", { job, files: sent, note: words }, "The photo reader");
+  const { ok, json } = await callServer<{ result: Jobs[J] }>("/api/read", "POST", { job, files: sent, note: words, ...(text ? { text } : {}) }, "The photo reader");
   note(json); emit();
   if (!json || json.code === "not_configured") throw new Error("This uses the coach, which isn't set up yet. You can still type it in.");
   if (!ok) throw new Error(json.message || "That couldn't be read. Try again.");

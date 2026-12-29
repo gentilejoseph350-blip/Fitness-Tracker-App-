@@ -38,8 +38,8 @@ export function CheckInSheet({ kind: start, file: given, onClose }: { kind?: Che
   const c = CHECKS[kind], scan = kind === "body_scan";
   const choose = (k: CheckKind) => { setKind(k); setTyped(blank(k)); setProblem(null); setFrom(""); };
   const now = readResult(kind, typed), doubt = scan && "result" in now ? scanDoubt(now.result) : null;
-  const already = scan && Store.checkResults(kind).some((x) => x.date === date);
-  const canWeigh = scan && !!typed.weight_kg?.trim() && !Store.weighIns().some((w) => w.date === date);
+  const already = scan && Store.checkResults(kind, true).some((x) => x.date === date);
+  const canWeigh = scan && !!typed.weight_kg?.trim() && !Store.weighIns(true).some((w) => w.date === date);
   const save = () => {
     if ("problem" in now) { setProblem(now.problem); return; }
     Store.addCheckResult(kind, date, now.result, note);
@@ -110,7 +110,7 @@ export function CheckInSheet({ kind: start, file: given, onClose }: { kind?: Che
 
 /** A file with several scans in it: tick the ones to keep. */
 function ManyScans({ scans, words, onClose }: { scans: ScanRow[]; words: string; onClose: () => void }) {
-  const have = new Set(Store.checkResults("body_scan").map((c) => c.date)), [off, setOff] = useState<Set<string>>(() => new Set(have));
+  const have = new Set(Store.checkResults("body_scan", true).map((c) => c.date)), [off, setOff] = useState<Set<string>>(() => new Set(have));
   const keep = scans.filter((s) => !off.has(s.date)), toggle = (d: string) => { const n = new Set(off); if (!n.delete(d)) n.add(d); setOff(n); };
   return (
     <Sheet title={scans.length + " scans in that file"} onClose={onClose}>

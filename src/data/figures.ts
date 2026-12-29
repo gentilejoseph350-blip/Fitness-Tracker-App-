@@ -17,16 +17,19 @@ export type SpanKind = "week" | "month" | "plan";
 export interface Period { kind: SpanKind; from: string; to: string; upTo: string; name: string; now: boolean }
 const monthName = (d: string) => new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(d + "T00:00:00Z"));
 const nextMonth = (first: string) => addDays(first, 32).slice(0, 8) + "01";
-/** The first day there's anything at all for, the old 40-week programme left out. */
+/** The later of that day and the day you started fresh: nothing from before then is ever added up. */
+const since = (day: string) => { const first = Store.dayOne(); return first > day ? first : day; };
+/** The first day there's anything at all for that counts, the old 40-week programme left out. */
 export function firstDay(): string | null {
-  return [...Store.workoutsNewestFirst().filter((w) => !w.legacy).map((w) => w.date), ...Store.weighIns().map((w) => w.date), ...Store.rows("food").map((e) => e.date), ...Store.rows("days").map((d) => d.date), ...Store.checkResults().map((c) => c.date)].reduce<string | null>((m, d) => (!m || d < m ? d : m), null);
+  const first = Store.dayOne();
+  return [...Store.workoutsNewestFirst().filter((w) => !w.legacy).map((w) => w.date), ...Store.weighIns().map((w) => w.date), ...Store.rows("food").map((e) => e.date), ...Store.rows("days").map((d) => d.date), ...Store.checkResults().map((c) => c.date)].filter((d) => d >= first).reduce<string | null>((m, d) => (!m || d < m ? d : m), null);
 }
 export function periodOf(kind: SpanKind, day: string): Period {
   const today = todayDate(), made = (from: string, to: string, name: string): Period => ({ kind, from, to, upTo: to < today ? to : today, name, now: from <= today && today <= to });
   if (kind === "week") { const from = mondayOf(day), ago = daysBetween(from, mondayOf(today)) / 7; return made(from, addDays(from, 6), ago === 0 ? "This week" : ago === 1 ? "Last week" : shortDate(from) + " to " + shortDate(addDays(from, 6))); }
   if (kind === "month") { const from = day.slice(0, 8) + "01"; return made(from, addDays(nextMonth(from), -1), monthName(from)); }
   const plan = Store.planOn(today) || Store.basePlan();
-  if (plan && plan.startsOn <= today) return made(plan.startsOn, plan.endsOn, plan.name);
+  if (plan && plan.startsOn <= today) return made(since(plan.startsOn), plan.endsOn, plan.name);
   const first = firstDay();
   return made(first && first < today ? first : addDays(today, -6), today, plan ? "Before your plan" : "Everything so far");
 }
@@ -39,7 +42,7 @@ const known = <T>(xs: (T | null | undefined)[]) => xs.filter((x): x is T => x !=
 
 // ---------------- sessions ----------------
 /** Finished sessions, oldest first. Ones that aren't in the plan count too; the old programme doesn't. */
-export function sessionsIn(from: string, to: string): Store.Workout[] { return Store.workoutsNewestFirst().filter((w) => w.completed && !w.legacy && w.date >= from && w.date <= to).reverse(); }
+export function sessionsIn(from: string, to: string): Store.Workout[] { const first = since(from); return Store.workoutsNewestFirst().filter((w) => w.completed && !w.legacy && w.date >= first && w.date <= to).reverse(); }
 export const minutesIn = (ws: Store.Workout[]) => ws.reduce((n, w) => n + (Garmin.minutesFor(w)?.n || 0), 0);
 const phaseFor = (d: string): Phase | null => { const p = Store.planOn(d); return p && phaseOn(p, d); };
 /** How many sessions the plan asks for between those days (or its minimum): a whole number for
@@ -47,9 +50,9 @@ const phaseFor = (d: string): Phase | null => { const p = Store.planOn(d); retur
     plan is looked up week by week, as it was then. */
 export function aimIn(from: string, to: string, which: "target" | "floor" = "target"): number {
   let n = 0;
-  for (let d = from; d <= to;) {
+  for (let first = since(from), d = first; d <= to;) {
     const monday = mondayOf(d), sunday = addDays(monday, 6), end = sunday < to ? sunday : to, plan = Store.planOn(d) || Store.planOn(end);
-    const week = plan && d === monday && end === sunday && (weekOf(plan, d) || weekOf(plan, end));
+    const week = plan && (d === monday || (d === first && from <= monday)) && end === sunday && (weekOf(plan, d) || weekOf(plan, end));
     if (week) n += week[which];
     else if (plan) for (const x of daysIn(d, end)) n += (phaseOn(plan, x)?.[which] || 0) / 14;
     d = addDays(end, 1);
@@ -146,7 +149,7 @@ export function stuckLifts(today: string) {
 export interface MusclesWas extends ReturnType<typeof countSets> { total: number; /** Sessions with no sets to go by, such as a class. */ blank: string[] }
 /** Which muscles the sets you logged those days worked, an estimate from each exercise's name.
     Classes, swims and cardio have no sets to count, so they're listed instead of guessed at. */
-export const musclesIn = (from: string, to: string): MusclesWas => musclesOf(Store.workoutsNewestFirst().filter((x) => !x.legacy && x.date >= from && x.date <= to));
+export function musclesIn(from: string, to: string): MusclesWas { const first = since(from); return musclesOf(Store.workoutsNewestFirst().filter((x) => !x.legacy && x.date >= first && x.date <= to)); }
 export function musclesOf(ws: Store.Workout[]): MusclesWas {
   const done: { name: string; sets: number }[] = [], blank: string[] = [];
   for (const w of ws) {
@@ -188,7 +191,7 @@ export const burnedOn = (d: string) => { const g = d < todayDate() ? Garmin.dayO
 export interface FoodWas { days: number; kcal: number; protein: number; both: { days: number; eaten: number; burned: number } | null; burned: { days: number; kcal: number } | null; target: { kcal: number; protein: number } | null }
 /** Averages for those days, today left out because it isn't over. */
 export function foodIn(from: string, to: string): FoodWas | null {
-  const days = daysIn(from, to).filter((d) => d < todayDate()), full = days.flatMap((d) => { const t = eatenOn(d); return t && t.kcal >= FULL_DAY_KCAL ? [{ d, t }] : []; });
+  const days = daysIn(since(from), to).filter((d) => d < todayDate()), full = days.flatMap((d) => { const t = eatenOn(d); return t && t.kcal >= FULL_DAY_KCAL ? [{ d, t }] : []; });
   const burned = known(days.map(burnedOn)), both = full.filter((x) => burnedOn(x.d) != null), aims = known(days.map((d) => targetsFor(d)));
   if (!full.length && !burned.length) return null;
   return {
@@ -227,17 +230,21 @@ export const METRICS: Metric[] = [
   { id: "battery", name: "Body Battery", about: "Garmin's estimate of your energy, out of 100. This is each day's highest.", on: watch((g) => g.battery_high), text: whole, least: 30, good: 1, soFar: true },
 ];
 /** The average between those days, and how many days it's from. */
-export function averageOf(m: Metric, from: string, to: string): { value: number; n: number } | null {
+export function averageOf(m: Metric, from: string, to: string): { value: number; n: number } | null { return average(m, since(from), to); }
+function average(m: Metric, from: string, to: string) {
   const xs = known(daysIn(from, to).filter((d) => !m.soFar || d < todayDate()).map(m.on));
   return xs.length ? { value: mean(xs)!, n: xs.length } : null;
 }
 export const metric = (id: string) => METRICS.find((m) => m.id === id)!;
-/** Your usual: the four weeks before that day, once there are 7 days to go on. */
-export function usual(m: Metric, day: string): number | null { const a = averageOf(m, addDays(day, -28), addDays(day, -1)); return a && a.n >= 7 ? a.value : null; }
+/** Your usual: the four weeks before that day, once there are 7 days to go on. What's normal for
+    your body doesn't start again when a plan does, so this is the one thing that looks further
+    back than day one. */
+export function usual(m: Metric, day: string): number | null { const a = average(m, addDays(day, -28), addDays(day, -1)); return a && a.n >= 7 ? a.value : null; }
 
 /** One point a week, on each Monday, for long stretches where one a day would be a scribble. */
 export function weekly(from: string, to: string, on: (d: string) => number | null): { date: string; value: number }[] {
   const out: { date: string; value: number }[] = [];
+  from = since(from);
   for (let m = mondayOf(from); m <= to; m = addDays(m, 7)) { const v = mean(known(daysIn(m < from ? from : m, addDays(m, 6) < to ? addDays(m, 6) : to).map(on))); if (v != null) out.push({ date: m, value: v }); }
   return out;
 }

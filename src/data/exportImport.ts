@@ -6,9 +6,11 @@
    Import restores a file made by this export. It adds or overwrites rows; it never
    deletes anything. Backups from the OLD (pre-database) app are a different format and
    are refused with a clear message rather than half-imported. */
-import { getUserId, needsStage1, needsStage2, needsUpdate } from "./store";
+import { getUserId, needsStage1, needsStage2, needsUpdate, toChange } from "./store";
 import { fetchAll, fetchIfThere, upsertMany } from "./db";
 import { download, listFiles, photoPath, upload } from "./files";
+import { todayDate } from "../lib/dates";
+import { numbered, planAt, planProblem, type Plan } from "../lib/plan";
 import { readZip, writeZip } from "../lib/zip";
 
 /* Format 3 added the plan, its changes and the chat; format 4 added check-in results, set
@@ -151,6 +153,13 @@ export async function openImport(file: Blob): Promise<{ data: ExportFile; pictur
   if (!data) throw new Error("That zip isn't an export from this app. A MyFitnessPal file goes in under Food instead.");
   for (const e of entries) { const id = /(?:^|\/)photos\/.*_([0-9a-f-]{36})\.jpg$/.exec(e.name)?.[1]; if (id) pictures.set(id, e.blob); }
   return { data: parseImport(await data.text()), pictures };
+}
+
+/** The plan that was in use when an export was made, as it stood then. */
+export function planInExport(file: ExportFile): Plan | null {
+  const row = [...(file.tables.plans || [])].sort((a, b) => (String(a.activated_at) < String(b.activated_at) ? 1 : -1))[0], plan = row?.doc ? numbered({ ...(row.doc as Plan), id: String(row.id) }) : null;
+  if (!plan || planProblem(plan)) return null;
+  return planAt(plan, (file.tables.plan_changes || []).map(toChange).filter((c) => c.kind !== "adjust_session"), todayDate());
 }
 
 async function upsertChunks(table: TableName, rows: Row[], onConflict: string) {

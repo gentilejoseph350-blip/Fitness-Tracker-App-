@@ -5,7 +5,7 @@ import * as Store from "../data/store";
 import { Choice, NumInput, Sheet, toast } from "./common";
 import { FileBox } from "./FileBox";
 import { NumBox, SayFields, TextBox } from "./Mic";
-import { PlanLoader } from "./PlanLoader";
+import { PlanUpload } from "./PlanUpload";
 import { UpdateNeeded } from "./UpdateNeeded";
 import { addDays, dayDate, daysBetween, relativeDate, todayDate } from "../lib/dates";
 import { foodTargets } from "../lib/food";
@@ -253,9 +253,9 @@ export function NewPlanSheet({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title="Start a new plan" onClose={onClose}>
       <p>Your current plan stays, so you can go back to it. Everything you've logged stays in History.</p>
-      <a className="btn primary wide" href="#/coach/plan" data-testid="plan-with-coach">Build one with the coach</a>
-      <PlanLoader />
-      <a className="btn quiet wide" href="#/fresh">Clear practice data first</a>
+      <PlanUpload onDone={(p) => p && onClose()} />
+      <a className="btn wide" href="#/coach/plan" data-testid="plan-with-coach">Build one with the coach</a>
+      <a className="btn quiet wide" href="#/fresh">Erase practice data first</a>
       {before.length > 0 && <><h3>Earlier plans</h3><div className="list">{before.map((p) => (
         <div className="listrow" key={p.id}><span><b>{p.name}</b><span className="dim">{dayDate(p.startsOn)} to {dayDate(p.endsOn)}</span></span>
           <button className="btn small" onClick={() => { if (confirm("Go back to " + p.name + "? " + Store.basePlan()!.name + " stays in this list.")) { Store.loadPlan(p); toast("Back on " + p.name); onClose(); } }}>Use it</button></div>

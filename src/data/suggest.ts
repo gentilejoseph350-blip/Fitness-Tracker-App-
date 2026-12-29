@@ -17,8 +17,8 @@ const BIG: Muscle[] = ["quads", "hamstrings", "glutes", "chest", "lats", "upper_
 
 export function suggestFacts(today = todayDate()): SuggestFacts {
   const plan = Store.planOn(today), inPlan = !!plan && today >= plan.startsOn && today <= plan.endsOn, ago = (n: number) => addDays(today, -n), w = factsFor(mondayOf(ago(7)));
-  const last = Store.workoutsNewestFirst().find((x) => x.completed && !x.legacy && x.date <= today), kg = (d: string) => { const a = weekAverage(Store.weighIns(), d); return a && a.n >= 2 ? a.avg : null; }, now = kg(today), before = kg(ago(14));
-  const bp = pressureAverage(Store.checkResults(), today), level = bp && pressureLevel(bp.systolic, bp.diastolic);
+  const last = Store.workoutsNewestFirst().find((x) => x.completed && !x.legacy && x.date <= today && x.date >= Store.dayOne()), kg = (d: string) => { const a = weekAverage(Store.weighIns(), d); return a && a.n >= 2 ? a.avg : null; }, now = kg(today), before = kg(ago(14));
+  const bp = pressureAverage(Store.checkResults("blood_pressure", true), today)   /* a fresh start doesn't clear a worrying reading */, level = bp && pressureLevel(bp.systolic, bp.diastolic);
   const sore = Store.workoutsNewestFirst().filter((x) => !x.legacy && x.date > ago(14) && x.date <= today && [x.notes, ...Store.workoutSets(x.key).map((e) => e.note)].some(soundsSore));
   const nights = averageOf(metric("sleep"), ago(6), today), steps = averageOf(metric("steps"), ago(7), ago(1)), food = foodIn(ago(7), ago(1)), aim = targetsFor(today), weighed = Store.weighIns()[0], shots = Store.rows("photos").reduce((m, p) => (p.date > m ? p.date : m), "");
   const muscles = musclesIn(ago(13), today), next = inPlan ? plan.sessions.find((x) => x.key === Store.suggestion(today)?.key) : undefined;

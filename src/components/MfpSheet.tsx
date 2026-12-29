@@ -20,7 +20,7 @@ export function MfpSheet({ file: given, onClose }: { file?: File; onClose: () =>
   // Days you've already logged here are left alone, so nothing is counted twice.
   const logged = new Set(here.filter((e) => e.source !== "mfp").map((e) => e.date));
   const meals = got?.meals.filter((m) => !logged.has(m.date)) || [], days = meals.map((m) => m.date).sort();
-  const have = new Set(Store.weighIns().map((w) => w.date)), weights = got?.weights.filter((w) => !have.has(w.date)) || [];
+  const have = new Set(Store.weighIns(true).map((w) => w.date)), weights = got?.weights.filter((w) => !have.has(w.date)) || [];
 
   const choose = async (f: File | undefined) => {
     if (!f) return;

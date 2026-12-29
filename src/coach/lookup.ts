@@ -41,12 +41,12 @@ function found(q: Look): string[] {
         return "- " + d + ": " + Array.from(new Set(mine.map((e) => e.meal)), (m) => mealName(m).toLowerCase() + ": " + mine.filter((e) => e.meal === m).map(foodLine).join(", ")).join("; ") + ". Whole day: " + t.kcal + " kcal, " + Math.round(t.protein) + " g protein";
       });
     }
-    case "weight": { const w = Store.weighIns().filter((x) => inside(x.date)); return w.length ? [w.map((x) => x.date + " " + Math.round(x.kg * 100) / 100).join(", ")] : []; }
+    case "weight": { const w = Store.weighIns(true).filter((x) => inside(x.date)); return w.length ? [w.map((x) => x.date + " " + Math.round(x.kg * 100) / 100).join(", ")] : []; }
     case "watch": {
       if (daysBetween(from, to) <= LONG) return daysIn(from, to < today ? to : today).reverse().flatMap((d) => { const g = Garmin.dayOn(d), t = g ? watchText(g) : ""; return t ? ["- " + d + ": " + t] : []; });
       return METRICS.flatMap((m) => { const w = weekly(from, to < today ? to : today, m.on); return w.length ? ["- " + m.name + ", each week's average, by its Monday: " + w.map((x) => x.date + " " + metric(m.id).text(x.value)).join(", ")] : []; });
     }
-    case "results": return KINDS.flatMap((k) => { const mine = Store.checkResults(k).filter((c) => inside(c.date) && (!name || has(CHECKS[k].name, name))); return mine.length ? ["- " + CHECKS[k].name + ": " + mine.map((c) => c.date + " " + resultText(c, true) + (c.note ? " (" + c.note + ")" : "")).join("; ")] : []; });
+    case "results": return KINDS.flatMap((k) => { const mine = Store.checkResults(k, true).filter((c) => inside(c.date) && (!name || has(CHECKS[k].name, name))); return mine.length ? ["- " + CHECKS[k].name + ": " + mine.map((c) => c.date + " " + resultText(c, true) + (c.note ? " (" + c.note + ")" : "")).join("; ")] : []; });
     case "plan_changes": return Store.planChanges().filter((c) => inside(localDay(c.createdAt)) && (!name || has(c.summary, name))).map((c) => "- made on " + localDay(c.createdAt) + ", from " + c.from + (c.to ? " until " + c.to : "") + ": " + c.summary + (c.undoneAt ? " (undone since)" : ""));
     case "messages": return [...Store.chatMessages()].reverse().filter((m) => m.text && inside(localDay(m.createdAt)) && (!name || has(m.text, name))).map((m) => "- " + localDay(m.createdAt) + " " + (m.role === "user" ? "them" : "you") + ": " + m.text.replace(/\s+/g, " ").slice(0, 400));
   }

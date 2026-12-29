@@ -165,11 +165,11 @@ describe("what the cards say and do", () => {
     const a = card("build_plan"); expect(words(a)).toMatch(/New plan: New year[\s\S]*Cut, .*2,200 kcal[\s\S]*Replaces Example plan/);
     expect(describeAction(a).more!.map((m) => m.title)).toEqual(["Upper, 55 min, 2 a week", "Lower, 60 min, 2 a week (Mon, Thu)", "2 check-ins", "Rules"]);
     carryOut(a);
-    const p = Store.basePlan()!;
-    expect(p).toMatchObject({ name: "New year", startsOn: day(3), endsOn: addDays(day(3), 55), goalKg: 78 });
-    expect(p.phases[0].aim).toBe("Steady loss"); expect(p.phases[1]).toMatchObject({ from: addDays(day(3), 42), fat: 80 }); expect(p.phases[0].fat).toBeUndefined();
+    const p = Store.basePlan()!, week1 = mondayOf(day(3));   // whatever day it starts, the weeks still run Monday to Sunday
+    expect(p).toMatchObject({ name: "New year", startsOn: day(3), endsOn: addDays(week1, 55), goalKg: 78 });
+    expect(p.phases[0].aim).toBe("Steady loss"); expect(p.phases[1]).toMatchObject({ from: addDays(week1, 42), fat: 80 }); expect(p.phases[0].fat).toBeUndefined();
     expect(p.sessions[1]).toMatchObject({ key: "lower", legs: true, days: [1, 4] }); expect(p.sessions[1].items[0]).toMatchObject({ id: "leg-press", inc: 5 }); expect(p.sessions[0].items[0].inc).toBe(2.5);
-    expect(p.checkins.map((c) => c.date)).toEqual([addDays(day(3), 27), p.endsOn]);   // week 40 is after the end, so it's on the last day
+    expect(p.checkins.map((c) => c.date)).toEqual([addDays(week1, 27), p.endsOn]);   // week 40 is after the end, so it's on the last day
     expect(Store.earlierPlans().map((x) => x.name)).toEqual(["Example plan"]);
     takeBack(a); expect(Store.basePlan()!.name).toBe("Example plan");
   });
