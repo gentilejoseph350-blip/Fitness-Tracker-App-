@@ -20,6 +20,7 @@ export function DoneView({ id }: { id: string }) {
       <p className="lead-line">{aim > 0 ? tie(n + " of " + aim + " sessions this week.") : "Session " + n + " this week."}{aim > 0 && n >= aim && " That's your week's target met."}</p>
       {bests.map((b) => <div key={b.name} className="donerow"><a href={bestHref(b)}><span className="tick">PB</span><span>{b.name} {tie(setWords(b.set, b.load))}</span></a><a className="btn small sharebtn" aria-label={"Share your " + b.name + " best"} href={bestHref(b)}>{ICONS.share()}Share</a></div>)}
       <a className="btn primary big wide withicon center" data-testid="done-share" href={shareHref("session", w.key)}>{ICONS.share()}Share this session</a>
+      <a className="btn wide withicon center" data-testid="done-photo" href={shareHref("session", w.key, true)}>{ICONS.camera()}Put it on a photo</a>
       {m.total > 0 && <section><h2>What you worked</h2><MuscleMap sets={m.sets} /><p className="dim">An estimate, from the sets you logged.</p></section>}
       <div className="row"><a className="btn grow" data-testid="done-today" href="#/today">Back to Today</a><a className="btn quiet" href={"#/session/" + encodeURIComponent(w.sessionKey || w.key)}>Change something</a></div>
     </div>

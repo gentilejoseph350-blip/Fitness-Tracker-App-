@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readScanCsv, scanDoubt, typedFrom } from "../src/lib/bodyscan";
+import { limbsOf, readScanCsv, scanDoubt, typedFrom } from "../src/lib/bodyscan";
 import { daily, dateTicks, nearest, ticks } from "../src/lib/charts";
 import { figureText, readResult, resultText, whatFor } from "../src/lib/checkins";
 import { readDates } from "../src/lib/csv";
@@ -12,13 +12,22 @@ describe("InBody files", () => {
   it("reads the phone app's layout, newest first, and says what it left out", () => {
     const r = readScanCsv("date,Measurement device.,Weight(kg),Skeletal Muscle Mass(kg),Body Fat Mass(kg),Percent Body Fat(%),Basal Metabolic Rate(kJ),Right Arm Lean Mass(kg)\n20261021093012,X,98.1,39,26.7,27.2,8000,3.9\n20261226070000,X,94.6,39.8,22.4,23.7,8075,4.1\n20261101070000,X,-,-,-,-,-,-\n");
     expect(r).toEqual({ skipped: 1, converted: false, scans: [
-      { date: "2026-12-26", result: { weight_kg: 94.6, muscle_kg: 39.8, fat_kg: 22.4, body_fat_pct: 23.7, bmr_kcal: 1929.97 } },
-      { date: "2026-10-21", result: { weight_kg: 98.1, muscle_kg: 39, fat_kg: 26.7, body_fat_pct: 27.2, bmr_kcal: 1912.05 } },
+      { date: "2026-12-26", result: { weight_kg: 94.6, muscle_kg: 39.8, fat_kg: 22.4, body_fat_pct: 23.7, bmr_kcal: 1929.97, lean_right_arm: 4.1 } },
+      { date: "2026-10-21", result: { weight_kg: 98.1, muscle_kg: 39, fat_kg: 26.7, body_fat_pct: 27.2, bmr_kcal: 1912.05, lean_right_arm: 3.9 } },
     ] });
   });
   it("reads the gym software's layout, without mixing up ranges, targets and single limbs", () => {
     const head = '"1. Name","4. Date of Birth","13. Test Date / Time","14. Weight","15. Lower Limit (Weight Normal Range)","32. BFM (Body Fat Mass)","35. FFM (Fat Free Mass)","38. SMM (Skeletal Muscle Mass)","41. BMI (Body Mass Index)","44. PBF (Percent Body Fat)","50. BFM of Right Arm","90. InBody Score","91. Target Weight","95. BMR (Basal Metabolic Rate)","98. WHR (Waist-Hip Ratio)","101. VFL (Visceral Fat Level)"';
     expect(readScanCsv(head + '\n"A","2006.02.03","2026.12.26 09:30:12","94.6","60","22.4","72.2","39.8","28.1","23.7","1.2","78","80","1930","0.93","9"').scans).toEqual([{ date: "2026-12-26", result: { weight_kg: 94.6, fat_kg: 22.4, muscle_kg: 39.8, bmi: 28.1, body_fat_pct: 23.7, score: 78, bmr_kcal: 1930, waist_hip: 0.93, visceral_level: 9 } }]);
+  });
+  it("reads each arm, each leg and the middle, by weight and never by per cent or fat", () => {
+    const phone = readScanCsv("date,Weight(kg),Percent Body Fat(%),Right Arm Lean Mass(kg),Left Arm Lean Mass(kg),Trunk Lean Mass(kg),Right leg Lean Mass(kg),Left leg Lean Mass(kg),Right Arm Fat Mass(kg),Leg Lean Mass(%)\n20261226070000,94.6,23.7,4.1,4.02,31.5,10.9,10.8,1.2,34\n").scans[0].result;
+    expect(limbsOf(phone)).toEqual({ right_arm: 4.1, left_arm: 4.02, trunk: 31.5, right_leg: 10.9, left_leg: 10.8 });
+    const gym = readScanCsv('"13. Test Date / Time","14. Weight","44. PBF (Percent Body Fat)","60. FFM of Right Arm","61. FFM% of Right Arm","62. FFM of Trunk","70. BFM of Trunk"\n"2026.12.26 09:30:12","94.6","23.7","4.1","108.2","31.5","12"').scans[0].result;
+    expect(limbsOf(gym)).toEqual({ right_arm: 4.1, trunk: 31.5 }); expect(limbsOf({ weight_kg: 94.6 })).toBeNull();
+    // Off a photo they come as a list. A part it couldn't read is left out, and nonsense isn't filled in.
+    expect(typedFrom({ weight_kg: 94.6, lean: [{ part: "left_arm", kg: 4.02 }, { part: "trunk", kg: 31.5 }, { part: "tail", kg: 3 }, { part: "left_leg", kg: null }] })).toEqual({ weight_kg: "94.6", lean_left_arm: "4.02", lean_trunk: "31.5" });
+    expect(readResult("body_scan", { lean_left_arm: "31" })).toMatchObject({ problem: expect.stringMatching(/left arm 31 doesn't look right/) });
   });
   it("turns pounds into kg", () => {
     const r = readScanCsv("Date,Weight (lb),SMM (lb),Percent Body Fat\n26/12/2026,208.6,87.7,23.7\n");

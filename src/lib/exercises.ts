@@ -227,6 +227,8 @@ export function countSets(done: { name: string; sets: number }[]): { sets: Muscl
   }
   return { sets, by, unknown: [...unknown] };
 }
+/** Up to three, the most sets first. */
+export const mostWorked = (sets: MuscleSets): Muscle[] => [...MUSCLE_IDS].sort((a, b) => sets[b] - sets[a]).filter((m) => sets[m] >= 1).slice(0, 3);
 /** How dark to shade it, 0 to 4. About 10 hard sets a week is plenty for most people. */
 export const LEVELS = ["None yet", "A little", "Some", "Good", "Plenty"] as const;
 export const levelOf = (sets: number) => (sets <= 0 ? 0 : sets < 4 ? 1 : sets < 8 ? 2 : sets < 12 ? 3 : 4);

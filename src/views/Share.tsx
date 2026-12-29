@@ -22,16 +22,18 @@ interface Pictured { of: string; file: File; url: string; says: string }
 
 export function ShareView({ arg }: { arg: string }) {
   useGarmin();
-  const [{ kind, id }, setWhich] = useState(() => readShare(arg));
+  const [{ kind, id }, setWhich] = useState<{ kind: ShareKind; id: string }>(() => readShare(arg));
   const [shape, setShape] = useState<Shape>("story"), [picked, setLook] = useState<Look | null>(null), [photo, setPhoto] = useState<HTMLImageElement | null>(null), [at, setAt] = useState(50);
   const [added, setAdded] = useState<string[]>([]), [words, setWords] = useState("");   // both start empty for every picture
-  const [choosing, setChoosing] = useState(false), [pic, setPic] = useState<Pictured | null>(null), [error, setError] = useState("");
+  const [shows, setShows] = useState<"map" | "list" | null>(null);   // until you say, a photo gets the muscle map
+  const [choosing, setChoosing] = useState(() => readShare(arg).photo), [pic, setPic] = useState<Pictured | null>(null), [error, setError] = useState("");
   const canvas = useRef<HTMLCanvasElement | null>(null);
 
   const options = optionsFor(kind, id), here = id || options[0]?.id || "", made = here ? posterFor(kind, here) : null, look = picked || (kind === "best" ? "yellow" : "dark");
+  const canMap = !!made?.poster.map, map = canMap && (shows ? shows === "map" : look === "photo");
   const extras = made?.extras.filter((x) => added.includes(x.id)) || [], size = SIZES[shape], loose = photo && look === "photo" ? Math.abs(photo.width / photo.height - size.w / size.h) > 0.02 : false;
   /** Everything that's on the picture. Until the picture catches up with it, it can't be shared. */
-  const wanted = made ? JSON.stringify([made, shape, look, look === "photo" && photo?.src, at, extras, words]) : "";
+  const wanted = made ? JSON.stringify([made, shape, look, look === "photo" && photo?.src, at, extras, words, map]) : "";
   useEffect(() => {
     if (!made) return setPic(null);
     let on = true;
@@ -39,7 +41,7 @@ export function ShareView({ arg }: { arg: string }) {
       try {
         await fontsReady("FAT2FIT 0123456789");
         if (!on) return;
-        const says = drawPoster((canvas.current ||= document.createElement("canvas")), made.poster, { shape, look, words, extras, photo, at: at / 100 });
+        const says = drawPoster((canvas.current ||= document.createElement("canvas")), made.poster, { shape, look, words, extras, photo, at: at / 100, map });
         const type = look === "photo" ? "image/jpeg" : "image/png", blob = await new Promise<Blob | null>((done) => canvas.current!.toBlob(done, type, 0.92));
         if (!on) return;
         if (!blob) throw new Error();
@@ -66,8 +68,9 @@ export function ShareView({ arg }: { arg: string }) {
         <select className="field" aria-label="Which one" data-testid="share-which" value={here} onChange={(e) => other(kind, e.target.value)}>{options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
         {error && <p className="outcome bad" role="alert">{error}</p>}
         <div className="posterbox">{pic && <img className={"poster" + (ready ? "" : " old")} src={pic.url} alt={pic.says} width={size.w} height={size.h} data-testid="poster" />}</div>
+        <Choice label="Background" value={look} options={[{ v: "dark", text: "Dark" }, { v: "yellow", text: "Yellow" }, { v: "photo", text: "My photo" }]} onChange={(v) => { if (v === "photo") setChoosing(true); else setLook(v); }} />
+        {canMap && <Choice label="What it shows" value={map ? "map" : "list"} options={[{ v: "list", text: kind === "week" ? "Days" : kind === "month" ? "Calendar" : "Exercises" }, { v: "map", text: "Muscle map" }]} onChange={setShows} />}
         <Choice label="Shape" value={shape} options={[{ v: "story", text: "Story" }, { v: "post", text: "Post" }]} onChange={setShape} />
-        <Choice label="Background" value={look} options={[{ v: "dark", text: "Dark" }, { v: "yellow", text: "Yellow" }, { v: "photo", text: "Photo" }]} onChange={(v) => { if (v === "photo") setChoosing(true); else setLook(v); }} />
         {loose && <label className="inline slide"><span>Move the photo</span><input type="range" min={0} max={100} value={at} data-testid="photo-at" onChange={(e) => setAt(Number(e.target.value))} /></label>}
         <section>
           <h2>Add to it</h2>
@@ -78,7 +81,7 @@ export function ShareView({ arg }: { arg: string }) {
         <details className="old"><summary>Putting it on Strava</summary><p>Strava takes pictures from your photos. Hold your finger on the picture above and save it. Then in Strava, open the activity, tap the three dots, Edit Activity, Add Photos.</p></details>
       </>}
       {made && <div className="finish"><button className="btn primary big wide" data-testid="share" disabled={!ready} onClick={() => void share()}>Share</button></div>}
-      {choosing && <PhotoSheet onPick={usePhoto} onClose={() => setChoosing(false)} />}
+      {choosing && made && <PhotoSheet onPick={usePhoto} onClose={() => setChoosing(false)} />}
     </div>
   );
 }
@@ -88,7 +91,7 @@ function PhotoSheet({ onPick, onClose }: { onPick: (img: HTMLImageElement) => vo
   const open = async (get: () => Promise<HTMLImageElement>) => { setSay("Opening…"); try { onPick(await get()); } catch (e) { setSay((e as Error).message); } };
   return (
     <Sheet title="Add a photo" onClose={onClose}>
-      <button className="btn primary wide withicon center" onClick={() => file.current?.click()}>{ICONS.camera()}Choose from your phone</button>
+      <button className="btn primary wide withicon center" onClick={() => file.current?.click()}>{ICONS.camera()}Take or choose a photo</button>
       <input ref={file} type="file" accept="image/*" hidden data-testid="share-photo" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void open(async () => openImage((await shrink(f, 1920, 0.9)).blob)); }} />
       {say && <p className="outcome" role="status">{say}</p>}
       {mine.length > 0 && <><h3>Or one of your progress photos</h3>

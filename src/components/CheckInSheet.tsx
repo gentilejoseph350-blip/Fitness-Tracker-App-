@@ -83,7 +83,7 @@ export function CheckInSheet({ kind: start, file: given, onClose }: { kind?: Che
     <label className="inline" key={kind + f.key}><span>{f.label}<span className="dim">{[f.unit, f.optional && !scan && "optional"].filter(Boolean).join(", ")}</span></span>
       <input className="field num" inputMode={f.time ? "text" : f.whole ? "numeric" : "decimal"} autoComplete="off" placeholder={f.time ? "7:42" : ""} value={typed[f.key] || ""} data-testid={"check-" + f.key} onChange={(e) => { setTyped({ ...typed, [f.key]: e.target.value }); setProblem(null); }} /></label>
   );
-  const more = c.fields.filter((f) => f.more), filled = more.filter((f) => typed[f.key]?.trim()).length;
+  const more = c.fields.filter((f) => f.more && !f.limb), limbs = c.fields.filter((f) => f.limb), filled = (of: typeof more) => { const n = of.filter((f) => typed[f.key]?.trim()).length; return n > 0 && " (" + n + ")"; };
   return (
     <Sheet title={start ? c.name : "Check-in result"} onClose={onClose}>
       {!start && <div className="two-by-two"><Choice label="What did you measure?" value={kind} options={KINDS.map((k) => ({ v: k, text: CHECKS[k].name }))} onChange={choose} /></div>}
@@ -93,7 +93,8 @@ export function CheckInSheet({ kind: start, file: given, onClose }: { kind?: Che
       <SayFields key={kind} hint={HINTS[kind]} testId="check-say" read={kind === "sleep" ? slept : undefined} fields={c.fields.map((f) => ({ key: f.key, label: f.label, time: f.time, words: WORDS[f.key] || NEVER }))}
         onFill={(got) => { setTyped({ ...typed, ...got, ...(got.metres && c.fields[0].whole ? { metres: got.metres.split(".")[0] } : {}) }); setProblem(null); }} />
       {c.fields.filter((f) => !f.more).map(field)}
-      {more.length > 0 && <details className="old"><summary>More from the sheet{filled > 0 && " (" + filled + ")"}</summary>{more.map(field)}</details>}
+      {more.length > 0 && <details className="old"><summary>More from the sheet{filled(more)}</summary>{more.map(field)}</details>}
+      {limbs.length > 0 && <details className="old"><summary>Each arm and leg{filled(limbs)}</summary><p className="dim">On an InBody sheet it's the part called Segmental Lean Analysis. Copy the kg, not the %.</p>{limbs.map(field)}</details>}
       {doubt && <p className="outcome" role="status" data-testid="scan-doubt">{doubt}</p>}
       <label className="label" htmlFor="check-date">Date</label>
       <input id="check-date" type="date" className="field" value={date} max={today} onChange={(e) => setDate(e.target.value || today)} />

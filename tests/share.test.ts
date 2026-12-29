@@ -8,6 +8,7 @@ import { settled, start } from "./fixtures/start";
 import * as F from "../src/data/figures";
 import * as Share from "../src/data/share";
 import * as Store from "../src/data/store";
+import { levelOf, MUSCLE_IDS } from "../src/lib/exercises";
 import type { PlanItem } from "../src/lib/plan";
 
 const THURSDAY = "2027-03-25", MONDAY = "2027-03-22", TUESDAY = "2027-03-23";
@@ -100,8 +101,25 @@ describe("the pictures", () => {
     expect(Share.optionsFor("session").some((o) => o.name.startsWith("Later"))).toBe(false);
   });
   test("a link leads back to the same thing", () => {
-    for (const kind of ["session", "best", "week", "month"] as const) { const { id } = Share.optionsFor(kind)[0], arg = decodeURIComponent(Share.shareHref(kind, id).split("/")[2]); expect(Share.readShare(arg)).toEqual({ kind, id }); expect(Share.posterFor(kind, id)).toBeTruthy(); }
-    expect(Share.readShare("week")).toEqual({ kind: "week", id: "" }); expect(Share.readShare("rubbish@1")).toEqual({ kind: "session", id: "" });
+    for (const kind of ["session", "best", "week", "month"] as const) { const { id } = Share.optionsFor(kind)[0], arg = decodeURIComponent(Share.shareHref(kind, id).split("/")[2]); expect(Share.readShare(arg)).toEqual({ kind, id, photo: false }); expect(Share.posterFor(kind, id)).toBeTruthy(); }
+    expect(Share.readShare("week")).toEqual({ kind: "week", id: "", photo: false }); expect(Share.readShare("rubbish@1")).toEqual({ kind: "session", id: "", photo: false });
+    expect(Share.readShare(decodeURIComponent(Share.shareHref("session", "legs-a@" + MONDAY, true).split("/")[2]))).toEqual({ kind: "session", id: "legs-a@" + MONDAY, photo: true });
+  });
+});
+
+describe("the muscle map on a picture", () => {
+  beforeEach(() => start(THURSDAY));
+  test("a session is shaded against its own most worked muscle, and the words say which", () => {
+    const { map } = Share.posterFor("session", session("Legs A", MONDAY).key)!.poster; expect(map).toMatchObject({ shade: { quads: 4, glutes: 4, lower_back: 2, chest: 0, biceps: 0 } }); expect(map!.most).toMatch(/^Mostly (glutes, quads|quads, glutes) and /);
+    const push = Share.posterFor("session", session("Push", THURSDAY).key)!.poster.map!; expect(push.shade.chest).toBe(4); expect(push.shade.quads).toBe(0);
+  });
+  test("nothing with no sets to go by has one, and a best doesn't either", () => {
+    expect(Share.posterFor("session", session("Fitness class", TUESDAY).key)!.poster.map).toBeUndefined(); expect(Share.posterFor("best", "Back squat@" + MONDAY)!.poster.map).toBeUndefined();
+    const w = trained("Odd one", THURSDAY, [[lift("Something nobody's heard of"), ["10", "10"]]]); expect(Share.posterFor("session", w.key)!.poster.map).toBeUndefined();
+  });
+  test("a week uses the same shades as the app's own map, and a month its average week", () => {
+    const week = F.musclesIn(MONDAY, THURSDAY).sets, shade = Share.posterFor("week", MONDAY)!.poster.map!.shade; for (const m of MUSCLE_IDS) expect(shade[m], m).toBe(levelOf(week[m]));
+    const month = F.musclesIn("2027-03-01", THURSDAY).sets, by = Share.posterFor("month", "2027-03-01")!.poster.map!.shade; for (const m of MUSCLE_IDS) expect(by[m], m).toBe(levelOf(month[m] / (25 / 7)));
   });
 });
 

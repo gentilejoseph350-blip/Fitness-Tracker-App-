@@ -11,6 +11,7 @@ const NAMES: Record<string, RegExp> = {
   weight_kg: /^(body )?weight$/, muscle_kg: /^(skeletal muscle( mass)?|smm)$/, fat_kg: /^((body )?fat mass|bfm|body fat)$/, body_fat_pct: /^(percent(age)? (of )?body fat|body fat (percent(age)?|%)|body fat|pbf)$/,
   bmi: /^(bmi|body mass index)$/, water_l: /^(total body water|tbw)$/, protein_kg: /^proteins?$/, mineral_kg: /^minerals?$/, bmr_kcal: /^(basal metabolic rate|bmr)$/,
   visceral_level: /^(visceral fat level|vfl)$/, waist_hip: /^(waist[- ]?(to[- ])?hip ratio|whr)$/, score: /^(inbody|fitness) score$/,
+  ...Object.fromEntries(["left arm", "right arm", "trunk", "left leg", "right leg"].map((p) => ["lean_" + p.replace(" ", "_"), new RegExp("^(" + p + " lean( mass)?|(lean mass|ffm) of (the )?" + p + ")$")])),
 };
 const KG_PER_LB = 0.45359237, KJ_PER_KCAL = 4.184;
 
@@ -55,9 +56,16 @@ export function readScanCsv(text: string): { scans: ScanRow[]; skipped: number; 
   return { scans: Array.from(scans.values()).sort((a, b) => (a.date < b.date ? 1 : -1)), skipped, converted: cols.some((c) => c.by === KG_PER_LB) };
 }
 
-/** What Claude read off the sheet, as text for the form. Anything it couldn't read stays empty. */
+/** What Claude read off the sheet, as text for the form. Anything it couldn't read stays empty.
+    The arms, legs and middle come as a list. */
 export function typedFrom(read: Record<string, unknown>): Record<string, string> {
-  return Object.fromEntries(FIELDS.flatMap((f) => { const n = read[f.key]; return typeof n === "number" && isFinite(n) && n > 0 ? [[f.key, String(tidy(n))]] : []; }));
+  const limbs = Array.isArray(read.lean) ? Object.fromEntries(read.lean.map((x) => ["lean_" + x?.part, x?.kg])) : {};
+  return Object.fromEntries(FIELDS.flatMap((f) => { const n = f.limb && limbs[f.key] != null ? limbs[f.key] : read[f.key]; return typeof n === "number" && isFinite(n) && n > 0 ? [[f.key, String(tidy(n))]] : []; }));
+}
+/** The lean weight of each arm and leg and the middle, or null if the scan doesn't say. */
+export function limbsOf(r: Record<string, number>): { left_arm?: number; right_arm?: number; trunk?: number; left_leg?: number; right_leg?: number } | null {
+  const has = FIELDS.filter((f) => f.limb && r[f.key] != null);
+  return has.length ? Object.fromEntries(has.map((f) => [f.key.slice(5), r[f.key]])) : null;
 }
 
 /** Do the figures agree with each other? A misread digit usually shows up here. */

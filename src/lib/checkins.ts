@@ -5,8 +5,9 @@ import { addDays } from "./dates";
 export type CheckKind = "body_scan" | "row" | "swim_test" | "blood_pressure" | "sleep";
 export interface CheckResult { id: string; kind: CheckKind; date: string; result: Record<string, number>; note: string; createdAt: string }
 
-/** `more` = on the full scan sheet, but not one of the figures to watch. */
-interface Field { key: string; label: string; unit: string; min: number; max: number; whole?: boolean; time?: boolean; optional?: boolean; more?: boolean }
+/** `more` = on the full scan sheet, but not one of the figures to watch. `limb` = the lean weight
+    of one arm, one leg or the middle: everything but fat, so it isn't the same as muscle. */
+interface Field { key: string; label: string; unit: string; min: number; max: number; whole?: boolean; time?: boolean; optional?: boolean; more?: boolean; limb?: boolean }
 export const CHECKS: Record<CheckKind, { name: string; hint: string; fields: Field[] }> = {
   body_scan: { name: "Body scan", hint: "Copy the figures from the scan sheet. Leave out any it doesn't show.", fields: [
     { key: "weight_kg", label: "Weight", unit: "kg", min: 30, max: 300, optional: true },
@@ -21,6 +22,11 @@ export const CHECKS: Record<CheckKind, { name: string; hint: string; fields: Fie
     { key: "water_l", label: "Body water", unit: "litres", min: 10, max: 120, optional: true, more: true },
     { key: "protein_kg", label: "Protein", unit: "kg", min: 2, max: 50, optional: true, more: true },
     { key: "mineral_kg", label: "Minerals", unit: "kg", min: 0.5, max: 15, optional: true, more: true },
+    { key: "lean_left_arm", label: "Lean weight, left arm", unit: "kg", min: 0.3, max: 15, optional: true, more: true, limb: true },
+    { key: "lean_right_arm", label: "Lean weight, right arm", unit: "kg", min: 0.3, max: 15, optional: true, more: true, limb: true },
+    { key: "lean_trunk", label: "Lean weight, middle", unit: "kg", min: 5, max: 80, optional: true, more: true, limb: true },
+    { key: "lean_left_leg", label: "Lean weight, left leg", unit: "kg", min: 1, max: 40, optional: true, more: true, limb: true },
+    { key: "lean_right_leg", label: "Lean weight, right leg", unit: "kg", min: 1, max: 40, optional: true, more: true, limb: true },
   ] },
   row: { name: "Row", hint: "Time as minutes and seconds, like 7:42.", fields: [
     { key: "metres", label: "Distance", unit: "m", min: 100, max: 50000, whole: true },

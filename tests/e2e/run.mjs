@@ -202,7 +202,7 @@ async function training() {
     const done = page.getByTestId("done"); await done.getByText("minutes").waitFor(); await done.getByText("48").waitFor();
     assert.match(await done.innerText(), /\b5\s+sets/); assert.match(await done.innerText(), /of 5\ssessions this week|Session 1 this week/);
     assert.match(await done.getByRole("img", { name: /Muscle map/ }).getAttribute("aria-label"), /Chest, 4 sets/);
-    assert.match(await page.getByTestId("done-share").getAttribute("href"), /#\/share\/session/);
+    assert.match(await page.getByTestId("done-share").getAttribute("href"), /#\/share\/session%40/); assert.match(await page.getByTestId("done-photo").getAttribute("href"), /#\/share\/session%2Bphoto%40/);
     await noSidewaysScroll(page); await shot(page, "03-done");
     await page.getByTestId("done-today").click(); await page.waitForURL(/#\/today/);
     await expectSaved(page);
@@ -1443,6 +1443,7 @@ async function body() {
     await page.getByTestId("dash-weight").getByText(/on average/).waitFor(); await page.getByTestId("to-body").click();
     const chart = page.getByTestId("weight-chart"), plot = chart.locator(".plot");
     await chart.getByText("Goal 90 kg").waitFor(); await chart.getByText(/^Down .* kg since .* above your goal\.$/).waitFor();
+    const now = page.getByTestId("body-now"); await now.getByTestId("body-weight").getByText(/^9\d\.\d kg$/).waitFor(); await now.getByText(/Add a body scan and your muscle and fat go here too/).waitFor(); assert.match(await page.getByTestId("body-figure").getAttribute("aria-label"), /All of it is lit up\.$/);
     const latest = await figure("weight-chart"), box = await plot.boundingBox();
     assert.match(latest, /^9\d\.\d kg$/);
     await page.touchscreen.tap(box.x + 60, box.y + 60);
@@ -1457,7 +1458,7 @@ async function body() {
   });
 
   await step("InBody photo: read into the form, nothing saved until you've checked it", async () => {
-    coach.state.scanReply = { found: true, date: add(TODAY, -2), converted: false, weight_kg: 94.6, muscle_kg: 39.8, fat_kg: 22.4, body_fat_pct: 28.7, bmi: 28.1, water_l: 52.9, protein_kg: 14.3, mineral_kg: 4.9, bmr_kcal: 1930, visceral_level: 9, waist_hip: 0.93, score: 78 };
+    coach.state.scanReply = { found: true, date: add(TODAY, -2), converted: false, weight_kg: 94.6, muscle_kg: 39.8, fat_kg: 22.4, body_fat_pct: 28.7, bmi: 28.1, water_l: 52.9, protein_kg: 14.3, mineral_kg: 4.9, bmr_kcal: 1930, visceral_level: 9, waist_hip: 0.93, score: 78, lean: [{ part: "left_arm", kg: 4.02 }, { part: "right_arm", kg: 4.1 }, { part: "trunk", kg: 31.5 }, { part: "left_leg", kg: 10.8 }, { part: "right_leg", kg: 10.9 }] };
     db.bodyweight.splice(db.bodyweight.findIndex((b) => b.measured_on === add(TODAY, -2)), 1); await page.reload();
     await page.getByTestId("add-scan").click();
     await shot(page, "50-scan-empty", false);
@@ -1468,12 +1469,12 @@ async function body() {
     assert.equal(db.check_ins.length, 0, "nothing saved yet");
     assert.equal(await page.getByTestId("check-muscle_kg").inputValue(), "39.8"); assert.equal(await page.locator("#check-date").inputValue(), add(TODAY, -2));
     await page.getByTestId("scan-doubt").getByText(/22.4 kg of fat at 94.6 kg would be 23.7%, not 28.7%/).waitFor();
-    await page.getByText("More from the sheet (8)").click();
+    await page.getByText("More from the sheet (8)").click(); await page.getByText("Each arm and leg (5)").click(); assert.equal(await page.getByTestId("check-lean_trunk").inputValue(), "31.5");
     await shot(page, "51-scan-read", false);
     await page.getByTestId("check-body_fat_pct").fill("23.7"); assert.equal(await page.getByTestId("scan-doubt").count(), 0);
     await page.getByText("Log 94.6 kg as your weight that day too").waitFor();
     await page.getByTestId("check-save").click(); await page.getByTestId("check-close").click(); await expectSaved(page);
-    assert.deepEqual(db.check_ins[0].result, { weight_kg: 94.6, body_fat_pct: 23.7, muscle_kg: 39.8, fat_kg: 22.4, score: 78, visceral_level: 9, bmr_kcal: 1930, bmi: 28.1, waist_hip: 0.93, water_l: 52.9, protein_kg: 14.3, mineral_kg: 4.9 });
+    assert.deepEqual(db.check_ins[0].result, { weight_kg: 94.6, body_fat_pct: 23.7, muscle_kg: 39.8, fat_kg: 22.4, score: 78, visceral_level: 9, bmr_kcal: 1930, bmi: 28.1, waist_hip: 0.93, water_l: 52.9, protein_kg: 14.3, mineral_kg: 4.9, lean_left_arm: 4.02, lean_right_arm: 4.1, lean_trunk: 31.5, lean_left_leg: 10.8, lean_right_leg: 10.9 });
     assert.equal(db.check_ins[0].measured_on, add(TODAY, -2)); assert.equal(Number(db.bodyweight.find((b) => b.measured_on === add(TODAY, -2)).weight_kg), 94.6);
   });
 
@@ -1488,10 +1489,21 @@ async function body() {
     await page.getByTestId("scans-save").getByText("Save 2 scans").waitFor(); await page.getByTestId("scans-save").click(); await expectSaved(page);
     assert.deepEqual(db.check_ins.map((c) => c.measured_on).sort(), [add(TODAY, -68), add(TODAY, -35), add(TODAY, -2)]);
     assert.equal(db.check_ins[1].result.bmr_kcal, 1924.0);
-    const scans = page.getByTestId("scans");
-    await scans.getByTestId("scan-muscle_kg").getByText("up 0.8").waitFor(); await scans.getByTestId("scan-fat_kg").getByText("down 4.3").waitFor();
-    await scans.getByTestId("scan-body_fat_pct").click(); assert.equal(await figure("scans"), "23.7%");
     assert.equal(coach.state.scans.length, 1, "a file never goes to Claude");
+  });
+
+  await step("the body beside your numbers: tap one and the part it measures lights up, with its own line underneath", async () => {
+    const now = page.getByTestId("body-now"), pic = page.getByTestId("body-figure"), lit = () => pic.getAttribute("aria-label");
+    await now.getByTestId("scan-muscle_kg").getByText("up 0.8").waitFor(); await now.getByTestId("scan-fat_kg").getByText("down 4.3").waitFor(); assert.equal(await page.getByTestId("scans").count(), 0); await shot(page, "53-body");
+    await now.getByTestId("scan-muscle_kg").click(); assert.equal(await figure("scans"), "39.8 kg"); await page.getByTestId("scans").getByText(/^Up from 39 kg on /).waitFor();
+    assert.equal(await lit(), "Body outline. The muscles are lit up. Lean weight: left arm 4 kg, right arm 4.1 kg, middle 31.5 kg, left leg 10.8 kg, right leg 10.9 kg."); await now.getByText(/lean weight: everything there but fat, so not only muscle/).waitFor(); await shot(page, "54-body-muscle");
+    await now.getByTestId("scan-body_fat_pct").click(); assert.equal(await figure("scans"), "23.7%"); assert.equal(await lit(), "Body outline. The layer over the muscles is lit up."); assert.equal(await pic.locator("text").count(), 0);
+    await now.getByTestId("scan-visceral_level").click(); assert.match(await lit(), /The middle is lit up/); await now.getByText(/keeping it under 10/).waitFor();
+    await page.setViewportSize({ width: 320, height: 568 }); await noSidewaysScroll(page); await page.setViewportSize({ width: 390, height: 844 });
+    await now.getByTestId("body-weight").click(); await page.getByTestId("weight-chart").getByTestId("bodyweight-log").waitFor();
+    // Scans and no weigh-ins: the scan's weight is there instead, and so is the box to log one.
+    const kept = db.bodyweight.splice(0); await page.reload(); await now.getByTestId("body-weight").getByText("94.6 kg").waitFor(); await now.getByText(/This is from your scan on /).waitFor(); await page.getByTestId("weight-chart").getByTestId("bodyweight-log").waitFor();
+    db.bodyweight.push(...kept); await page.reload(); await now.getByText(/go by the average/).waitFor();
   });
 
   await step("a PDF goes as it is; a wrong file, a bad read and no coach all say so and keep the form", async () => {
@@ -1892,12 +1904,25 @@ async function sharing() {
   });
 
   await step("sharing: your own photo behind it, from the phone or your progress photos, and no copy is kept", async () => {
-    const kept = files.size; await page.getByRole("button", { name: "Photo", exact: true }).click(); await pickPhoto(page, "share-photo", await picture(page, "#d04040", 1, 2400, 1800)); await page.getByTestId("photo-at").waitFor();
+    const kept = files.size; await page.getByRole("button", { name: "My photo", exact: true }).click(); await pickPhoto(page, "share-photo", await picture(page, "#d04040", 1, 2400, 1800)); await page.getByTestId("photo-at").waitFor();
     let x = await send(); assert.equal(x.type, "image/jpeg"); assert.match(x.name, /\.jpg$/); assert.deepEqual(x.size, [1080, 1350]); assert.ok(x.at[1][0] > 120 && x.at[1][0] > x.at[1][1] * 1.6, "the photo shows: " + x.at[1]); assert.ok(x.at[2].every((v) => v < 60), "dark behind the words: " + x.at[2]);
-    await page.getByRole("button", { name: "Story", exact: true }).click(); await page.getByRole("button", { name: "Photo", exact: true }).click(); await page.getByTestId("share-progress-photo").click(); await page.getByRole("dialog").waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Story", exact: true }).click(); await page.getByRole("button", { name: "My photo", exact: true }).click(); await page.getByTestId("share-progress-photo").click(); await page.getByRole("dialog").waitFor({ state: "detached" });
     x = await send(); assert.deepEqual(x.size, [1080, 1920]); await shot(page, "82-share-photo");
     assert.equal(files.size, kept); assert.equal(db.progress_photos.length, 1); assert.ok(!(await onPhone(page)).copy.some((c) => JSON.stringify(c).includes("data:image")));
     await page.getByRole("button", { name: "Dark", exact: true }).click(); assert.ok(near((await send()).at[0], DARK), "the photo comes off again");
+  });
+
+  await step("sharing: a story on your own photo, with the session's figures and the muscles it worked", async () => {
+    /** How much of the bottom right, where the muscle map goes, is the bright yellow of a muscle that's done the most. */
+    const lit = () => page.evaluate(async () => { const b = await createImageBitmap(await (await fetch(document.querySelector('[data-testid="poster"]').src)).blob()), c = new OffscreenCanvas(b.width, b.height), g = c.getContext("2d"); g.drawImage(b, 0, 0); const d = g.getImageData(b.width * 0.55, b.height * 0.5, b.width * 0.45, b.height * 0.32).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 235 && d[i + 1] > 205 && d[i + 2] < 110) n++; return n / (d.length / 4); });
+    await go("done/" + encodeURIComponent("legs-a@" + MONDAY)); await page.getByTestId("done-photo").click(); const sheet = page.getByRole("dialog", { name: "Add a photo" }); await sheet.waitFor(); await pickPhoto(page, "share-photo", await picture(page, "#3a6ea5", 1, 1200, 1600)); await sheet.waitFor({ state: "detached" });
+    assert.match(await says(), /^FAT2FIT\. Mon 15 Mar\. Legs A\. 60 minutes\. 3 sets\. 1\.7 tonnes lifted\. Mostly .*quads.*\. The muscle map is an estimate\.$/); assert.ok((await lit()) > 0.01, "the legs are lit up"); await shot(page, "85-share-story");
+    const x = await send(); assert.deepEqual([x.name, x.type, x.size], ["fat2fit-legs-a-2027-03-15.jpg", "image/jpeg", [1080, 1920]]); assert.ok(x.at[1][2] > x.at[1][0], "the photo shows: " + x.at[1]);
+    await page.getByTestId("add-kcal").click(); assert.match(await says(), /kcal burned\. Mostly/); await page.getByRole("button", { name: "Exercises", exact: true }).click(); assert.match(await says(), /Back squat 100 kg × 6 personal best/); assert.doesNotMatch(await says(), /muscle map/);
+    await page.getByRole("button", { name: "Dark", exact: true }).click(); assert.match(await says(), /Back squat/); await page.getByRole("button", { name: "Muscle map", exact: true }).click(); assert.match(await says(), /muscle map is an estimate/);
+    await page.getByRole("button", { name: "Week", exact: true }).click(); await page.getByRole("button", { name: "Days", exact: true }).waitFor(); assert.match(await says(), /sessions\. .*Mostly .*muscle map is an estimate/);
+    await page.getByRole("button", { name: "Session", exact: true }).click(); await page.getByTestId("share-which").selectOption({ index: 1 }); assert.match(await says(), /Fitness class/); assert.equal(await page.getByRole("button", { name: "Muscle map", exact: true }).count(), 0, "a class has no sets to go by");
+    assert.equal(db.progress_photos.length, 1, "your photo isn't kept");
   });
 
   await step("sharing: from Progress, the weekly check-in and Today, and every kind fits a small phone", async () => {

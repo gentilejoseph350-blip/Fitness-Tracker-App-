@@ -51,6 +51,7 @@ const SCAN = {
 - Weights are in kg. If the sheet uses pounds, convert (1 lb = 0.4536 kg) and set "converted" to true.
 - Skeletal muscle mass (SMM) is not the same as soft lean mass or lean body mass.
 - The result history at the bottom of the sheet shows older tests: use only the newest.
+- "lean" is the Segmental Lean Analysis: the weight in kg printed for each arm, each leg and the trunk. Leave out the percentages, and anything from the Segmental Fat Analysis. Empty if the sheet doesn't have it. Left and right are as the sheet names them.
 - The date is the day of the test, as YYYY-MM-DD, or empty if you can't read it. UK sheets put the day first.
 - "found" is false if this isn't a body composition sheet.`,
   shape: obj({
@@ -58,6 +59,7 @@ const SCAN = {
     weight_kg: maybe("number", "Weight."), muscle_kg: maybe("number", "Skeletal muscle mass."), fat_kg: maybe("number", "Body fat mass."), body_fat_pct: maybe("number", "Percent body fat (PBF)."),
     bmi: maybe("number", "BMI."), water_l: maybe("number", "Total body water, in litres or kg."), protein_kg: maybe("number", "Protein."), mineral_kg: maybe("number", "Minerals."),
     bmr_kcal: maybe("number", "Basal metabolic rate."), visceral_level: maybe("number", "Visceral fat level."), waist_hip: maybe("number", "Waist-hip ratio."), score: maybe("number", "InBody score."),
+    lean: { type: "array", description: "Lean mass of each part, in kg. Only the parts you can read.", items: obj({ part: { type: "string", enum: ["left_arm", "right_arm", "trunk", "left_leg", "right_leg"] }, kg: { type: "number" } }) },
   }),
   ask: () => "Copy the results from this sheet.",
 };

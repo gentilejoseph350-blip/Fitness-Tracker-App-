@@ -4,9 +4,10 @@
    activity (which often has your town in it) are never offered at all. */
 import * as Garmin from "./garmin";
 import * as Store from "./store";
-import { averageOf, bestsIn, daysIn, hoursAndMinutes, liftedIn, metric, minutesIn, periodOf, personalBests, sessionsIn, weightIn, type Best, type Period } from "./figures";
-import type { Figure, Line, Poster } from "../lib/poster";
-import { addDays, dayDate, mondayOf, relativeDate, shortDate, todayDate, weekday, yearDate } from "../lib/dates";
+import { averageOf, bestsIn, daysIn, hoursAndMinutes, liftedIn, metric, minutesIn, musclesOf, periodOf, personalBests, sessionsIn, weightIn, type Best, type Period } from "./figures";
+import type { Figure, Line, Poster, Worked } from "../lib/poster";
+import { addDays, dayDate, daysBetween, mondayOf, relativeDate, shortDate, todayDate, weekday, yearDate } from "../lib/dates";
+import { levelOf, mostWorked, MUSCLE_IDS, MUSCLES } from "../lib/exercises";
 import { schemeText, type Load, type Unit } from "../lib/plan";
 import { bestBy, num, weekAverage, type LoggedSet } from "../lib/training";
 import { groupOf } from "../lib/watch";
@@ -18,11 +19,12 @@ export interface Option { id: string; name: string }
 export interface Extra extends Figure { id: string; name: string }
 export interface Made { poster: Poster; extras: Extra[]; file: string }
 
-export const shareHref = (kind: ShareKind, id = "") => "#/share/" + encodeURIComponent(kind + (id ? "@" + id : ""));
+/** `photo` = ask for a photo to put it on straight away. */
+export const shareHref = (kind: ShareKind, id = "", photo = false) => "#/share/" + encodeURIComponent(kind + (photo ? "+photo" : "") + (id ? "@" + id : ""));
 /** The other way round: what a link asks for. */
-export function readShare(arg: string): { kind: ShareKind; id: string } {
-  const cut = arg.indexOf("@"), kind = KINDS.find((k) => k.v === (cut < 0 ? arg : arg.slice(0, cut)))?.v;
-  return { kind: kind || "session", id: kind && cut >= 0 ? arg.slice(cut + 1) : "" };
+export function readShare(arg: string): { kind: ShareKind; id: string; photo: boolean } {
+  const cut = arg.indexOf("@"), [asked, more] = (cut < 0 ? arg : arg.slice(0, cut)).split("+"), kind = KINDS.find((k) => k.v === asked)?.v;
+  return { kind: kind || "session", id: kind && cut >= 0 ? arg.slice(cut + 1) : "", photo: more === "photo" };
 }
 const n0 = (n: number) => Math.round(n).toLocaleString("en-GB");
 const upper = (t: string) => t.replace(/^./, (c) => c.toUpperCase());
@@ -58,6 +60,14 @@ export function posterFor(kind: ShareKind, id: string): Made | null {
 const fileName = (...t: string[]) => ["fat2fit", ...t].join(" ").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const blank = { figures: [], lines: [], big: [] };
 
+/** The muscles those sessions worked. A week or a month uses the app's own scale of sets a week.
+    One session is shaded against its own most worked muscle. */
+function worked(ws: Store.Workout[], weeks = 0): { map?: Worked } {
+  const { sets } = musclesOf(ws), most = mostWorked(sets).map((m) => MUSCLES[m].name.toLowerCase()), top = Math.max(...Object.values(sets));
+  if (!most.length) return {};
+  return { map: { shade: Object.fromEntries(MUSCLE_IDS.map((m) => [m, weeks ? levelOf(sets[m] / weeks) : Math.ceil(sets[m] / top * 4)])), most: "Mostly " + (most.length > 1 ? most.slice(0, -1).join(", ") + " and " + most[most.length - 1] : most[0]) } };
+}
+
 /** The set worth showing: the strongest, or one with as much weight and more reps (sets of
     over 12 don't have an estimated max, so they need their own look). */
 function topSet(sets: LoggedSet[], load: Load, unit: Unit, own: number): LoggedSet | undefined {
@@ -79,7 +89,7 @@ function sessionPoster(w: Store.Workout): Made {
   return {
     file: fileName(w.title, w.date),
     // With no exercises to list, the time and distance are the big words.
-    poster: { ...blank, when: dayDate(w.date), name: w.title, lines, ...(lines.length ? { figures: [...time, ...(sets ? [{ value: String(sets), label: sets === 1 ? "set" : "sets" }] : []), ...(weights ? tonnes(liftedIn([w])) : far)] }
+    poster: { ...blank, ...worked([w]), when: dayDate(w.date), name: w.title, lines, ...(lines.length ? { figures: [...time, ...(sets ? [{ value: String(sets), label: sets === 1 ? "set" : "sets" }] : []), ...(weights ? tonnes(liftedIn([w])) : far)] }
       : { big: [...time.map((f) => f.value + " min"), ...far.map((f) => f.value + (f.label === "km" ? " km" : " m"))] }) },
     extras: [...(secs ? [{ id: "hr", name: "Heart rate", value: String(Math.round(hr.reduce((n, a) => n + a.hr_avg! * a.seconds!, 0) / secs)), label: "average heart rate" }] : []), ...(kcal ? [{ id: "kcal", name: "Calories", value: n0(kcal), label: "kcal burned" }] : [])],
   };
@@ -104,7 +114,7 @@ function spanPoster(p: Period, mine: Store.Workout[]): Made {
   return {
     file: fileName(p.kind, p.from),
     poster: {
-      ...blank, when: week ? (p.from.slice(0, 7) === p.to.slice(0, 7) ? String(Number(p.from.slice(8))) : shortDate(p.from)) + " to " + shortDate(p.to) : p.name, name: mine.length + (mine.length === 1 ? " session" : " sessions"),
+      ...blank, ...worked(mine, week ? 1 : Math.max(1, (daysBetween(p.from, p.upTo) + 1) / 7)), when: week ? (p.from.slice(0, 7) === p.to.slice(0, 7) ? String(Number(p.from.slice(8))) : shortDate(p.from)) + " to " + shortDate(p.to) : p.name, name: mine.length + (mine.length === 1 ? " session" : " sessions"),
       figures: [...(minutes ? [{ value: hoursAndMinutes(minutes).replace(/ min$/, minutes < 60 ? " min" : ""), label: "trained" }] : []), ...tonnes(liftedIn(mine)), ...(bests.length ? [{ value: String(bests.length), label: bests.length === 1 ? "personal best" : "personal bests" }] : [])],
       lines: bests.map((b) => ({ name: b.name, value: setWords(b.set, b.load), best: true })),
       note: week ? "" : upper(kinds) + ".",

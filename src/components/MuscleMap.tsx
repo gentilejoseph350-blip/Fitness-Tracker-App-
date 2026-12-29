@@ -1,7 +1,7 @@
 /* The body, front and back, shaded by how many sets you've logged for each muscle. It's an
    estimate, and every place that shows it says so. The list beside it has the same facts in words. */
 import { BACK, FIGURE, FRONT, OUTLINE } from "../lib/figure";
-import { levelOf, LEVELS, MUSCLE_IDS, MUSCLES, setsWord, type Muscle, type MuscleSets } from "../lib/exercises";
+import { levelOf, LEVELS, mostWorked, MUSCLE_IDS, MUSCLES, setsWord, type Muscle, type MuscleSets } from "../lib/exercises";
 
 const W = FIGURE.half * 2;
 /** One side of the figure. `shade` gives each muscle its class. */
@@ -21,8 +21,7 @@ const list = (xs: string[]) => (xs.length > 1 ? xs.slice(0, -1).join(", ") + " a
 const lower = (m: Muscle) => MUSCLES[m].name.toLowerCase();
 /** The most-trained muscles, and the ones still to do. */
 export function mostAndLeast(sets: MuscleSets): { most: Muscle[]; none: Muscle[] } {
-  const by = [...MUSCLE_IDS].sort((a, b) => sets[b] - sets[a]);
-  return { most: by.filter((m) => sets[m] >= 1).slice(0, 3), none: MUSCLE_IDS.filter((m) => !sets[m]) };
+  return { most: mostWorked(sets), none: MUSCLE_IDS.filter((m) => !sets[m]) };
 }
 /** The same in a sentence or two, for under the picture. */
 export function muscleWords(sets: MuscleSets): string {
