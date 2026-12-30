@@ -1,4 +1,4 @@
-/* The coach's suggestions, each with its reasons. Today shows the one that matters most, and the
+/* The coach's suggestions, each with its reasons. Insights shows the one that matters most, and the
    rest are a tap away here and on the Coach tab. The rules are in lib/suggest.ts. */
 import { useState } from "react";
 import * as Suggest from "../data/suggest";
@@ -14,7 +14,7 @@ function One({ s, onGo, head, tell = toast }: { s: Suggestion; onGo?: () => void
     try { const { said, undo } = Suggest.carryOut(s.id, act!.do); tell(said, undo); } catch (e) { tell((e as Error).message); }
   };
   return (
-    <section className="panel advice" data-testid={"card-" + s.id}>
+    <section className="card in-plain advice" data-testid={"card-" + s.id}>
       {head}
       <h2>{s.title}</h2>
       <p>{tie(s.why)}</p>

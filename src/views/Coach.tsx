@@ -49,7 +49,7 @@ export function CoachView({ start }: { start: string }) {
     return (
       <div className="view"><header className="top"><h1>Coach</h1></header>
         <section className="panel notice" data-testid="coach-off"><h2>The coach isn't set up yet</h2>
-          {blocked ? <p>Run the database update on the Today screen first.</p> : <><p>It needs a Claude API key, added in Vercel as <b>ANTHROPIC_API_KEY</b>. Each message costs a small amount, so it stays off until you choose to turn it on.</p><p>Everything else in the app works without it.</p>
+          {blocked ? <p>Run the database update on Insights first.</p> : <><p>It needs a Claude API key, added in Vercel as <b>ANTHROPIC_API_KEY</b>. Each message costs a small amount, so it stays off until you choose to turn it on.</p><p>Everything else in the app works without it.</p>
             <button className="btn" onClick={() => void Api.checkStatus()}>Check again</button></>}
         </section>
         {messages.slice(-shown).map((m) => <Message key={m.id} m={m} />)}

@@ -25,11 +25,11 @@ export function winsOf(monday: string): Win[] {
   if (kg && goal != null && Math.abs(kg.kg - goal) <= 0.5) win("goal", "You're at your goal weight, " + goal + " kg", "#/body");
   const bests = bestsIn(monday, upTo);
   if (bests.length) win("best", (bests.length > 1 ? "Personal bests: " : "Personal best: ") + and([...bests.slice(0, 2).map((b) => small(b.name) + " " + setsText([b.set], b.load)), ...(bests.length > 2 ? [bests.length - 2 + " more"] : [])]), "#/lifts");
-  if (n) win("sessions", (aim && n >= aim ? (n > aim ? "Past your target: " + n + " sessions" : "Target hit: all " + n + " sessions") : floor && n >= floor ? "Past your minimum: " + n + " sessions" : n + (n === 1 ? " session" : " sessions") + " done") + long, "#/history");
+  if (n) win("sessions", (aim && n >= aim ? (n > aim ? "Past your target: " + n + " sessions" : "Target hit: all " + n + " sessions") : floor && n >= floor ? "Past your minimum: " + n + " sessions" : minutes ? hoursAndMinutes(minutes) + " of training" : n + (n === 1 ? " session" : " sessions") + " done") + (aim && n >= aim || floor && n >= floor ? long : ""), "#/history");
   // Too fast isn't something to cheer, so that's left to the coach's suggestions.
   if (kg?.change != null && goal != null && Math.abs(kg.kg - goal) > 0.5) {
     const by = Math.abs(kg.change);
-    if (by >= 0.15 && by <= kg.kg * 0.012 && (goal < kg.kg ? kg.change < 0 : kg.change > 0)) win("weight", "Weight " + (kg.change < 0 ? "down " : "up ") + by.toFixed(1) + " kg on the week before, towards your goal", "#/body");
+    if (by >= 0.15 && by <= kg.kg * 0.012 && (goal < kg.kg ? kg.change < 0 : kg.change > 0)) win("weight", "Weight heading towards your goal", "#/body");
   }
   const up = liftsIn(monday, upTo).filter((l) => l.main && !l.record && (l.change || 0) > 0.005);
   if (up.length) win("stronger", "Stronger than last time on " + and(up.slice(0, 3).map((l) => small(l.name))), "#/lifts");

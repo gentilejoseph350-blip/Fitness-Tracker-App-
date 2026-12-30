@@ -10,7 +10,7 @@ import { addDays, dayDate, mondayOf, relativeDate, todayDate } from "../lib/date
 export function DoneView({ id }: { id: string }) {
   useStore(); useGarmin();
   const w = Store.sessionByKey(id), made = w && posterFor("session", w.key)?.poster;
-  if (!w || !made) return <div className="view"><header className="top"><h1>Nothing here yet</h1></header><p>Finish a session and it shows up here.</p><a className="btn wide" href="#/today">Back to Today</a></div>;
+  if (!w || !made) return <div className="view"><header className="top"><h1>Nothing here yet</h1></header><p>Finish a session and it shows up here.</p><a className="btn wide" href="#/insights">Back to Insights</a></div>;
   const monday = mondayOf(w.date), n = sessionsIn(monday, addDays(monday, 6)).length, aim = aimIn(monday, addDays(monday, 6)), bests = personalBests().filter((b) => b.date === w.date && !b.tested && Store.exercisesIn(w).some((e) => e.toLowerCase() === b.name.toLowerCase()));
   const m = musclesOf([w]), figures = made.figures.length ? made.figures : made.big.map((x) => { const [value, ...label] = x.split(" "); return { value, label: label.join(" ") === "min" ? "minutes" : label.join(" ") }; });
   return (
@@ -22,7 +22,7 @@ export function DoneView({ id }: { id: string }) {
       <a className="btn primary big wide withicon center" data-testid="done-share" href={shareHref("session", w.key)}>{ICONS.share()}Share this session</a>
       <a className="btn wide withicon center" data-testid="done-photo" href={shareHref("session", w.key, true)}>{ICONS.camera()}Put it on a photo</a>
       {m.total > 0 && <section><h2>What you worked</h2><MuscleMap sets={m.sets} /><p className="dim">An estimate, from the sets you logged.</p></section>}
-      <div className="row"><a className="btn grow" data-testid="done-today" href="#/today">Back to Today</a><a className="btn quiet" href={"#/session/" + encodeURIComponent(w.sessionKey || w.key)}>Change something</a></div>
+      <div className="row"><a className="btn grow" data-testid="done-today" href="#/insights">Back to Insights</a><a className="btn quiet" href={"#/session/" + encodeURIComponent(w.sessionKey || w.key)}>Change something</a></div>
     </div>
   );
 }

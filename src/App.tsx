@@ -3,7 +3,7 @@ import { configProblem, PROJECT, storedPerson, TEST_COPY, watchPerson, type Pers
 import * as Store from "./data/store";
 import { FailedBanner, ICONS, OfflineNote, SaveStatus, useHash, useStore } from "./components/common";
 import { LoginView } from "./views/Login";
-import { TodayView } from "./views/Today";
+import { InsightsView } from "./views/Insights";
 import { EatingView } from "./views/Eating";
 import { AddView, FoodView } from "./views/Food";
 import { SessionView } from "./views/Session";
@@ -25,11 +25,11 @@ import { ShareView } from "./views/Share";
 import { APP_VERSION } from "./pwa";
 
 const TABS = [
-  { id: "today", label: "Today", icon: ICONS.today },
-  { id: "food", label: "Food", icon: ICONS.food },
+  { id: "insights", label: "Insights", icon: ICONS.insights },
+  { id: "progress", label: "Progress", icon: ICONS.progress },
   { id: "coach", label: "Coach", icon: ICONS.coach },
   { id: "plan", label: "Plan", icon: ICONS.plan },
-  { id: "progress", label: "Progress", icon: ICONS.progress },
+  { id: "food", label: "Food", icon: ICONS.food },
 ];
 
 export function App() {
@@ -113,7 +113,7 @@ function Main() {
     case "share": content = <ShareView key={r.arg} arg={r.arg} />; tab = undefined; break;
     case "settings": content = <SettingsView />; break;
     case "fresh": content = <FreshView />; tab = "settings"; break;
-    default: content = <TodayView />; tab = "today";
+    default: content = <InsightsView />; tab = "insights";   // "#/today" too, its old name
   }
   return <Shell tab={tab}><SaveStatus /><FailedBanner /><OfflineNote />{content}</Shell>;
 }

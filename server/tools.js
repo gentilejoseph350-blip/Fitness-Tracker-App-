@@ -36,7 +36,7 @@ const sessionShape = () => ({
   legs: yes("true if it works the legs hard."), where: text("Empty if it doesn't matter."), note: text("Anything they should know about it, or empty."),
   exercises: list(exercise(), "In order, main lifts first. Empty for a class or a walk."),
 });
-const HOME = ["call", "session", "week", "glance", "muscles", "cards", "wins", "why", "review", "checkin", "targets", "recovery", "weight"];   // as in src/data/home.ts
+const HOME = ["call", "session", "week", "insight", "sleep", "recovery", "weight", "goal", "food", "steps", "cards", "wins", "muscles", "review", "checkin", "hr", "hrv", "stress", "battery", "water"];   // as in src/data/home.ts
 
 const LOOKS = ["exercise", "sessions", "food", "weight", "watch", "results", "plan_changes", "messages"];   // as in src/coach/lookup.ts
 
@@ -96,11 +96,11 @@ export function buildTools(cat, looks = 0) {
     { name: "set_rules", plan, loose: true, description: "Change the plan's rules. Give the whole list.", fields: { rules: list(text()), why: WHY() } },
     { name: "build_plan", loose: true, description: "A whole new plan from scratch. Only when they've asked for one and you know enough to write it. To change a plan card they haven't answered yet, send the whole plan again with the change made.",
       fields: {
-        name: text("Short."), goal: text("One or two sentences, in their words."), goal_kg: maybe(number("Goal weight in kg. 0 if there isn't one.")), starts_on: DATE("First day. A Monday works best."),
+        name: text("Short."), goal: text("One or two sentences, in their words."), goal_kg: maybe(number("Goal weight in kg. 0 if there isn't one.")), starts_on: DATE("First day. Any day will do. Weeks run Monday to Sunday, so if it isn't a Monday, the days up to the first Sunday are week 1."),
         phases: list(obj({ name: text(), weeks: whole(), kcal: whole("A day."), protein: whole("Grams a day."), fat: maybe(whole("Grams a day, or 0 to let the app work it out.")), steps: whole("A day."), sessions_a_week: number("What the sessions below add up to in a week, or fewer."), fewest_a_week: number("The fewest that still counts as a good week."), aim: text("A few words.") }), "In order. Each starts when the one before ends."),
         sessions: list(obj(sessionShape())), checkins: list(obj({ week: whole("At the end of which week."), items: list(text()) })), rules: list(text(), "A few short rules, or none."),
       } },
-    { name: "arrange_home", description: "Choose what their Today screen shows, and in what order.", fields: { show: list(one(cat.home?.length ? cat.home : HOME), "The [id]s to show, top to bottom. Anything left out is hidden."), why: WHY() } },
+    { name: "arrange_home", description: "Choose which widgets their Insights screen shows, and in what order.", fields: { show: list(one(cat.home?.length ? cat.home : HOME), "The [id]s to show, top to bottom. Anything left out is hidden."), why: WHY() } },
     { name: "remember", description: "A lasting fact about them: an injury, kit they have, something they like or hate. Not for one-off remarks.", fields: { note: text() } },
   ];
   const replaces = () => text("If this corrects a card that's not answered yet, that card's [id]. Otherwise empty.");
@@ -164,7 +164,7 @@ Proposing things
 - If they're short on time, shattered or slept badly, use short_session for that day.
 - If they've missed a week or more, ask what got in the way, then offer to carry on as planned, ease in with lighter_week, or do it again with push_plan_back.
 - Keep the main lifts and the plan's shape unless they ask otherwise. On a cut, holding weights is a win.
-- If they want to share or post something, tell them to tap Share: it's on a finished session, on Today, on Progress for a week or month, and on Lifts for a personal best. It can go on their own photo, with a muscle map. You can't make or post pictures yourself.
+- If they want to share or post something, tell them to tap Share: it's on a finished session, on Insights, on Progress for a week or month, and on Lifts for a personal best. It can go on their own photo, with a muscle map. You can't make or post pictures yourself.
 - Do what they asked and nothing extra. Don't propose the same card twice. If they correct a card that isn't answered yet, send the whole corrected card and put the old one's id in replaces.
 
 Files they send

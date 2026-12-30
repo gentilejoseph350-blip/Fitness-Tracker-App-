@@ -20,7 +20,7 @@ export function SetSheet({ w, item, index, onRemoveBlank, onDeleted, onClose }: 
   };
   return (
     <Sheet title={item.name + ", set " + n} onClose={onClose}>
-      {Store.needsStage1() ? <p className="dim">Notes on sets start working once you've run the database update on the Today screen.</p> : <>
+      {Store.needsStage1() ? <p className="dim">Notes on sets start working once you've run the database update on Insights.</p> : <>
         <label className="label" htmlFor="set-note">Note on this set</label>
         <TextBox id="set-note" rows={3} maxLength={1000} placeholder="Grip, pain, form, anything" value={e?.note || ""} testId="set-note" onChange={(note) => Store.editSet(w, item, index, { note }, TYPE_DELAY)} />
       </>}

@@ -69,7 +69,7 @@ export function reviewFor(week: string): Review {
   return { week, to, over: to < today, did, changed, sore, advice: advise(factsFor(week)), chosen: mineNow?.did || null, seen: !!mineNow };
 }
 
-/** The check-in to show on Today, or null. */
+/** The check-in to show on Insights, or null. */
 export function dueReview(): string | null {
   const today = todayDate(), last = addDays(mondayOf(today), -7), week = weekToReview(today, isMissed(sessionsIn(last, addDays(last, 6)).length, aimIn(last, addDays(last, 6))));
   if (!week || Store.needsStage1() || Store.isPartial() || (Store.prefs().review?.week || "") >= week || addDays(week, 6) < Store.dayOne()) return null;

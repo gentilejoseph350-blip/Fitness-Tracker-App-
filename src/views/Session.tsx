@@ -32,7 +32,7 @@ export function SessionView({ id }: { id: string }) {
   useStore();
   const [swap, setSwap] = useState<PlanItem | null>(null), [full, setFull] = useState<PlanItem | "add" | null>(null), [short, setShort] = useState(false);
   const w = Store.sessionByKey(id);
-  if (!w || !w.snapshot) return <div className="view"><header className="top"><button className="iconbtn" aria-label="Back" onClick={goBack}>{ICONS.back()}</button></header><p>That session isn't in your plan. <a href="#/today">Back to Today</a></p></div>;
+  if (!w || !w.snapshot) return <div className="view"><header className="top"><button className="iconbtn" aria-label="Back" onClick={goBack}>{ICONS.back()}</button></header><p>That session isn't in your plan. <a href="#/insights">Back to Insights</a></p></div>;
   const today = todayDate(), snap = w.snapshot, extra = Store.isExtra(w);
   // The plan can only be changed from an unfinished session, today or later.
   const canSwap = !w.completed && w.date >= today;

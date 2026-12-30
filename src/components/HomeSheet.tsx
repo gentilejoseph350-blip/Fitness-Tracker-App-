@@ -1,35 +1,33 @@
-/* Choose what the Today screen shows, and in what order. */
-import { useState } from "react";
-import { homeParts, homeTiles, setHome, showTile, usualHome } from "../data/home";
+/* Your widgets, as a list: add one, take one off, or use the arrows to change the order. Dragging
+   them about on the screen itself does the same (WidgetGrid.tsx). This is for anyone who'd rather
+   not, or can't. */
+import { homeKind, homeParts, setHome, showWidget, usualHome } from "../data/home";
 import * as Store from "../data/store";
 import { ICONS, Sheet } from "./common";
 import { UpdateNeeded } from "./UpdateNeeded";
+import { Chip } from "./Widgets";
 
 export function HomeSheet({ onClose }: { onClose: () => void }) {
-  const [parts, setParts] = useState(homeParts), [tiles, setTiles] = useState(homeTiles);
-  const change = (next: typeof parts) => { setParts(next); setHome(next); };
-  const move = (i: number, by: number) => { const next = [...parts]; next.splice(i + by, 0, ...next.splice(i, 1)); change(next); };
-  const flip = (id: (typeof tiles)[number]["id"], on: boolean) => { showTile(id, on); setTiles(homeTiles()); };
-  const usual = JSON.stringify(parts) === JSON.stringify(usualHome());
+  const parts = homeParts(), on = parts.filter((p) => p.shown), off = parts.filter((p) => !p.shown), usual = JSON.stringify(parts) === JSON.stringify(usualHome());
+  const move = (i: number, by: number) => { const next = [...on]; next.splice(i + by, 0, ...next.splice(i, 1)); setHome([...next, ...off]); };
+  const row = (p: (typeof parts)[number], end: React.ReactNode) => {
+    const k = homeKind(p.id);
+    return <div key={p.id} className={"widgetrow in-" + k.area} data-testid={"home-" + p.id}><Chip icon={k.icon} /><span className="grow"><b>{p.name}</b><span className="dim">{k.about}</span></span>{end}</div>;
+  };
   return (
-    <Sheet title="Your Today screen" onClose={onClose}>
+    <Sheet title="Your widgets" onClose={onClose}>
       {Store.needsStage1() ? <UpdateNeeded /> : <>
-        <p className="dim">Switch parts on or off, and use the arrows to change the order.</p>
-        <div className="list arrange">{parts.map((p, i) => (
-          <div className="part" key={p.id}>
-            <div className={"listrow" + (p.shown ? "" : " past")} data-testid={"home-" + p.id}>
-              <span><b>{p.name}</b></span>
-              <span className="end">
-                <button className="iconbtn" aria-label={"Move " + p.name + " up"} disabled={!i} onClick={() => move(i, -1)}>{ICONS.up()}</button>
-                <button className="iconbtn" aria-label={"Move " + p.name + " down"} disabled={i === parts.length - 1} onClick={() => move(i, 1)}>{ICONS.down()}</button>
-                <button className="switch" role="switch" aria-checked={p.shown} aria-label={"Show " + p.name} onClick={() => change(parts.map((x) => (x === p ? { ...x, shown: !x.shown } : x)))} />
-              </span>
-            </div>
-            {p.id === "glance" && p.shown && <div className="pills" role="group" aria-label="Tiles to show">{tiles.map((t) => <button key={t.id} aria-pressed={t.shown} data-testid={"show-tile-" + t.id} onClick={() => flip(t.id, !t.shown)}>{t.name}</button>)}</div>}
-          </div>
-        ))}</div>
+        {off.length > 0 && <><h3>Add one</h3>
+          <div className="list">{off.map((p) => row(p, <button className="roundbtn add" aria-label={"Add " + p.name} data-testid={"add-" + p.id} onClick={() => showWidget(p.id, true)}>{ICONS.plus()}</button>))}</div></>}
+        <h3>On your screen</h3>
+        {!on.length && <p className="dim">Nothing yet. Add one from the list above.</p>}
+        <div className="list">{on.map((p, i) => row(p, <span className="end">
+          <button className="iconbtn" aria-label={"Move " + p.name + " up"} disabled={!i} onClick={() => move(i, -1)}>{ICONS.up()}</button>
+          <button className="iconbtn" aria-label={"Move " + p.name + " down"} disabled={i === on.length - 1} onClick={() => move(i, 1)}>{ICONS.down()}</button>
+          <button className="roundbtn" aria-label={"Take off " + p.name} data-testid={"remove-" + p.id} onClick={() => showWidget(p.id, false)}>{ICONS.minus()}</button>
+        </span>))}</div>
         <button className="btn primary wide" onClick={onClose}>Done</button>
-        {!usual && <button className="btn quiet wide" data-testid="home-reset" onClick={() => change(usualHome())}>Back to the standard layout</button>}
+        {!usual && <button className="btn quiet wide" data-testid="home-reset" onClick={() => setHome(usualHome())}>Back to the standard layout</button>}
         <p className="dim center">You can also ask the coach to change this.</p>
       </>}
     </Sheet>

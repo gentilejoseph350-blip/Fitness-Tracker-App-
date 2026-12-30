@@ -5,7 +5,7 @@
 import type { ReactNode } from "react";
 import { ICONS } from "./common";
 import { dayDate, daysBetween } from "../lib/dates";
-import { phaseWeeks, type Phase, type Plan, type SessionType } from "../lib/plan";
+import { phaseWeeks, programme, type Phase, type Plan, type SessionType } from "../lib/plan";
 
 export type Area = "train" | "food" | "rest" | "body" | "plain";
 export type IconName = keyof typeof ICONS;
@@ -44,6 +44,38 @@ export function Spark({ values, height = 34 }: { values: number[]; height?: numb
       <polyline points={values.map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1)).join(" ")} fill="none" vectorEffect="non-scaling-stroke" />
       <path d={`M${x(values.length - 1)} ${y(values[values.length - 1])}h.01`} vectorEffect="non-scaling-stroke" className="sparkdot" />
     </svg>
+  );
+}
+
+/** Seven days or so as small bars, the last one brightest. The line across is your usual or your
+    target. Days with nothing recorded are left as a gap, never a zero. */
+export function MiniBars({ values, line, lit, names, height = 40 }: { values: (number | null)[]; line?: number | null; lit?: boolean[]; names?: string[]; height?: number }) {
+  const top = Math.max(1e-9, ...values.map((v) => v || 0), line || 0) * 1.04, pc = (v: number) => Math.max(4, (v / top) * 100) + "%";
+  return (
+    <span className="minibars" aria-hidden="true">
+      <span className="bars" style={{ height }}>{values.map((v, i) => <i key={i} className={(v == null ? "gap" : "") + (i === values.length - 1 ? " last" : "")} style={{ height: v == null ? 3 : pc(v) }} />)}{line != null && line > 0 && <u style={{ bottom: (line / top) * 100 + "%" }} />}</span>
+      {names && <span className="barnames">{names.map((n, i) => <span key={i} className={lit?.[i] ? "lit" : ""}>{n}</span>)}</span>}
+    </span>
+  );
+}
+/** One figure against your own usual: the mark in the middle is your usual, the dot is today. */
+export function Against({ name, value, usual, reach }: { name: string; value: string; usual: number | null; /** [today, how far either side the line goes] */ reach: [number, number] }) {
+  const [now, by] = reach, at = usual == null ? null : 50 + Math.max(-1, Math.min(1, (now - usual) / by)) * 46;
+  return <span className="against"><span>{name}<b>{value}</b></span>{at != null && <span className="againstline" aria-hidden="true"><i style={{ left: at + "%" }} /></span>}</span>;
+}
+/** From where you started to where you're heading, with how far you've come. */
+export function GoalBar({ share, from, to }: { share: number; from: string; to: string }) {
+  return <span className="goalbar"><span className="bar"><i style={{ width: Math.max(share * 100, share > 0 ? 4 : 0) + "%" }} /></span><span className="goalends"><span>{from}</span><span>{to}</span></span></span>;
+}
+/** Where you are in the programme, in one line. It's the same on Insights, Progress and Plan, and
+    each links to one of the others. */
+export function ProgrammeLine({ plan, today, href }: { plan: Plan; today: string; href: string }) {
+  const p = programme(plan, today), all = daysBetween(plan.startsOn, plan.endsOn) + 1, at = p.state === "on" ? (daysBetween(plan.startsOn, today) + 0.5) / all : p.state === "after" ? 1 : 0, where = href === "#/plan" ? "your plan" : "your progress";
+  return (
+    <a className="progline in-train" href={href} data-testid="programme" aria-label={p.text + (p.phase ? ", " + p.phase.name : "") + ". Open " + where + "."}>
+      <span className="progtext"><b>{p.text}</b>{p.phase && <span>{p.phase.name}</span>}{ICONS.right()}</span>
+      <span className="proglegs" aria-hidden="true">{plan.phases.map((f) => <i key={f.id} style={{ flexGrow: daysBetween(f.from, f.to) + 1 }} className={f.to < today ? "past" : f.from <= today ? "now" : ""} />)}{p.state === "on" && <u style={{ left: (at * 100).toFixed(2) + "%" }} />}</span>
+    </a>
   );
 }
 

@@ -22,8 +22,8 @@ export function SettingsView() {
   useStore();
   return (
     <div className="view">
-      <header className="top"><a className="iconbtn" href="#/today" aria-label="Back to Today">{ICONS.back()}</a><div className="grow"><h1>Settings</h1></div></header>
-      <TodayScreen />
+      <header className="top"><a className="iconbtn" href="#/insights" aria-label="Back to Insights">{ICONS.back()}</a><div className="grow"><h1>Settings</h1></div></header>
+      <Widgets />
       <RestSettings />
       {!Store.needsUpdate() && <AboutYou />}
       <Backup />
@@ -37,11 +37,11 @@ export function SettingsView() {
   );
 }
 
-function TodayScreen() {
+function Widgets() {
   const [open, setOpen] = useState(false);
   return (
-    <section className="panel"><h2>Today screen</h2><p className="dim">Choose what it shows, and in what order.</p>
-      <button className="btn wide" data-testid="arrange" onClick={() => setOpen(true)}>Change your Today screen</button>
+    <section className="panel"><h2>Insights</h2><p className="dim">Choose which widgets it shows, and in what order. On the screen itself you can press and hold one to move it.</p>
+      <button className="btn wide" data-testid="arrange" onClick={() => setOpen(true)}>Choose your widgets</button>
       {open && <HomeSheet onClose={() => setOpen(false)} />}
     </section>
   );
@@ -88,7 +88,7 @@ function RestSettings() {
   );
   return (
     <section className="panel" data-testid="rest-settings"><h2>Rest timer</h2>
-      {Store.needsStage1() ? <p className="dim">On. You can change it once you've run the database update on the Today screen.</p> : <>
+      {Store.needsStage1() ? <p className="dim">On. You can change it once you've run the database update on Insights.</p> : <>
         <Choice label="Rest timer" value={rest.on ? "on" : "off"} options={[{ v: "on", text: "On" }, { v: "off", text: "Off" }]} onChange={(v) => set({ on: v === "on" })} />
         {rest.on && <>{pick("main", "Main lifts", "weights for 10 reps or fewer")}{pick("other", "Everything else", "")}
           <Choice label="Sound at the end" value={rest.sound ? "on" : "off"} options={[{ v: "on", text: "Beep at the end" }, { v: "off", text: "Silent" }]} onChange={(v) => set({ sound: v === "on" })} />

@@ -85,6 +85,18 @@ export function liftsIn(from: string, to: string): LiftWas[] {
     return [{ name: x.name, load: x.load, date: best.date, best: best.set, change: last ? best.value / last.value - 1 : null, record: won.has(x.name.toLowerCase()), main: main.has(x.name.toLowerCase()) }];
   }).sort((a, b) => Number(b.main) - Number(a.main));
 }
+/** How each weighted lift has gone since that day, one point for each session: the most you could
+    lift once, worked out from your best set. Your plan's main lifts first, then whatever you've
+    done most. Lighter days and the old programme are left out. */
+export interface Strength { name: string; load: Load; main: boolean; points: { date: string; value: number; set: LoggedSet }[]; /** 0.05 = 5% stronger than at the start. */ change: number | null }
+export function strengthSince(from: string, today = todayDate()): Strength[] {
+  const first = since(from), order = planLifts(today).map((x) => x.item.name.toLowerCase());
+  return Store.exerciseSeries().flatMap((x): Strength[] => {
+    if (x.unit !== "reps" || x.load === "none") return [];
+    const points = maxes(x).filter((d) => d.date >= first && d.date <= today && !d.easy && !d.old).map(({ date, value, set }) => ({ date, value, set })), last = points[points.length - 1];
+    return last ? [{ name: x.name, load: x.load, main: order.includes(x.name.toLowerCase()), points, change: points.length > 1 ? last.value / points[0].value - 1 : null }] : [];
+  }).sort((a, b) => Number(b.main) - Number(a.main) || (a.main ? order.indexOf(a.name.toLowerCase()) - order.indexOf(b.name.toLowerCase()) : b.points.length - a.points.length));
+}
 /** `before` is what it beat. `tested` is a one-rep max you typed in, not a logged set. */
 export interface Best { name: string; load: Load; date: string; set: LoggedSet; before: { date: string; set: LoggedSet }; tested: boolean }
 /** Every personal best, newest first: sets that beat every day before them, and tested one-rep

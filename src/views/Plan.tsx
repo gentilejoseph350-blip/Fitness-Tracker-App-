@@ -9,10 +9,11 @@ import { HowToButton } from "../components/HowTo";
 import { SwapSheet } from "../components/SwapSheet";
 import { PlanUpload } from "../components/PlanUpload";
 import { UpdateNeeded } from "../components/UpdateNeeded";
+import { ProgrammeLine } from "../components/Widgets";
 import { CheckInEditor, GoalSheet, MoveSheet, NewPlanSheet, PhaseSheet, RulesSheet, SessionSheet } from "../components/PlanSheets";
 import { weekLine } from "../lib/call";
 import { addDays, dayDate, daysBetween, longDate, mondayOf, relativeDate, shortDate, todayDate } from "../lib/dates";
-import { aWeek, daysText, goalWeight, oftenText, phaseOn, programme, schemeText, stageIndex, weekOf, type Phase, type Plan, type PlanItem, type PlannedCheckIn } from "../lib/plan";
+import { aWeek, daysText, goalWeight, oftenText, phaseOn, schemeText, stageIndex, weekOf, type Phase, type Plan, type PlanItem, type PlannedCheckIn } from "../lib/plan";
 import { startToSuggest } from "../lib/planRead";
 import { num } from "../lib/training";
 
@@ -42,7 +43,8 @@ function Overview({ plan, when }: Now) {
   const row = (id: string, name: string, text: string) => <a className="listrow" key={id} href={"#/plan/@" + id} data-testid={"to-" + id}><span><b>{name}</b><span className="dim">{text}</span></span><span className="chev">{ICONS.right()}</span></a>;
   return (
     <div className="view">
-      <header className="top"><div><h1>Plan</h1><p className="dim">{plan.name}. {programme(plan, today).text}</p></div></header>
+      <header className="top"><div><h1>Plan</h1><p className="dim">{plan.name}</p></div></header>
+      <ProgrammeLine plan={plan} today={today} href="#/progress" />
       {over ? <section className="panel"><h2>That's your plan done</h2><p>Everything you logged stays. Build the next one when you're ready.</p><button className="btn primary wide" onClick={() => setOpen({ k: "plan" })}>Start a new plan</button></section> : <ThisWeek plan={plan} when={when} />}
       {now && !over && <section aria-label="Each day"><div className="split"><h2>Each day</h2><button className="btn small" data-testid="edit-targets" onClick={() => setOpen({ k: "phase", phase: now })}>Change</button></div>
         <dl className="numbers"><div><dt>calories</dt><dd>{n0(now.kcal)}</dd></div><div><dt>protein</dt><dd>{now.protein} <i>g</i></dd></div><div><dt>steps</dt><dd>{n0(now.steps)}</dd></div></dl>
@@ -128,7 +130,7 @@ function CheckIns({ plan }: Now) {
   const today = todayDate(), [open, setOpen] = useState<{ checkin?: PlannedCheckIn } | null>(null);
   return (
     <Sub title="Check-ins"><section>
-      <p className="dim">Days to measure how you're doing. They show on Today when they come round.</p>
+      <p className="dim">Days to measure how you're doing. They show on Insights when they come round.</p>
       <div className="list">{plan.checkins.map((c) => (
         <button key={c.id} className={"listrow" + (c.date < today ? " past" : "")} data-testid={"checkin-" + c.id} onClick={() => setOpen({ checkin: c })}>
           <span><b>{relativeDate(c.date, today)}</b><span className="dim">{c.items.join(", ")}</span></span><span className="chev">{ICONS.right()}</span>

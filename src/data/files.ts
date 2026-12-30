@@ -9,7 +9,7 @@ export const photoPath = (userId: string, id: string) => userId + "/" + id + ".j
 
 function problem(e: { message: string }): Error {
   if (isNoConnection(e)) return new Error("Photos need signal, and there isn't any right now.");
-  if (/bucket not found/i.test(e.message)) return new Error("The private photo folder isn't there yet. Run the database update again (see the Today screen), or look at Photos in the README.");
+  if (/bucket not found/i.test(e.message)) return new Error("The private photo folder isn't there yet. Run the database update again (see Insights), or look at Photos in the README.");
   if (/exceeded|quota|payload too large|maximum allowed size/i.test(e.message)) return new Error("There's no room for that photo. The free plan holds 1 GB.");
   return new Error(friendlyError(e));
 }

@@ -1,5 +1,5 @@
 /* call.ts — gathers what the coach's call goes by (the rules are in lib/call.ts), and the figures
-   on Today's tiles, so the two always agree. */
+   on Insights, so the two always agree. */
 import * as Garmin from "./garmin";
 import * as Store from "./store";
 import { metric, sessionsIn, sleepOn, usual, weightIn } from "./figures";

@@ -14,7 +14,6 @@ import { TextBox } from "../components/Mic";
 import { Scanner } from "../components/Scanner";
 import { UpdateNeeded } from "../components/UpdateNeeded";
 import { amountText, litres, mealAt, nice, pickOf, portion, realBarcode, recentFoods, sameBarcode, searchFoods, totals, wordsOf, type FoodPick, type FoodTargets, type Totals } from "../lib/food";
-import type { Phase } from "../lib/plan";
 import { addDays, dayDate, daysBetween, isDate, longDate, relativeDate, todayDate } from "../lib/dates";
 
 const n0 = (n: number) => Math.round(n).toLocaleString("en-GB");
@@ -100,18 +99,6 @@ function MealBlock({ meal, date, today, entries, onEntry, onMeal }: { meal: Meal
       {before && <button className="btn small" onClick={() => { logItems(before.entries, meal, date); toast("Added"); }}>Same as {relativeDate(before.date, today)}, {n0(totals(before.entries).kcal)} kcal</button>}
       {drinks && <div className="row"><button className="btn small" data-testid="water-250" onClick={() => addWater(date, 250)}>+ 250 ml water</button><button className="btn small" onClick={() => addWater(date, 500)}>+ 500 ml water</button></div>}
     </section>
-  );
-}
-
-/** The numbers at the top of Today: the day's targets, counting down as you log food. */
-export function TodayNumbers({ today, phase }: { today: string; phase: Phase }) {
-  const steps = dayOn(today)?.steps, t = totals(foodOn(today)), left = phase.kcal - t.kcal, protein = Math.max(0, Math.round(phase.protein - t.protein)), any = t.kcal > 0;
-  return (
-    <a className="targets" href="#/food" data-testid="today-numbers" aria-label="Today's targets. Open Food.">
-      <div><b>{n0(Math.abs(left))}</b><span>{!any ? "kcal to eat" + (phase.kcalNote ? ", " + phase.kcalNote : "") : left >= 0 ? "kcal left" : "kcal over"}</span></div>
-      <div className={any && !protein ? "met" : ""}><b>{any && protein ? protein : phase.protein} g</b><span>{!any ? "protein" : protein ? "protein to go" : "protein done"}</span></div>
-      {steps == null ? <div><b>{n0(phase.steps)}</b><span>steps</span></div> : <div className={steps >= phase.steps ? "met" : ""}><b>{n0(steps)}</b><span>of {n0(phase.steps)} steps</span></div>}
-    </a>
   );
 }
 

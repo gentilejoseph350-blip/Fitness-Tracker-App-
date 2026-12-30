@@ -5,7 +5,7 @@
    To add a kind: its shape in Shapes, an entry in KINDS, and a tool in server/tools.js. */
 import * as Store from "../data/store";
 import { logItems } from "../data/foodList";
-import { HOME, homeId, homeParts, setHome } from "../data/home";
+import { HOME, homeIds, homeParts, setHome } from "../data/home";
 import { mealName, type Meal, type MealItem } from "../data/tables";
 import { CHECKS, isCheckKind, PRESSURE_ADVICE, pressureLevel, resultProblem, resultText, type CheckKind } from "../lib/checkins";
 import { addDays, dayDate, isDate, relativeDate, todayDate } from "../lib/dates";
@@ -125,7 +125,7 @@ const isMeal = (m: string) => ["breakfast", "lunch", "dinner", "snacks", "drinks
 
 // ---------------- the kinds ----------------
 const result = (a: Of<"log_result">) => Object.fromEntries((a.figures || []).filter((f) => isCheckKind(a.what) && CHECKS[a.what].fields.some((x) => x.key === f.name) && (f.value || a.what === "sleep")).map((f) => [f.name, f.value]));
-const partName = (id: string) => HOME.find((h) => h.id === homeId(id))?.name || id, shows = (a: Of<"arrange_home">) => a.show.map(homeId);
+const partName = (id: string) => HOME.find((h) => h.id === id)?.name || id, shows = (a: Of<"arrange_home">) => homeIds(a.show);
 
 const KINDS: { [T in ChatAction["type"]]: Kind<Of<T>> } = {
   log_workout: {
@@ -158,7 +158,7 @@ const KINDS: { [T in ChatAction["type"]]: Kind<Of<T>> } = {
         items.length > 1 ? "Total: " + t.kcal + " kcal, " + Math.round(t.protein) + " g protein" : "", t.estimated ? "An estimate. You can correct it on the Food screen." : ""].filter(Boolean) };
     },
     wrong(a) {
-      if (Store.needsStage2()) return "Run the database update on the Today screen first.";
+      if (Store.needsStage2()) return "Run the database update on Insights first.";
       if (!isDate(a.date) || a.date > addDays(todayDate(), 7)) return "That date doesn't make sense.";
       if (!a.items.length || !isMeal(a.meal) || a.items.some((x) => !x.name.trim())) return "There's no food on this card.";
       return a.items.every((x) => [x.kcal, x.protein_g, x.carbs_g, x.fat_g].every((n) => isFinite(n) && n >= 0) && x.kcal <= 10000 && x.protein_g <= 1000 && x.carbs_g <= 1000 && x.fat_g <= 1000) ? null : "One of the numbers doesn't make sense.";
@@ -179,7 +179,7 @@ const KINDS: { [T in ChatAction["type"]]: Kind<Of<T>> } = {
       const r = result(a), bp = a.what === "blood_pressure" && r.systolic && r.diastolic ? PRESSURE_ADVICE[pressureLevel(r.systolic, r.diastolic)] : [];
       return { ...LOG, title: "Log " + (CHECKS[a.what]?.name || "a result").toLowerCase() + ", " + relativeDate(a.date, todayDate()), lines: [resultProblem(a.what, r) ? "" : resultText({ kind: a.what, result: r }), a.note ? "“" + a.note + "”" : ""].filter(Boolean), warn: bp };
     },
-    wrong: (a) => (Store.needsStage1() ? "Run the database update on the Today screen first." : notYet(a.date) || (isCheckKind(a.what) ? resultProblem(a.what, result(a)) : "The app can't keep that kind of result.")),
+    wrong: (a) => (Store.needsStage1() ? "Run the database update on Insights first." : notYet(a.date) || (isCheckKind(a.what) ? resultProblem(a.what, result(a)) : "The app can't keep that kind of result.")),
     go: (a) => ({ check: Store.addCheckResult(a.what, a.date, result(a), a.note || "") }),
   },
   short_session: {
@@ -241,7 +241,7 @@ const KINDS: { [T in ChatAction["type"]]: Kind<Of<T>> } = {
       const old = Store.basePlan(), bad = specProblem(a, todayDate()), d = bad ? { lines: [], more: [] } : describePlan(buildPlan(a, a.id));
       return { title: "New plan: " + a.name, lines: [...d.lines, old ? "Replaces " + old.name + ". Everything you've logged stays in History, and you can go back." : ""].filter(Boolean), more: d.more, confirm: "Use this plan", done: "This is your plan now" };
     },
-    wrong: (a) => (Store.needsUpdate() ? "Run the database update on the Today screen first." : specProblem(a, todayDate())),
+    wrong: (a) => (Store.needsUpdate() ? "Run the database update on Insights first." : specProblem(a, todayDate())),
     go(a) {
       const was = Store.basePlan()?.id;
       Store.loadPlan(buildPlan(a, crypto.randomUUID()));
@@ -249,8 +249,8 @@ const KINDS: { [T in ChatAction["type"]]: Kind<Of<T>> } = {
     },
   },
   arrange_home: {
-    says: (a) => ({ title: "Change your Today screen", lines: ["Shows: " + a.show.map(partName).join(", "), ...(((off) => (off.length ? ["Hides: " + off.map((p) => p.name).join(", ")] : []))(homeParts().filter((p) => p.shown && !shows(a).includes(p.id)))), a.why].filter(Boolean), confirm: "Change it", done: "Today screen changed" }),
-    wrong: (a) => (Store.needsStage1() ? "Run the database update on the Today screen first." : a.show.length && shows(a).every((id) => HOME.some((h) => h.id === id)) ? null : "That part doesn't exist on the Today screen."),
+    says: (a) => ({ title: "Change your Insights screen", lines: ["Shows: " + shows(a).map(partName).join(", "), ...(((off) => (off.length ? ["Hides: " + off.map((p) => p.name).join(", ")] : []))(homeParts().filter((p) => p.shown && !shows(a).includes(p.id)))), a.why].filter(Boolean), confirm: "Change it", done: "Insights changed" }),
+    wrong: (a) => (Store.needsStage1() ? "Run the database update on Insights first." : a.show.length && shows(a).every((id) => HOME.some((h) => h.id === id)) ? null : "There's no widget like that on Insights."),
     go(a) {
       const home = Store.prefs().home;
       setHome([...shows(a).map((id) => ({ id, shown: true })), ...homeParts().filter((p) => !shows(a).includes(p.id)).map((p) => ({ id: p.id, shown: false }))]);

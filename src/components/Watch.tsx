@@ -1,4 +1,4 @@
-/* What the watch recorded: on a session, on the Today screen, and in full. */
+/* What the watch recorded: on a session, on Insights, and in full. */
 import { useState, useSyncExternalStore } from "react";
 import * as Garmin from "../data/garmin";
 import * as Store from "../data/store";

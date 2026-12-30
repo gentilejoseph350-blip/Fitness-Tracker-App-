@@ -7,7 +7,7 @@ import { askToKeep } from "./data/phone";
 import { startPwa } from "./pwa";
 import "./styles.css";
 
-if (!location.hash) location.hash = "#/today";
+if (!location.hash) location.hash = "#/insights";
 
 createRoot(document.getElementById("root") as HTMLElement).render(<StrictMode><App /></StrictMode>);
 

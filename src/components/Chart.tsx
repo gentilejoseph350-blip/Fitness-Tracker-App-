@@ -4,8 +4,9 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { dateTicks, nearest, plain, ticks, type Point } from "../lib/charts";
 import { addDays, dayDate, daysBetween } from "../lib/dates";
 
-/** `dots` are the single readings behind a line that shows an average. */
-export interface Line { name: string; points: Point[]; dots?: Point[] }
+/** `dots` are the single readings behind a line that shows an average. `area` picks its colour: it
+    takes that of the card it's in otherwise. */
+export interface Line { name: string; points: Point[]; dots?: Point[]; area?: "train" | "food" | "rest" | "body" }
 export interface Limit { value: number; name: string }
 interface Props {
   /** What it shows, for anyone listening to the screen rather than looking at it. */
@@ -29,7 +30,7 @@ interface Props {
 }
 
 const HIGH = 176, TOP = 10, FOOT = 24, RIGHT = 12;
-const COLOURS = ["var(--c1)", "var(--c2)", "var(--c3)"];
+const COLOURS = ["var(--c1)", "var(--c2)"];
 
 export function Chart({ label, lines = [], bars, limits = [], span = 1, from, to, text = plain, axis, say, when = dayDate, least = 0, whole, list, testId }: Props) {
   const box = useRef<HTMLDivElement>(null), [wide, setWide] = useState(340), [picked, setPicked] = useState<string | null>(null);
@@ -52,7 +53,7 @@ export function Chart({ label, lines = [], bars, limits = [], span = 1, from, to
   const ys = ticks(lo, hi, whole), short = axis || plain, left = Math.max(...ys.map((v) => short(v).length)) * 6.6 + 10;
   const days = daysBetween(first, last) + (bars ? span : 1), plotW = Math.max(40, wide - left - RIGHT), plotH = HIGH - TOP - FOOT;
   const x = (d: string, middle = 0.5) => left + (daysBetween(first, d) + middle) * plotW / days, y = (v: number) => TOP + (1 - (v - ys[0]) / (ys[ys.length - 1] - ys[0])) * plotH;
-  const colour = (s: Line) => COLOURS[series.indexOf(s)], on = (s: Line, d: string) => s.points.find((p) => p.date === d)?.value;
+  const colour = (s: Line) => (s.area ? "var(--" + s.area + ")" : COLOURS[series.indexOf(s)]), on = (s: Line, d: string) => s.points.find((p) => p.date === d)?.value;
 
   if (!dates.length) return null;
   const day = picked && dates.includes(picked) ? picked : dates[dates.length - 1], at = dates.indexOf(day);

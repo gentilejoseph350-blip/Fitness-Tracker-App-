@@ -1,4 +1,5 @@
-/* The coach's call, the exercise list behind the muscle map and swaps, and the Today layout. */
+/* The coach's call, the exercise list behind the muscle map and swaps, and the widgets on Insights:
+   which are on, in what order, and where one lands when it's dragged. */
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { examplePlan } from "./fixtures/example-plan.mjs";
 vi.mock("../src/lib/supabase", async () => (await import("./fixtures/memory-db")).supabase);
@@ -6,11 +7,12 @@ vi.mock("../src/data/phone", async () => (await import("./fixtures/memory-db")).
 vi.mock("../src/data/db", async () => (await import("./fixtures/memory-db")).database);
 import { db } from "./fixtures/memory-db";
 import * as Store from "../src/data/store";
-import { homeParts, homeTiles, setHome, showTile } from "../src/data/home";
+import { HOME, homeIds, homeParts, putInOrder, setHome, showWidget, usualHome } from "../src/data/home";
 import { callFor, weekLine, type CallFacts } from "../src/lib/call";
 import { addDays, mondayOf, todayDate } from "../src/lib/dates";
 import { countSets, insteadOf, KNOWN, known, levelOf, standIns } from "../src/lib/exercises";
 import { BACK, FRONT } from "../src/lib/figure";
+import { alone, dropAt, layOut, type Box } from "../src/lib/grid";
 import type { PlanItem } from "../src/lib/plan";
 
 /** A normal day: slept fine, trained yesterday, legs due. */
@@ -87,28 +89,67 @@ describe("exercises the app knows", () => {
   });
 });
 
-describe("the Today layout", () => {
+describe("the widgets on Insights", () => {
   const today = todayDate(), start = addDays(mondayOf(today), -7), plan = examplePlan(start);
   const open = async (prefs: Record<string, unknown>) => {
     db.tables = { plans: [{ id: plan.id, name: plan.name, starts_on: start, ends_on: plan.endsOn, doc: plan, activated_at: start + "T08:00:00Z" }], user_settings: [{ user_id: "me", coach_notes: "", prefs }] };
     await Store.load({ id: "me" });
   };
   const shown = () => homeParts().filter((p) => p.shown).map((p) => p.id);
+  const USUAL = ["call", "session", "week", "insight", "sleep", "recovery", "weight", "goal", "food", "steps", "cards", "wins", "muscles", "review", "checkin"];
   beforeEach(() => open({}));
-  test("starts as asked: the call, today's session, the week, tiles, then the muscle map", () => {
-    expect(shown()).toEqual(["call", "session", "week", "glance", "muscles", "cards", "wins", "why", "review", "checkin"]);
-    expect(homeTiles().filter((t) => t.shown).map((t) => t.id)).toEqual(["sleep", "recovery", "weight", "food"]);
+  test("starts with the coach's call, and the extra ones wait in the list", () => {
+    expect(shown()).toEqual(USUAL); expect(usualHome().filter((p) => p.shown).map((p) => p.id)).toEqual(USUAL);
+    expect(homeParts().filter((p) => !p.shown).map((p) => p.id)).toEqual(["hr", "hrv", "stress", "battery", "water"]);
   });
-  test("an older layout moves over to the new one, keeping what you'd hidden", async () => {
+  test("a layout from before the widgets carries over: your order, what you'd hidden, and nothing shown twice", async () => {
+    await open({ home: { v: 2, order: ["call", "session", "week", "muscles", "glance", "cards", "wins", "why", "review", "checkin", "targets", "recovery", "weight"], hidden: ["week", "targets", "recovery"], tiles: ["steps", "food"] } });
+    expect(shown()).toEqual(["call", "session", "muscles", "sleep", "recovery", "weight", "goal", "steps", "cards", "wins", "insight", "review", "checkin"]);
+    await open({ home: { v: 2, order: ["call", "session", "week", "glance", "muscles", "cards", "wins", "why", "review", "checkin", "targets", "recovery", "weight"], hidden: ["glance", "why", "targets", "recovery", "weight"], tiles: [] } });
+    expect(shown()).toEqual(["call", "session", "week", "goal", "steps", "muscles", "cards", "wins", "insight", "review", "checkin"]);
     await open({ home: { order: ["weight", "block", "session"], hidden: ["review", "block"] } });
-    expect(shown()).toEqual(["call", "session", "week", "glance", "muscles", "cards", "wins", "why", "checkin"]);
+    expect(shown()).toEqual(USUAL.filter((x) => x !== "review"));
   });
-  test("moving a part and switching tiles are both kept", () => {
-    setHome([...homeParts()].reverse().map((p) => ({ id: p.id, shown: p.id !== "call" })));
-    showTile("steps", true); showTile("sleep", false);
-    expect(homeParts()[0].id).toBe("weight"); expect(shown()).not.toContain("call");
-    expect(homeTiles().filter((t) => t.shown).map((t) => t.id)).toEqual(["recovery", "weight", "food", "steps"]);
-    showTile("steps", false); showTile("sleep", true);
-    expect(homeTiles().filter((t) => t.shown).map((t) => t.id)).toEqual(["sleep", "recovery", "weight", "food"]);
+  test("a new order, one taken off and one put on are all kept", async () => {
+    const at = (ids: string[]) => { putInOrder(ids); return shown(); }, moved = ["food", ...USUAL.filter((x) => x !== "food")];
+    expect(at(moved)).toEqual(moved);
+    showWidget("steps", false); expect(shown()).toEqual(moved.filter((x) => x !== "steps"));
+    showWidget("stress", true); expect(shown()).toEqual([...moved.filter((x) => x !== "steps"), "stress"]);
+    // Dragging only knows about the ones on the screen. The rest stay where they were in the list.
+    const now = [...shown()].reverse(); expect(at(now)).toEqual(now); expect(homeParts().map((p) => p.id).sort()).toEqual(HOME.map((h) => h.id as string).sort());
+    const kept = Store.prefs().home; await open({ home: kept }); expect(shown()).toEqual(now); expect(kept.v).toBe(3);
+  });
+  test("one added in a later version turns up in its usual place, and stays off if it comes that way", async () => {
+    await open({ home: { v: 3, order: ["weight", "call", "session"], hidden: ["session"], tiles: [] } });
+    expect(shown().slice(0, 3)).toEqual(["weight", "goal", "food"]); expect(shown()).toContain("sleep"); expect(shown()).not.toContain("session"); expect(shown()).not.toContain("hr");
+  });
+  test("names from old chats still mean something", () => {
+    expect(homeIds(["call", "glance", "why", "weight", "nonsense"])).toEqual(["call", "sleep", "recovery", "weight", "food", "insight", "nonsense"]);
+    setHome(homeParts().map((p) => ({ id: p.id, shown: p.id !== "call" }))); expect(shown()[0]).toBe("session");
+  });
+});
+
+describe("dragging a widget", () => {
+  const box = (id: string, wide = false, h = 160): Box => ({ id, wide, h }), W = 360, GAP = 12;
+  const list = [box("call", true, 200), box("sleep"), box("heart"), box("weight"), box("goal", false, 190), box("week", true, 300), box("food")];
+  const middle = (xs: Box[], id: string) => { const p = layOut(xs, W, GAP).get(id)!; return { x: p.x + p.w / 2, y: p.y + p.h / 2 }; }, ids = (xs: Box[]) => xs.map((x) => x.id);
+  test("two small ones share a row, and one left over stretches across", () => {
+    const at = layOut(list, W, GAP);
+    expect(at.get("sleep")).toEqual({ x: 0, y: 212, w: 174, h: 160 }); expect(at.get("heart")).toEqual({ x: 186, y: 212, w: 174, h: 160 });
+    expect([at.get("weight")!.h, at.get("goal")!.h]).toEqual([190, 190]); expect(at.get("food")).toEqual({ x: 0, y: 898, w: 360, h: 160 });
+    expect([...alone(list)]).toEqual(["food"]);
+  });
+  test("it goes where it's held, and stays put when it's held where it already is", () => {
+    for (const b of list) expect(dropAt(list, b.id, middle(list, b.id), W, GAP), b.id).toEqual(ids(list));
+    expect(dropAt(list, "food", middle(list, "sleep"), W, GAP)).toEqual(["call", "food", "sleep", "heart", "weight", "goal", "week"]);
+    expect(dropAt(list, "sleep", middle(list, "goal"), W, GAP)).toEqual(["call", "heart", "weight", "goal", "sleep", "week", "food"]);
+    expect(dropAt(list, "week", { x: 180, y: 0 }, W, GAP)[0]).toBe("week"); expect(dropAt(list, "call", { x: 180, y: 9999 }, W, GAP).at(-1)).toBe("call");
+    expect(dropAt(list, "nothing", { x: 0, y: 0 }, W, GAP)).toEqual(ids(list));
+  });
+  test("held still, it never flickers between two places", () => {
+    for (const b of list) for (let y = 0; y < 1100; y += 37) for (const x of [87, 180, 273]) {
+      const once = dropAt(list, b.id, { x, y }, W, GAP), again = dropAt(once.map((id) => list.find((z) => z.id === id)!), b.id, { x, y }, W, GAP);
+      expect(again, b.id + " at " + x + "," + y).toEqual(once);
+    }
   });
 });

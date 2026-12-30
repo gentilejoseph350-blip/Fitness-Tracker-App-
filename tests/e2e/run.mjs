@@ -106,10 +106,22 @@ const shot = async (page, name, fullPage = true) => {
   if (fullPage) await page.evaluate((was) => scrollTo(0, was), y);
 };
 const pickFile = async (page, testId, name, text) => page.getByTestId(testId).setInputFiles({ name, mimeType: "application/json", buffer: Buffer.from(text) });
-/** Weigh in from the tile on Today. The panel stays open and says what it kept. */
+/** Weigh in from the weight widget. The panel stays open and says what it kept. */
 const weigh = async (page, kg) => { if (!(await page.getByTestId("bodyweight-input").count())) await page.getByTestId("tile-weight").click(); await page.getByTestId("bodyweight-input").fill(kg); await page.getByTestId("bodyweight-log").click(); };
-/** Finish the session on screen, and go from "Done" back to Today. */
-const finish = async (page) => { await page.getByTestId("toggle-done").click(); await page.getByTestId("done-today").click(); await page.waitForURL(/#\/today/); };
+/** The week's boxes, once so many sessions are counted. */
+const weekSays = (page, done, of = 5) => page.getByTestId("week-total").getByText(done + "/" + of, { exact: true }).waitFor();
+/** Press and hold one widget, then drag it to where another is, with a real finger. */
+const dragWidget = async (page, id, to) => {
+  const cdp = await page.context().newCDPSession(page), touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  await page.getByTestId("widget-" + to).evaluate((e) => e.scrollIntoView({ block: "center" })); await page.waitForTimeout(80);
+  const mid = async (x) => { const b = await page.getByTestId("widget-" + x).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; }, [x, y] = await mid(id);
+  await touch("touchStart", x, y); await page.locator(".ghost").waitFor(); const [a, b] = await mid(to);
+  for (let i = 1; i <= 10; i++) { await touch("touchMove", x + ((a - x) * i) / 10, y + ((b - y) * i) / 10); await page.waitForTimeout(16); }
+  await touch("touchEnd"); await page.locator(".ghost").waitFor({ state: "detached" }); await cdp.detach();
+};
+const widgetsOn = (page) => page.locator(".widget:not(.bare)").evaluateAll((all) => all.map((e) => e.dataset.id));
+/** Finish the session on screen, and go from "Done" back to Insights. */
+const finish = async (page) => { await page.getByTestId("toggle-done").click(); await page.getByTestId("done-today").click(); await page.waitForURL(/#\/insights/); };
 const noSidewaysScroll = async (page) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "page scrolls sideways");
 const open = async (page, key, date) => { await page.goto(BASE + "/#/session/" + encodeURIComponent(key + "@" + date)); };
 
@@ -177,7 +189,7 @@ async function training() {
     await expectSaved(page);
     assert.equal(db.plans.length, 1);
     await page.getByTestId("start").waitFor();
-    await page.locator(".thisweek").getByText("of 5 sessions").waitFor();
+    await weekSays(page, 0); await page.getByTestId("programme").getByText(/^Week \d+ of 13$/).waitFor();
     await noSidewaysScroll(page);
   });
 
@@ -204,7 +216,7 @@ async function training() {
     assert.match(await done.getByRole("img", { name: /Muscle map/ }).getAttribute("aria-label"), /Chest, 4 sets/);
     assert.match(await page.getByTestId("done-share").getAttribute("href"), /#\/share\/session%40/); assert.match(await page.getByTestId("done-photo").getAttribute("href"), /#\/share\/session%2Bphoto%40/);
     await noSidewaysScroll(page); await shot(page, "03-done");
-    await page.getByTestId("done-today").click(); await page.waitForURL(/#\/today/);
+    await page.getByTestId("done-today").click(); await page.waitForURL(/#\/insights/);
     await expectSaved(page);
     const w = session("push", YESTERDAY);
     assert.equal(w.completed, true); assert.equal(w.minutes, 48); assert.equal(w.notes, "felt strong");
@@ -640,11 +652,11 @@ async function planning() {
     await ctx.close();
   });
 
-  await step("Today runs top to bottom: the coach's call, the session, the week, tiles, then the muscle map", async () => {
+  await step("Insights runs top to bottom: the coach's call, the session, the week, the small widgets, then the muscle map", async () => {
     await page.reload(); await page.getByTestId("call").waitFor();
-    const tops = await Promise.all([page.getByTestId("call"), page.locator(".hero"), page.locator(".thisweek"), page.locator(".glance"), page.getByTestId("muscles")].map(async (x) => (await x.boundingBox()).y));
-    assert.deepEqual([...tops].sort((a, b) => a - b), tops); assert.ok(tops[0] < 160, "the call is at " + tops[0]);
-    await page.getByTestId("tile-food").getByText("2,400 kcal").waitFor();
+    const tops = await Promise.all([page.getByTestId("call"), page.getByTestId("session-card"), page.getByTestId("week"), page.getByTestId("tile-sleep"), page.getByTestId("tile-food"), page.getByTestId("muscles")].map(async (x) => (await x.boundingBox()).y));
+    assert.deepEqual([...tops].sort((a, b) => a - b), tops); assert.ok(tops[0] < 220, "the call is at " + tops[0]);
+    await page.getByTestId("tile-food").getByText("2,400", { exact: true }).waitFor(); await page.getByTestId("tile-food").getByText("0 of 150 g protein").waitFor();
     await page.getByTestId("call").getByText(/There's no sleep or heart rate for last night/).waitFor();   // no watch: it says so
   });
 
@@ -739,25 +751,34 @@ async function planning() {
   });
 }
 
-/** Changing the plan and the Today screen by hand, and sessions that aren't in the plan. */
+/** Changing the plan and the widgets by hand, and sessions that aren't in the plan. */
 async function byHand() {
   const { db, page, session, setsIn } = await world();
   const answers = []; page.on("dialog", (d) => { answers.push(d.message()); return d.accept(); });
   const dialog = page.getByRole("dialog"), live = () => db.plan_changes.filter((c) => !c.undone_at).map((c) => c.kind);
   const undoAll = async () => { await page.goto(BASE + "/#/changes"); for (;;) { const b = page.getByTestId("plan-changes").getByRole("button", { name: "Undo" }); if (!(await b.count())) break; await b.first().click(); await expectSaved(page); } assert.deepEqual(live(), []); };
 
-  await step("Today screen: move a part, hide a part, and it's remembered", async () => {
-    await page.getByTestId("edit-home").click();
-    await page.getByRole("button", { name: "Move Muscle map up" }).click();
-    await page.getByRole("switch", { name: "Show This week" }).click(); await page.getByTestId("show-tile-steps").click();
-    await shot(page, "55-arrange", false);
-    await dialog.getByRole("button", { name: "Done" }).click(); await expectSaved(page);
-    assert.deepEqual(db.user_settings[0].prefs.home, { v: 2, order: ["call", "session", "week", "muscles", "glance", "cards", "wins", "why", "review", "checkin", "targets", "recovery", "weight"], hidden: ["week", "targets", "recovery", "weight"], tiles: ["steps"] });
-    await page.reload(); await page.getByTestId("pick").waitFor();
-    assert.equal(await page.locator(".thisweek").getByText("of 5 sessions").count(), 0);
-    await page.getByTestId("tile-steps").waitFor(); await page.goto(BASE + "/#/settings");
-    await page.getByTestId("arrange").click(); await page.getByRole("switch", { name: "Show This week" }).click(); await dialog.getByRole("button", { name: "Done" }).click();
-    await page.goto(BASE + "/#/today"); await page.locator(".thisweek").getByText("of 5 sessions").waitFor(); await expectSaved(page);
+  const USUAL = ["call", "session", "week", "insight", "sleep", "recovery", "weight", "goal", "food", "steps", "cards", "wins", "muscles", "review", "checkin"], HIDDEN = ["hr", "hrv", "stress", "battery", "water"];
+  const home = () => db.user_settings[0].prefs.home, on = () => home().order.filter((x) => !home().hidden.includes(x));
+  await step("widgets: press and hold one, drag it somewhere else, and it's remembered", async () => {
+    // A swipe that starts on a widget only scrolls. Nothing is picked up.
+    await page.evaluate(() => scrollTo(0, 0)); const cdp = await page.context().newCDPSession(page), touch = (type, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: 195, y }] });
+    await touch("touchStart", 600); for (let y = 580; y > 380; y -= 20) await touch("touchMove", y); await page.waitForTimeout(520); await touch("touchEnd"); await cdp.detach();
+    assert.ok(await page.evaluate(() => scrollY) > 80); assert.equal(await page.locator(".editing, .ghost").count(), 0);
+    await dragWidget(page, "sleep", "goal"); await page.locator(".editing").waitFor(); await expectSaved(page);
+    assert.deepEqual(on(), ["call", "session", "week", "insight", "recovery", "weight", "goal", "sleep", "food", "steps", "cards", "wins", "muscles", "review", "checkin"]);
+    assert.equal(home().v, 3); assert.equal(await page.evaluate(() => location.hash), "#/insights", "letting go doesn't open it"); await shot(page, "55-arrange", false);
+  });
+  await step("widgets: take one off, undo it, add one from the list, move one with the arrows, and put it all back", async () => {
+    await page.emulateMedia({ reducedMotion: "reduce" });   // they sway while you arrange them, and a sway never holds still for a click
+    await page.getByTestId("takeoff-steps").click(); await page.getByText("Steps taken off").waitFor(); assert.ok(!(await widgetsOn(page)).includes("steps")); await page.getByRole("button", { name: "Undo" }).click(); await page.getByTestId("widget-steps").waitFor();
+    await page.getByTestId("takeoff-week").click(); await page.getByTestId("add-widget").click(); await page.getByTestId("add-water").click(); await page.getByRole("button", { name: "Move Muscle map up" }).click(); await shot(page, "56-widgets", false);
+    await dialog.getByRole("button", { name: "Done" }).click(); await page.getByTestId("edit-done").click(); assert.equal(await page.locator(".editing").count(), 0); await expectSaved(page);
+    const mine = ["call", "session", "insight", "recovery", "weight", "goal", "sleep", "food", "steps", "cards", "muscles", "wins", "review", "checkin", "water"]; assert.deepEqual(on(), mine);
+    await page.reload(); await page.getByTestId("pick").waitFor(); const now = await widgetsOn(page); assert.deepEqual(now, mine.filter((x) => now.includes(x))); assert.ok(!now.includes("week") && now.includes("water"));
+    await page.getByTestId("water-add").click(); await expectSaved(page); assert.equal(db.food_entries.at(-1).unit, "ml"); await page.getByTestId("tile-water").getByText("250", { exact: true }).waitFor(); assert.equal(await page.evaluate(() => location.hash), "#/insights");
+    await page.goto(BASE + "/#/settings"); await page.getByTestId("arrange").click(); await page.getByTestId("home-reset").click(); await dialog.getByRole("button", { name: "Done" }).click(); await expectSaved(page);
+    assert.deepEqual(on(), USUAL); assert.deepEqual(home().hidden, HIDDEN); await page.goto(BASE + "/#/insights"); await weekSays(page, 0); await page.emulateMedia({ reducedMotion: null });
   });
 
   await step("short on time: says what stays and what goes, changes today only, and can be put back", async () => {
@@ -817,7 +838,7 @@ async function byHand() {
     await finish(page); await page.getByText("5-a-side done, 60 min").waitFor(); await expectSaved(page);
     const w = db.workouts.find((x) => x.title === "5-a-side");
     assert.deepEqual([w.plan_version, w.minutes, w.completed, w.session_type], ["extra", 60, true, "class"]);
-    await page.locator(".thisweek").getByText("1 of 5 sessions").waitFor();
+    await weekSays(page, 1); await page.getByTestId("box-" + TODAY).getByText("5-a-side").waitFor();
     await page.goto(BASE + "/#/progress"); await page.getByTestId("to-history").click(); await page.getByRole("link", { name: /5-a-side/ }).click(); await page.getByText(/not in your plan/).waitFor();
     // A weights session of your own: exercises go into it, and only it.
     await page.goto(BASE + "/#/today"); await page.getByTestId("pick").click(); await page.getByTestId("pick-extra").click(); await page.getByTestId("extra-name").fill("Arms"); await page.getByTestId("extra-go").click();
@@ -1004,7 +1025,7 @@ async function theCoach() {
     assert.equal(await page.getByTestId("confirm-all").count(), 0);
   });
 
-  await step("only 30 minutes: a shorter version for today, shown on Today, and undone from the card", async () => {
+  await step("only 30 minutes: a shorter version for today, shown on Insights, and undone from the card", async () => {
     await ask("I've only got 30 minutes and I'm shattered", words("Keep the bench, drop the rest."), tool("short_session", { session: "legs-a", date: TODAY, minutes: 30, lighter: true, why: "You're short on time and tired." }));
     await lastCard().getByText("Shorter Legs A, today").waitFor(); await lastCard().getByText("Back squat, 2 × 5–8").waitFor();
     await lastCard().getByTestId("confirm").click(); await expectSaved(page);
@@ -1111,15 +1132,14 @@ async function theCoach() {
     await page.goto(BASE + "/#/plan"); await page.getByText("Get stronger.").waitFor();
   });
 
-  await step("the coach can change what the Today screen shows", async () => {
+  await step("the coach can change which widgets Insights shows, even by a name from an old chat", async () => {
     await page.goto(BASE + "/#/coach");
-    await ask("Put my weight at the top and hide the week bit", words("Done like this?"), tool("arrange_home", { show: ["weight", "targets", "call", "session", "glance", "muscles", "review", "checkin"], why: "You asked." }));
-    await lastCard().getByText("Hides: This week").waitFor(); await lastCard().getByTestId("confirm").click(); await expectSaved(page);
-    await page.goto(BASE + "/#/today");
-    const [w, t] = await Promise.all([page.locator(".weigh").boundingBox(), page.locator(".targets").boundingBox()]);
-    assert.ok(w.y < t.y, "weight comes first"); assert.equal(await page.locator(".thisweek").getByText("of 5 sessions").count(), 0);
+    await ask("Put my weight at the top and hide the week bit", words("Done like this?"), tool("arrange_home", { show: ["weight", "why", "call", "session", "food", "muscles", "review", "checkin"], why: "You asked." }));
+    await lastCard().getByText(/^Hides: This week, Sleep, Recovery/).waitFor(); await lastCard().getByText(/^Shows: Weight, Your day and week, Coach's call/).waitFor(); await lastCard().getByTestId("confirm").click(); await expectSaved(page);
+    await page.goto(BASE + "/#/insights"); await page.getByTestId("tile-weight").waitFor();
+    const [w, t] = await Promise.all([page.getByTestId("tile-weight").boundingBox(), page.getByTestId("call").boundingBox()]); assert.ok(w.y < t.y, "weight comes first"); assert.equal(await page.getByTestId("week").count(), 0);
     await page.goto(BASE + "/#/coach"); await lastCard().getByTestId("card-undo").click(); await expectSaved(page);
-    await page.goto(BASE + "/#/today"); await page.locator(".thisweek").getByText("of 5 sessions").waitFor(); await page.goto(BASE + "/#/coach");
+    await page.goto(BASE + "/#/insights"); await weekSays(page, 0); await page.goto(BASE + "/#/coach");
   });
 
   await step("coach proposes a plan change: only happens on confirm, and can be undone", async () => {
@@ -1443,7 +1463,7 @@ async function food() {
     await expectSaved(page);
     await until("sent", () => entry("Banana"));
     await page.goto(BASE + "/#/today");
-    await page.getByTestId("tile-food").getByText(/left|over/).waitFor();
+    await page.getByTestId("tile-food").getByText(/kcal (left|over)/).waitFor();
     await shot(page, "48-today");
     for (const name of ["food", "add/lunch"]) { await page.setViewportSize({ width: 320, height: 640 }); await page.goto(BASE + "/#/" + name); await page.waitForTimeout(80); await noSidewaysScroll(page); }
   });
@@ -1735,11 +1755,12 @@ async function garmin() {
     await page.getByTestId("activities").getByText("Martial arts, Fitness class").first().waitFor(); await shot(page, "72-garmin");
   });
 
-  await step("activities find their own sessions, and one you haven't logged is offered on Today", async () => {
+  await step("activities find their own sessions, and one you haven't logged is offered on Insights", async () => {
     await go("today"); const found = page.getByTestId("watch-found"); await found.getByText("Your watch recorded football").waitFor(); assert.equal(await found.count(), 1, "the push session you didn't log was 3 days ago, so it isn't brought up");
-    await page.getByTestId("tile-recovery").getByText(/^Heart rate \d+, usual \d+\. HRV/).waitFor(); await page.getByTestId("tile-sleep").getByText(/usual/).waitFor();
-    await page.getByTestId("edit-home").click(); await page.getByTestId("show-tile-steps").click(); await page.getByRole("switch", { name: "Show Sleep and recovery in full" }).click(); await page.getByRole("dialog").getByRole("button", { name: "Done" }).click(); await expectSaved(page);
-    await page.getByTestId("recovery").getByText("resting heart rate", { exact: true }).waitFor(); await page.getByTestId("tile-steps").getByText("of 10,000 steps").waitFor(); await shot(page, "73-today-watch");
+    await page.getByTestId("tile-recovery").getByText("The line is your usual").waitFor(); await page.getByTestId("tile-sleep").getByText(/your usual/).waitFor(); await page.getByTestId("tile-steps").getByText("of 10,000 today").waitFor();
+    // The other figures from the watch are there to add, and each says how it compares with your usual.
+    await page.getByTestId("edit-home").click(); await page.getByTestId("add-widget").click(); for (const x of ["hr", "hrv", "stress", "battery"]) await page.getByTestId("add-" + x).click(); await page.getByRole("dialog").getByRole("button", { name: "Done" }).click(); await page.getByTestId("edit-done").click(); await expectSaved(page);
+    await page.getByTestId("tile-hr").getByText(/usual/).waitFor(); await page.getByTestId("tile-battery").waitFor(); await shot(page, "73-insights-watch");
     await found.getByRole("button", { name: "Log it" }).click(); await page.getByRole("dialog").getByText("Which session was it?").waitFor(); await shot(page, "74-which-session", false);
     await page.getByTestId("log-as-extra").click(); await page.getByText("Football done, 62 min").waitFor(); await expectSaved(page); assert.equal(await found.count(), 0);
     const w = db.workouts.find((x) => x.title === "Football"), a = db.garmin_activities.find((x) => x.day === SUNDAY); assert.deepEqual([w.minutes, w.plan_version, a.workout_id, a.link_by], [62, "extra", w.id, "me"]);
@@ -1765,7 +1786,7 @@ async function garmin() {
     await clock("16:50"); db.user_settings[0].prefs.fineOn = null; db.garmin_days.find((x) => x.day === SUNDAY).data.hr_rest = 62; await page.reload();
     await box.getByRole("heading", { name: "Go easy" }).waitFor(); await page.getByTestId("call-lighter").click(); await expectSaved(page); await box.getByText(/already set lighter/).waitFor();
     const c = db.plan_changes.at(-1); assert.deepEqual([c.kind, c.payload.ease, c.effective_from, c.effective_to], ["adjust_session", 0.9, SUNDAY, SUNDAY]);
-    await page.getByText(/Changed for today: about 50 minutes, lighter weights\./).waitFor(); await page.getByTestId("tile-steps").getByText("10,400").waitFor();
+    await page.getByTestId("session-card").getByText("lighter weights").waitFor(); await page.getByTestId("session-card").getByText("50 min", { exact: true }).waitFor(); await page.getByTestId("tile-steps").getByText("10,400").waitFor(); await page.getByTestId("insight-day").waitFor(); await page.getByTestId("insight-week").waitFor();
     db.workouts.push(...football); db.garmin_days.find((x) => x.day === SUNDAY).data.hr_rest = 66; await page.reload(); await box.getByRole("heading", { name: "Done for today" }).waitFor();
   });
 
@@ -1807,7 +1828,7 @@ async function garmin() {
   });
 }
 
-/** The coach's suggestions, the week's wins and the line worth knowing, on made-up data that sets
+/** The coach's suggestions, the week's wins and what your logs say, on made-up data that sets
     a few of them off: a break from training, too little protein and high blood pressure. */
 async function suggesting() {
   const DAY = "2027-03-26", MONDAY = add(DAY, -4), back = (n) => add(DAY, -n), d = exampleData(USER.id, DAY), fake = createFakeSupabase(), db = fake.state.db, at = new Date(DAY + "T13:20:00Z");
@@ -1819,7 +1840,7 @@ async function suggesting() {
   fake.state.clock = () => +at;
   const { ctx, page } = await newPhone(fake), prefs = () => db.user_settings[0].prefs; await page.clock.setFixedTime(at); await login(page); await page.getByTestId("pick").waitFor();
 
-  await step("a suggestion on Today: one at a time, the most important first, with its reasons", async () => {
+  await step("a suggestion on Insights: one at a time, the most important first, with its reasons", async () => {
     const card = page.getByTestId("card-pressure"); await card.getByText("Show your GP your blood pressure readings").waitFor(); await card.getByText(/They average 141\/88.*It isn't a diagnosis/).waitFor();
     assert.equal(await page.locator(".advice").count(), 1); await shot(page, "90-suggestion"); await card.getByTestId("card-do").click(); await page.waitForURL(/#\/body/); await page.goto(BASE + "/#/today");
     await page.getByTestId("all-cards").click(); const sheet = page.getByRole("dialog"); await sheet.getByText("Ease yourself back in").waitFor(); await sheet.getByText(/You've averaged 7\d\sg a day over \d logged days, and your target is 160\sg/).waitFor(); await sheet.getByText(/not medical advice/).waitFor(); await shot(page, "91-suggestions", false);
@@ -1833,11 +1854,12 @@ async function suggesting() {
     await page.getByTestId("card-protein").getByTestId("card-away").click(); await page.getByText("Hidden for a week").waitFor(); await expectSaved(page); assert.equal(prefs().notNow.protein, add(DAY, 7)); assert.equal(await page.getByTestId("card-protein").count(), 0);
     await page.getByRole("button", { name: "Undo", exact: true }).click(); await page.getByTestId("card-protein").waitFor(); await expectSaved(page); assert.deepEqual(prefs().notNow, {}); await page.getByRole("button", { name: "Close" }).click();
   });
-  await step("weekly wins are good news only, with last week's while this one gets going, and one thing worth knowing", async () => {
+  await step("weekly wins are good news only, and the insight is about your own day and week: it changes when you log", async () => {
     const wins = page.getByTestId("wins"); await wins.getByRole("listitem").first().waitFor(); const said = await wins.innerText(); assert.ok(!/miss|streak|only|behind|failed/i.test(said), said); await shot(page, "92-wins");
-    const why = await page.getByTestId("why").locator("p").innerText(); assert.ok(why.length > 30 && why.length < 260, why); await page.reload(); await page.getByTestId("why").getByText(why, { exact: true }).waitFor();
-    await page.getByTestId("edit-home").click(); await page.getByRole("switch", { name: "Show Weekly wins" }).click(); await page.getByRole("switch", { name: "Show Worth knowing" }).click(); await page.getByRole("button", { name: "Move Coach's suggestions up" }).click(); await page.getByRole("dialog").getByRole("button", { name: "Done" }).click(); await expectSaved(page);
-    assert.equal(await page.getByTestId("wins").count() + (await page.getByTestId("why").count()), 0); const [card, map] = await Promise.all([page.locator(".advice"), page.getByTestId("muscles")].map(async (x) => (await x.boundingBox()).y)); assert.ok(card < map);
+    const day = page.getByTestId("insight-day"), week = page.getByTestId("insight-week"), rule = () => day.getAttribute("data-rule"), was = await rule(), text = await day.innerText(), about = await week.innerText();
+    assert.ok(text.length > 60 && about.length > 60, text + about); await page.reload(); await day.waitFor(); assert.equal(await day.innerText(), text, "the same until something's logged"); assert.equal(await week.innerText(), about);
+    assert.notEqual(was, "did"); await page.getByTestId("pick").click(); await page.getByTestId("pick-push").click(); await page.getByTestId("say-bench").waitFor(); for (const n of [0, 1, 2]) await page.getByTestId("tick-bench-" + n).click(); await finish(page); await expectSaved(page);
+    assert.equal(await rule(), "did"); await day.getByText(/^3 sets, most of them for your chest/).waitFor(); await day.click(); await page.waitForURL(/#\/muscles/);
     await page.goto(BASE + "/#/progress/week@" + add(MONDAY, -1)); await page.getByTestId("dash-wins").getByRole("listitem").first().waitFor();
   });
   await ctx.close();

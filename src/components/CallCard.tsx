@@ -1,4 +1,4 @@
-/* The coach's call at the top of Today: train, go easy or rest, and why. The rules are in
+/* The coach's call at the top of Insights: train, go easy or rest, and why. The rules are in
    lib/call.ts. Nothing changes until you press something, and "I feel fine" is always there. */
 import * as Store from "../data/store";
 import { todaysCall } from "../data/call";
@@ -15,7 +15,7 @@ export function CallCard({ today }: { today: string }) {
   const { call, facts } = c, w = WORDS[call.word], plan = Store.planOn(today), session = plan?.sessions.find((x) => x.key === Store.suggestion(today)?.key), light = session?.type === "weights" && session.items.length > 0 && !session.ease;
   const lighter = () => { try { Store.adjustSession(session!.key, today, 0, true); toast("Lighter, just for today"); } catch (e) { toast((e as Error).message); } };
   return (
-    <section className={"panel call is-" + call.word} data-testid="call" aria-label="Coach's call">
+    <section className={"card call is-" + call.word} data-testid="call" aria-label="Coach's call">
       <p className="label">Coach's call</p>
       <h2 className="callword"><span>{w.icon()}</span>{w.word}</h2>
       <p>{tie(call.why)}{call.word === "easy" && session?.ease ? " Today's session is already set lighter." : ""}</p>

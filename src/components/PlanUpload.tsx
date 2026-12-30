@@ -51,7 +51,7 @@ export function PlanPreview({ plan: own, from, copied, onUse, onCancel }: { plan
   const before = from ? null : ((d) => (d && d < plan.startsOn ? d : null))(firstDay()), [count, setCount] = useState(true), have = Store.basePlan();
   const use = () => {
     Store.loadPlan(plan);
-    if (from) { if (plan.startsOn < from) Store.setPrefs({ startedOn: plan.startsOn }); } else if (before && count && plan.startsOn >= today) Store.setPrefs({ startedOn: plan.startsOn });
+    if (from) Store.setPrefs({ startedOn: plan.startsOn < from ? plan.startsOn : from }); else if (before && count && plan.startsOn >= today) Store.setPrefs({ startedOn: plan.startsOn });
     onUse(plan);
   };
   return (

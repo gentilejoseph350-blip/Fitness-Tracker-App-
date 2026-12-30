@@ -172,7 +172,7 @@ export async function runImport(file: ExportFile, pictures: Pictures = new Map()
   const userId = getUserId();
   if (!userId) throw new Error("Not signed in.");
   const t = file.tables;
-  if ((needsUpdate() && file.format > 2) || (needsStage1() && file.format > 3) || (needsStage2() && file.format > 4)) throw new Error("Run the database update first (see the Today screen), then import this file.");
+  if ((needsUpdate() && file.format > 2) || (needsStage1() && file.format > 3) || (needsStage2() && file.format > 4)) throw new Error("Run the database update first (see Insights), then import this file.");
 
   // Current database contents, to match rows by meaning rather than by id.
   const existingW = await fetchAll("workouts", "created_at");

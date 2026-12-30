@@ -149,7 +149,7 @@ function theCheckIn(L: string[]) {
 /** What the app itself is saying today, so the two of you agree. */
 function theCall(L: string[], today: string) {
   const t = todaysCall(today);
-  if (t) L.push("", "## The app's call for today, as it says on their Today screen", { train: "Train", easy: "Go easy", rest: "Rest", done: "Done for today" }[t.call.word] + ". " + t.call.why);
+  if (t) L.push("", "## The app's call for today, as it says on their Insights screen", { train: "Train", easy: "Go easy", rest: "Rest", done: "Done for today" }[t.call.word] + ". " + t.call.why);
   const also = suggestedNow(today);
   if (also.length) L.push("", "## What the app is also suggesting", ...also.map((s) => "- " + s.title + ". " + s.why));
 }
@@ -259,7 +259,7 @@ export function buildContext(withIds = true): string {
   theBody(L, today);
   theWatch(L, today);
   theCheckIn(L);
-  if (withIds) L.push("", "## Their Today screen", homeParts().map((p) => p.name + tag(p.id) + (p.shown ? "" : " (hidden)")).join(", "));
+  if (withIds) L.push("", "## Their Insights screen", homeParts().map((p) => p.name + tag(p.id) + (p.shown ? "" : " (hidden)")).join(", "));
   theMuscles(L, today);
   const older = theTraining(L, today);
   theTotals(L, today);

@@ -14,7 +14,7 @@ export function useHash(): { name: string; arg: string } {
     return () => window.removeEventListener("hashchange", on);
   }, []);
   const parts = hash.replace(/^#\/?/, "").split("/");
-  return { name: parts[0] || "today", arg: decodeURIComponent(parts[1] || "") };
+  return { name: parts[0] || "insights", arg: decodeURIComponent(parts[1] || "") };
 }
 
 // ---------- toast ----------
@@ -97,6 +97,7 @@ export const ICONS = {
   sunrise: () => svg('<path d="M4 18h16M7 15a5 5 0 0 1 10 0M12 4.5V7M4.8 8.3l1.7 1.6M19.2 8.3l-1.7 1.6"/>'),
   sun: () => svg('<circle cx="12" cy="12" r="4"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6L18 18M18 6l-1.4 1.4M7.4 16.6L6 18"/>'),
   snack: () => svg('<path d="M12 7.5c-2.7-1.9-7-.8-7 4.2 0 4.2 2.7 8.3 4.9 8.3.9 0 1.2-.5 2.1-.5s1.2.5 2.1.5c2.2 0 4.9-4.1 4.9-8.3 0-5-4.3-6.1-7-4.2zM12 7.5c0-2 .9-3.3 2.7-4"/>'),
+  pulse: () => svg('<path d="M3 12.5h3.6l2.2-6 3.6 12 2.7-8 1.5 2h4.4"/>', { sw: "2" }),
   goal: () => svg('<circle cx="12" cy="12" r="8.3"/><circle cx="12" cy="12" r="4.4"/><circle cx="12" cy="12" r=".6"/>'),
   grip: () => svg('<path d="M9 6v.1M15 6v.1M9 12v.1M15 12v.1M9 18v.1M15 18v.1"/>', { sw: "3" }),
   minus: () => svg('<path d="M6 12h12"/>', { sw: "3" }),
@@ -113,7 +114,7 @@ if (seen) {
 /** Keep a number and its unit on the same line, and a date in one piece: "2 h 49 min" never splits after the 2. */
 export const tie = (text: string) => text.replace(/(\d) (?=(h|min|kg|g|kcal|bpm|ms|reps|weeks?|months?|sessions?|× \d|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\b)/g, "$1\u00a0").replace(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?=\d)/g, "$1\u00a0").replace(/ × /g, "\u00a0×\u00a0").replace(/(\d\u00a0h) (?=\d)/g, "$1\u00a0");
 /** Go back to wherever you came from. */
-export const goBack = () => { if (history.length > 1) history.back(); else location.hash = "#/today"; };
+export const goBack = () => { if (history.length > 1) history.back(); else location.hash = "#/insights"; };
 
 /** A panel that slides up from the bottom. The browser handles focus and the Esc key.
     `mayClose` can say no, when closing would lose something. */

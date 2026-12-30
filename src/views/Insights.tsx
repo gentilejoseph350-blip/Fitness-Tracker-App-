@@ -1,69 +1,74 @@
-import { Fragment, useState } from "react";
+/* Insights: the dashboard. Widgets you can drag about, add and take off (see data/home.ts), under
+   one line that says where you are in the programme. */
+import { useState } from "react";
 import * as Garmin from "../data/garmin";
 import * as Store from "../data/store";
 import { CallCard } from "../components/CallCard";
 import { CheckInSheet, PressureAdvice } from "../components/CheckInSheet";
 import { CoachCards } from "../components/CoachCards";
 import { ICONS, Sheet, tie, toast } from "../components/common";
-import { Glance } from "../components/Glance";
 import { HomeSheet } from "../components/HomeSheet";
+import { InsightCard } from "../components/InsightCard";
 import { MuscleMap, muscleWords } from "../components/MuscleMap";
 import { ExtraSheet, MoveSheet, ShortSheet } from "../components/PlanSheets";
 import { ReviewCard } from "../components/ReviewCard";
+import { BatteryTile, FoodTile, GoalTile, HrTile, HrvTile, RecoveryTile, SleepTile, StepsTile, StressTile, WaterTile, WeightTile } from "../components/Tiles";
 import { UpdateNeeded } from "../components/UpdateNeeded";
 import { KeyNotice, useGarmin, WatchFound } from "../components/Watch";
-import { LastWeighed, WeighForm } from "../components/WeighForm";
-import { Wins, WorthKnowing } from "../components/Wins";
+import { ThisWeek } from "../components/WeekBoxes";
+import { WidgetGrid } from "../components/WidgetGrid";
+import { CardHead, Chip, ProgrammeLine, TYPE_ICON } from "../components/Widgets";
+import { Wins } from "../components/Wins";
 import { todaysCall } from "../data/call";
-import { metric, musclesIn, personalBests, sessionsIn, sleepOn, usual } from "../data/figures";
-import { homeParts, type HomeId } from "../data/home";
+import { musclesIn, personalBests } from "../data/figures";
+import { homeKind, homeParts, putInOrder, setHome as putBack, showWidget, type HomeId } from "../data/home";
 import { bestHref, setWords, shareHref } from "../data/share";
-import { TodayNumbers } from "./Food";
 import { NoPlan } from "./Plan";
-import { weekLine } from "../lib/call";
 import { addDays, dayDate, daysBetween, longDate, mondayOf, relativeDate, todayDate } from "../lib/dates";
-import { phaseOn, programme, quota, schemeText, snapshotOf, weekOf, type Phase, type Plan } from "../lib/plan";
-import { weekAverage } from "../lib/training";
-import { CHECKS, hoursText, isCheckKind, pressureAverage, pressureLevel, pressureNote, resultText, tileText, whatFor, type CheckKind } from "../lib/checkins";
+import { quota, schemeText, snapshotOf, weekOf, type Plan } from "../lib/plan";
+import { CHECKS, isCheckKind, pressureAverage, pressureLevel, pressureNote, resultText, whatFor, type CheckKind } from "../lib/checkins";
 
 export function openSession(planKey: string, date: string) { location.hash = "#/session/" + encodeURIComponent(Store.sessionKeyFor(planKey, date)); }
 
-/* Only the session is yellow on this screen: it's the one thing to do next. */
-export function TodayView() {
+/* Only the session's button is yellow on this screen: it's the one thing to do next. */
+export function InsightsView() {
   useGarmin();
-  const today = todayDate(), plan = Store.planOn(today), phase = plan && phaseOn(plan, today), parts = homeParts().filter((p) => p.shown), called = parts.some((p) => p.id === "call");
-  const [arranging, setArranging] = useState(false), [extra, setExtra] = useState(false);
-  /** What each part shows, or nothing when there's nothing to say. The order is yours: see data/home.ts. */
-  const PARTS: Record<HomeId, () => React.ReactNode> = {
+  const today = todayDate(), plan = Store.planOn(today), parts = homeParts().filter((p) => p.shown), called = parts.some((p) => p.id === "call");
+  const [editing, setEditing] = useState(false), [listing, setListing] = useState(false), [extra, setExtra] = useState(false), locked = Store.needsStage1();
+  const edit = () => { if (locked) setListing(true); else setEditing(true); };
+  /** What each widget shows, or nothing when there's nothing to say. The order is yours: see data/home.ts. */
+  const SHOWS: Record<HomeId, () => React.ReactNode> = {
     call: () => <CallCard today={today} />,
-    session: () => <>{plan && <TodaySession plan={plan} today={today} phase={phase} called={called} />}<WatchFound today={today} /></>,
-    week: () => <WeekStrip plan={plan} today={today} />,
-    glance: () => <Glance today={today} />,
-    muscles: () => <Muscles today={today} />,
+    session: () => <>{plan && <TodaySession plan={plan} today={today} called={called} />}<WatchFound today={today} /></>,
+    week: () => <ThisWeek more="#/plan" />,
+    insight: () => <InsightCard today={today} />,
+    sleep: () => <SleepTile today={today} />, recovery: () => <RecoveryTile today={today} />, weight: () => <WeightTile today={today} />, goal: () => <GoalTile today={today} />,
+    food: () => <FoodTile today={today} />, steps: () => <StepsTile today={today} />, water: () => <WaterTile today={today} />,
+    hr: () => <HrTile today={today} />, hrv: () => <HrvTile today={today} />, stress: () => <StressTile today={today} />, battery: () => <BatteryTile today={today} />,
     cards: () => <CoachCards today={today} />,
     wins: () => <Wins today={today} />,
-    why: () => <WorthKnowing today={today} />,
+    muscles: () => <Muscles today={today} />,
     review: () => <ReviewCard />,
     checkin: () => plan && <CheckIn plan={plan} today={today} />,
-    targets: () => phase && <TodayNumbers today={today} phase={phase} />,
-    recovery: () => <Recovery today={today} />,
-    weight: () => <Weight phase={phase} />,
   };
   return (
-    <div className="view">
+    <div className="view insights">
       <header className="top">
         <div><p className="wordmark">FAT2FIT</p><p className="dim">{longDate(today)}</p></div>
-        <button className="btn quiet small" data-testid="edit-home" aria-label="Edit this screen" onClick={() => setArranging(true)}>Edit</button>
+        {!editing && <button className="btn quiet small" data-testid="edit-home" aria-label="Move, add or take off widgets" onClick={edit}>Edit</button>}
         <a className="iconbtn" href="#/settings" aria-label="Settings">{ICONS.settings()}</a>
       </header>
+      {editing && <div className="editbar" role="group" aria-label="Arrange your widgets"><p>Hold one, then drag it.</p><button className="btn small withicon" data-testid="add-widget" onClick={() => setListing(true)}>{ICONS.plus()}Add</button><button className="btn small primary" data-testid="edit-done" onClick={() => setEditing(false)}>Done</button></div>}
+      {plan && <ProgrammeLine plan={plan} today={today} href="#/plan" />}
       {Store.needsStage2() && <UpdateNeeded />}
       {!plan && !Store.needsUpdate() && <NoPlan />}
       {!plan && !Store.needsUpdate() && <NoPlanSession today={today} onExtra={() => setExtra(true)} />}
-      {parts.map((p) => <Fragment key={p.id}>{PARTS[p.id]()}</Fragment>)}
+      <WidgetGrid items={parts.map((p) => { const k = homeKind(p.id); return { id: p.id, name: p.name, wide: !!k.wide, when: k.when, node: SHOWS[p.id]() }; })} editing={editing} locked={locked}
+        onEdit={() => setEditing(true)} onOrder={putInOrder} onRemove={(id) => { const before = homeParts(); showWidget(id as HomeId, false); toast(homeKind(id as HomeId).name + " taken off", () => putBack(before)); }} />
       <KeyNotice today={today} />
       <ExportReminder today={today} />
-      <button className="btn quiet" data-testid="arrange" onClick={() => setArranging(true)}>Change this screen</button>
-      {arranging && <HomeSheet onClose={() => setArranging(false)} />}
+      <div className="arrangehint"><button className="btn quiet" data-testid="arrange" onClick={() => (editing ? setListing(true) : edit())}>{editing ? "Add a widget" : "Edit widgets"}</button>{!editing && !locked && <p className="dim">Or press and hold any of them to move it.</p>}</div>
+      {listing && <HomeSheet onClose={() => setListing(false)} />}
       {extra && <ExtraSheet date={today} onClose={() => setExtra(false)} />}
     </div>
   );
@@ -98,33 +103,35 @@ function NoPlanSession({ today, onExtra }: { today: string; onExtra: () => void 
   );
 }
 
-/** `called` = the coach's call is on the screen above, so what it says isn't repeated. */
-function TodaySession({ plan, today, phase, called }: { plan: Plan; today: string; phase: Phase | null | undefined; called: boolean }) {
-  const [picking, setPicking] = useState(false), [moving, setMoving] = useState(false), [short, setShort] = useState(false);
+/** `called` = the coach's call is on the screen too, so what it says isn't repeated. */
+function TodaySession({ plan, today, called }: { plan: Plan; today: string; called: boolean }) {
+  const [picking, setPicking] = useState(false), [moving, setMoving] = useState(false), [short, setShort] = useState(false), out = today < plan.startsOn ? "before" : today > plan.endsOn ? "after" : null;
   const moved = Store.moves(today).filter((m) => m.day > today), call = todaysCall(today)?.call.word;
   const suggestion = Store.suggestion(today), { open, finished } = todays(today), resting = !open && !finished.length && Store.prefs().restOn === today;
   const session = open || resting ? undefined : plan.sessions.find((s) => s.key === suggestion?.key);
-  const snap = open ? open.snapshot : session && snapshotOf(plan, session.key, today), name = open?.title || session?.name;
-  const why = open ? "You've started this one." : suggestion ? (session || !called ? suggestion.reason : "") : "Your plan runs " + dayDate(plan.startsOn) + " to " + dayDate(plan.endsOn) + ".";
-  const about = session ? (session.cut ? "Changed for today: about " : "About ") + session.minutes + " minutes" + (session.ease ? ", lighter weights." : ".") : "";
+  const snap = open ? open.snapshot : session && snapshotOf(plan, session.key, today), name = open?.title || session?.name, type = open?.type || session?.type;
+  const why = open ? "You've started this one." : out === "before" ? "Your plan starts on " + dayDate(plan.startsOn) + ". You can still log anything you do before then." : out === "after" ? "Your plan finished on " + dayDate(plan.endsOn) + "." : suggestion && (session || !called) ? suggestion.reason : "";
+  const about = session ? [session.minutes + " min", ...(session.items.length ? [session.items.length + (session.items.length === 1 ? " exercise" : " exercises")] : []), ...(session.cut ? ["changed for today"] : []), ...(session.ease ? ["lighter weights"] : [])] : [];
+  const title = name || (finished.length ? "Done for today" : out === "before" ? "Nothing set for today" : out === "after" ? "Plan finished" : suggestion ? "Rest day" : "Pick a session");
 
   return (
-    <section className="hero">
-      <p className="kicker">{programme(plan, today).text}{phase && ", " + phase.name}</p>
+    <section className="card in-train hero" aria-label="Today's session" data-testid="session-card">
       <DoneRows list={finished} />
-      {(name || !called) && <h1>{name || (finished.length ? "Done for today" : suggestion ? "Rest day" : "Pick a session")}</h1>}
+      {(name || !called || out) && <div className="herotop"><Chip big icon={type ? TYPE_ICON[type] : finished.length ? "check" : out ? "flag" : "moon"} /><div><p className="label">Today's session</p><h1>{title}</h1></div></div>}
+      {about.length > 0 && <p className="tags">{about.map((a) => <span key={a}>{a}</span>)}</p>}
       {snap && snap.items.length > 0 && (
         <ul className="preview">{snap.items.slice(0, 4).map((i) => <li key={i.id}><span>{i.name}</span><span>{schemeText(i)}</span></li>)}
           {snap.items.length > 4 && <li className="dim">and {snap.items.length - 4} more</li>}</ul>
       )}
-      {(why || about) && <p className="why">{[why, about].filter(Boolean).join(" ")}</p>}
+      {why && <p className="why">{why}</p>}
       <div className="row">
         {name && <button className={"btn big" + (call === "rest" && !open && !suggestion?.bonus ? "" : " primary")} data-testid="start" onClick={() => { if (open) location.hash = hrefOf(open); else openSession(session!.key, today); }}>{open ? "Carry on" : "Start"}</button>}
-        <button className={"btn big" + (name || finished.length || suggestion ? "" : " primary")} data-testid="pick" onClick={() => setPicking(true)}>{name ? "Something else" : finished.length ? "Do another session" : "Pick a session"}</button>
+        <button className={"btn big" + (name || finished.length || suggestion || out ? "" : " primary")} data-testid="pick" onClick={() => setPicking(true)}>{name ? "Something else" : finished.length ? "Do another session" : out ? "Log a session" : "Pick a session"}</button>
       </div>
-      {session && today >= plan.startsOn && <div className="row lead">
+      {session && !out && <div className="row lead">
         {(session.items.length > 0 || session.stages || session.cut) && <button className="btn quiet small" data-testid="short" onClick={() => setShort(true)}>{session.cut ? "Change today's version" : "Short on time?"}</button>}
         {today < plan.endsOn && <button className="btn quiet small" data-testid="move" onClick={() => setMoving(true)}>Do it another day</button>}</div>}
+      {out === "after" && <div className="row"><a className="btn" href="#/progress">See how it went</a><a className="btn" href="#/plan">Load a new plan</a></div>}
       {moved.map((m) => (
         <p key={m.id} className="movedrow"><span>{plan.sessions.find((x) => x.key === m.key)?.name} is on {dayDate(m.day)}</span>
           <button className="link" onClick={() => { Store.undoChange(m.id); toast("Move undone"); }}>Undo</button></p>
@@ -136,43 +143,13 @@ function TodaySession({ plan, today, phase, called }: { plan: Plan; today: strin
   );
 }
 
-/** Monday to Sunday: the days you trained, against the week's target. */
-function WeekStrip({ plan, today }: { plan: Plan | null | undefined; today: string }) {
-  const w = plan && weekOf(plan, today), from = mondayOf(today), to = addDays(from, 6), done = sessionsIn(w ? w.first : from, to), daysLeft = daysBetween(today, to) + (done.some((d) => d.date === today) ? 0 : 1);
-  if (!w && !done.length) return null;
-  return (
-    <section className="thisweek" aria-label="This week">
-      <div className="split"><h2>This week</h2><p><b>{done.length}</b> {w ? "of " + w.target + " sessions" : done.length === 1 ? "session" : "sessions"}</p></div>
-      <a className="days week" href="#/plan" aria-label="Open this week's plan">{Array.from({ length: 7 }, (_, i) => {
-        const d = addDays(from, i), n = done.filter((x) => x.date === d).length;
-        return <span key={d} className={"day" + (n ? " on" : "") + (d === today ? " now" : "") + (d > today ? " later" : "")} title={dayDate(d) + ": " + n + " done"}>{n > 1 ? n : dayDate(d)[0]}</span>;
-      })}</a>
-      {w && <p className="dim">{weekLine(done.length, w, daysLeft)}</p>}
-    </section>
-  );
-}
 function Muscles({ today }: { today: string }) {
   const m = musclesIn(mondayOf(today), today);
   return (
-    <section data-testid="muscles"><div className="split"><h2>Muscles this week</h2><a className="more" href="#/muscles">See each one{ICONS.right()}</a></div>
-      <a className="plainlink" href="#/muscles" aria-label="Open the muscle map"><MuscleMap sets={m.sets} /></a>
-      <p className="dim">{muscleWords(m.sets)} An estimate, from the sets you've logged.</p>
-    </section>
-  );
-}
-
-/** Last night, from the watch, and anything that's well off your usual. */
-function Recovery({ today }: { today: string }) {
-  const sleep = sleepOn(today), g = Garmin.dayOn(today), usually = (id: string) => usual(metric(id), today), off = (v: number | null | undefined, id: string, by: number) => { const u = usually(id); return v != null && u != null && Math.abs(v - u) >= by ? v - u : 0; };
-  if (sleep == null && !g?.hr_rest && !g?.hrv) return null;
-  const s = off(sleep, "sleep", 0.75), h = off(g?.hr_rest, "hr", 4), v = off(g?.hrv, "hrv", (usually("hrv") || 0) * 0.12), word = (n: number) => (n > 0 ? "above" : "below");
-  const notes = [s && hoursText(Math.abs(s)) + (s > 0 ? " more sleep than usual" : " less sleep than usual"), h && "resting heart rate " + Math.round(Math.abs(h)) + " " + word(h) + " usual", v && "HRV " + word(v) + " usual"].filter((x): x is string => !!x).join(", ");
-  return (
-    <a className="targets nights" href="#/progress" data-testid="recovery" aria-label="Sleep and recovery. Open Progress.">
-      <div><b>{sleep == null ? "–" : tileText(hoursText(sleep))}</b><span>sleep</span></div>
-      <div><b>{g?.hr_rest || "–"}</b><span>resting heart rate</span></div>
-      <div><b>{g?.hrv || "–"}</b><span>HRV</span></div>
-      {notes && <p className="dim">{notes.replace(/^./, (c) => c.toUpperCase())}.</p>}
+    <a className="card in-train" data-testid="muscles" href="#/muscles" aria-label={"Muscles this week. " + muscleWords(m.sets) + " Open the muscle map."}>
+      <CardHead icon="body" title="Muscles this week" more />
+      <MuscleMap sets={m.sets} />
+      <span className="dim">{muscleWords(m.sets)} An estimate, from the sets you've logged.</span>
     </a>
   );
 }
@@ -204,18 +181,6 @@ function PickSheet({ today, onClose }: { today: string; onClose: () => void }) {
   );
 }
 
-function Weight({ phase }: { phase: Phase | null | undefined }) {
-  const today = todayDate(), w = Store.weighIns(), now = weekAverage(w, today), before = weekAverage(w, addDays(today, -7)), move = now && before ? now.avg - before.avg : null;
-  return (
-    <section className="panel" data-testid="bodyweight-card">
-      <div className="split"><h2>Weight</h2><LastWeighed /></div>
-      <WeighForm />
-      {now && <p>This week's average is <b>{now.avg.toFixed(1)} kg</b>{move == null ? "." : Math.abs(move) < 0.05 ? ", the same as last week." : ", " + (move < 0 ? "down " : "up ") + Math.abs(move).toFixed(1) + " on last week."}</p>}
-      {phase && <p className="dim">{phase.aim}.</p>}
-    </section>
-  );
-}
-
 /** Shown from a week before a check-in to three days after. Each thing to measure ticks
     itself off once you've filled it in. */
 function CheckIn({ plan, today }: { plan: Plan; today: string }) {
@@ -225,7 +190,7 @@ function CheckIn({ plan, today }: { plan: Plan; today: string }) {
   const latestBp = Store.checkResults("blood_pressure")[0], alarming = latestBp?.date === today && pressureLevel(latestBp.result.systolic, latestBp.result.diastolic) === "very_high";
   const since = c ? addDays(c.date, -7) : today, bp = pressureAverage(Store.checkResults(), today);
   return (
-    <section className="panel" data-testid="checkin"><h2>Check-in {c && relativeDate(c.date, today)}</h2>
+    <section className="card in-body" data-testid="checkin"><CardHead icon="ruler" title={<>Measuring day {c && relativeDate(c.date, today)}</>} />
       <div className="list tight">{c?.items.map((item) => {
         const kind = whatFor(item), done = isCheckKind(kind) ? Store.checkResults(kind).find((r) => r.date >= since) : undefined;
         return (

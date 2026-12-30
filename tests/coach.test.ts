@@ -51,11 +51,11 @@ const SENT: Record<ChatAction["type"], Row> = {
   set_targets: { phase: "one", kcal: 2300, protein: 0, fat: 70, steps: 0, sessions_a_week: 0, why: "Weight has stalled." },
   set_phases: { starts_on: "", phases: [{ id: "one", name: "Phase one", ends_on: day(20), kcal: 2400, protein: 150, fat: 0, steps: 9000, sessions_a_week: 5, fewest_a_week: 3, aim: "Build the habit" }, { id: "", name: "Holiday", ends_on: day(27), kcal: 2700, protein: 140, fat: 0, steps: 8000, sessions_a_week: 2, fewest_a_week: 1, aim: "Enjoy it." }], why: "You're away." },
   set_goal: { goal: "Get to 78 kg", kg: 78, why: "New goal." },
-  set_checkin: { checkin: "", date: day(5), items: ["Weigh in"], remove: false, why: "You asked." },
+  set_checkin: { checkin: "", date: addDays(start, 17), items: ["Weigh in"], remove: false, why: "You asked." },
   set_rules: { rules: ["Sleep first.", "Protein at every meal."], why: "You asked." },
   build_plan: { name: "New year", goal: "Lose fat, keep strength.", goal_kg: 78, starts_on: day(3), phases: [{ name: "Cut", weeks: 6, kcal: 2200, protein: 160, fat: 0, steps: 10000, sessions_a_week: 4, fewest_a_week: 2.5, aim: "Steady loss." }, { name: "Hold", weeks: 2, kcal: 2600, protein: 160, fat: 80, steps: 9000, sessions_a_week: 4, fewest_a_week: 2.5, aim: "Hold" }],
     sessions: [{ name: "Upper", kind: "weights", minutes: 55, per_week: 2, days: [], legs: false, where: "Gym", note: "", exercises: [{ ...press, name: "Bench press", min: 5, max: 8 }] }, { name: "Lower", kind: "weights", minutes: 60, per_week: 2, days: [1, 4], legs: true, where: "", note: "", exercises: [press] }], checkins: [{ week: 4, items: ["Weigh in", "InBody"] }, { week: 40, items: ["Photos"] }], rules: ["Sleep first."] },
-  arrange_home: { show: ["weight", "targets"], why: "You asked." },
+  arrange_home: { show: ["weight", "food"], why: "You asked." },
   remember: { note: "Left knee is dodgy on deep squats." },
 };
 const tools = () => buildTools(buildCatalogue()) as { name: string; input_schema: { required: string[] } }[];
@@ -188,7 +188,7 @@ describe("what the cards say and do", () => {
     expect(bad("swap_exercise", { exercise: { ...press, name: "Plank" } })).toMatch(/already in/);
     expect(bad("edit_session", { minutes: 50, per_week: 1 })).toMatch(/Nothing would change/);
     expect(bad("remove_session", { session: "nope" })).toMatch(/isn't in your plan/);
-    expect(bad("arrange_home", { show: [] })).toMatch(/doesn't exist/);
+    expect(bad("arrange_home", { show: [] })).toMatch(/no widget like that/);
   });
   test("a card this version doesn't know is shown safely, not crashed on", () => {
     const a = { id: "x", status: "proposed", type: "from_the_future" } as unknown as ChatAction;
@@ -205,7 +205,7 @@ describe("what the coach is told", () => {
     const w = Store.sessionByKey("push@" + today)!; Store.editSet(w, w.snapshot!.items[0], 0, { weight: "60", amount: "8", done: true, note: "left shoulder tight" });
     carryOut(card("log_food")); carryOut(card("log_result"));
     const c = buildContext();
-    for (const bit of ["Two dogs.", "Goal: Get stronger.", "phase Phase one", "[push/bench]", "Bench press: 60 kg × 8 (noted: set 1: left shoulder tight)", "In the gym now, not finished: Push.", "Today's targets: 2400 kcal, 150 g protein", "Left: 1880 kcal, 118 g protein", "Last weigh-ins: " + today + " 82", "Blood pressure: " + today + " 142/88. High: see your GP", "Calories, protein and steps [targets]"]) expect(c).toContain(bit);
+    for (const bit of ["Two dogs.", "Goal: Get stronger.", "phase Phase one", "[push/bench]", "Bench press: 60 kg × 8 (noted: set 1: left shoulder tight)", "In the gym now, not finished: Push.", "Today's targets: 2400 kcal, 150 g protein", "Left: 1880 kcal, 118 g protein", "Last weigh-ins: " + today + " 82", "Blood pressure: " + today + " 142/88. High: see your GP", "## Their Insights screen", "Muscle map [muscles]", "Stress [stress] (hidden)"]) expect(c).toContain(bit);
     expect(buildContext(false)).not.toMatch(/\[push/);
   });
   test("it hears back what you did with its cards, and gets an unanswered plan in full", () => {
@@ -271,10 +271,10 @@ describe("everything you've logged", () => {
   });
 });
 
-describe("the Today screen", () => {
-  test("keeps your order, hides what you hid, and a new part turns up in its usual place", () => {
-    setHome([{ id: "weight", shown: true }, { id: "targets", shown: true }, { id: "session", shown: false }]);
-    expect(homeParts().map((p) => p.id + (p.shown ? "" : " off"))).toEqual(["call", "weight", "targets", "recovery off", "session off", "week", "glance", "muscles", "cards", "wins", "why", "review", "checkin"]);
+describe("the widgets on Insights", () => {
+  test("keeps your order, hides what you hid, and a new one turns up in its usual place", () => {
+    setHome([{ id: "weight", shown: true }, { id: "food", shown: true }, { id: "session", shown: false }]);
+    expect(homeParts().map((p) => p.id + (p.shown ? "" : " off"))).toEqual(["call", "weight", "goal", "food", "steps", "cards", "wins", "muscles", "review", "checkin", "hr off", "hrv off", "stress off", "battery off", "water off", "session off", "week", "insight", "sleep", "recovery"]);
   });
 });
 

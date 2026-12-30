@@ -91,7 +91,7 @@ export const signed = (n: number, unit = "") => (Math.abs(n) < 0.05 ? "no change
 export function WeightChart({ from, to, today, goal }: { from: string; to?: string; today: string; goal: number | null | undefined }) {
   const w = Store.weighIns(), shown = w.filter((x) => x.date >= from && x.date <= (to || today)).reverse(), line = shown.map((x) => ({ date: x.date, value: weekAverage(w, x.date)!.avg }));
   return (
-    <Chart label={"Weight, 7-day average" + (goal ? ", with your goal of " + num(goal) + " kg" : "")} lines={[{ name: "7-day average", points: line, dots: shown.map((x) => ({ date: x.date, value: x.kg })) }]} limits={goal ? [{ value: goal, name: "Goal " + num(goal) + " kg" }] : []} least={4} from={to ? from : undefined} to={to}
+    <Chart label={"Weight, 7-day average" + (goal ? ", with your goal of " + num(goal) + " kg" : "")} lines={[{ name: "7-day average", area: "body", points: line, dots: shown.map((x) => ({ date: x.date, value: x.kg })) }]} limits={goal ? [{ value: goal, name: "Goal " + num(goal) + " kg" }] : []} least={4} from={to ? from : undefined} to={to}
       say={(d) => { const avg = line.find((p) => p.date === d)!.value, that = shown.find((x) => x.date === d)!.kg; return [avg.toFixed(1) + " kg", "7-day average, " + relativeDate(d, today) + (Math.abs(avg - that) < 0.05 ? "" : ". " + num(that) + (d === today ? " kg this time" : " kg that day"))]; }} />
   );
 }
@@ -137,7 +137,7 @@ function Scans({ pick: key, mine, today }: { pick: string; mine: CheckResult[]; 
   return (
     <section data-testid="scans"><h2>{SHORT[key]}</h2>
       {points.length > 1 ? <>
-        <Chart label={"Body scans, " + SHORT[key].toLowerCase()} lines={[{ name: SHORT[key], points }]} least={key === "body_fat_pct" ? 4 : key === "visceral_level" ? 3 : 5} text={text} say={(d) => [text(points.find((p) => p.date === d)!.value), relativeDate(d, today)]} />
+        <Chart label={"Body scans, " + SHORT[key].toLowerCase()} lines={[{ name: SHORT[key], points, area: "body" }]} least={key === "body_fat_pct" ? 4 : key === "visceral_level" ? 3 : 5} text={text} say={(d) => [text(points.find((p) => p.date === d)!.value), relativeDate(d, today)]} />
         <p>{moved ? (moved > 0 ? "Up" : "Down") + " from " + text(first.value) + " on " : "The same as on "}{dayDate(first.date)}.</p>
       </> : <p className="dim">{points.length ? (mine.length > 1 ? "Only one of these scans has this figure." : "One scan so far.") + " Add another and a line starts here." : "No body scan in this time."}</p>}
       <Results mine={mine} today={today} />
@@ -152,7 +152,7 @@ function Pressure({ mine, all, today, onAdd }: { mine: CheckResult[]; all: Check
   return (
     <section data-testid="pressure"><h2>Blood pressure</h2>
       {!mine.length ? <p className="dim">Take it sitting still, morning and evening. The app tells you if it's one to see a GP about.</p> : <>
-        {top.length > 1 && <Chart label="Blood pressure, top and bottom number, with the limits for home readings" lines={[{ name: "top number", points: top }, { name: "bottom number", points: bottom }]} limits={[{ value: 135, name: "High from 135" }, { value: 85, name: "High from 85" }]} whole
+        {top.length > 1 && <Chart label="Blood pressure, top and bottom number, with the limits for home readings" lines={[{ name: "top number", points: top, area: "rest" }, { name: "bottom number", points: bottom, area: "body" }]} limits={[{ value: 135, name: "High from 135" }, { value: 85, name: "High from 85" }]} whole
           say={(d) => { const n = mine.filter((c) => c.date === d).length; return [top.find((p) => p.date === d)!.value + "/" + bottom.find((p) => p.date === d)!.value, relativeDate(d, today) + (n > 1 ? ", average of " + n : "")]; }} />}
         {avg && <p>Your last {avg.n} readings average <b>{avg.systolic}/{avg.diastolic}</b>.{(level === "high" || level === "very_high") && " That's high. Take these readings to your GP."}</p>}
         <Results mine={mine} today={today} />

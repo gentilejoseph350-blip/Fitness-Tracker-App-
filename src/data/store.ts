@@ -48,7 +48,7 @@ export interface ChatMessage { id: string; role: "user" | "assistant"; text: str
 export interface Prefs {
   rest: { on: boolean; main: number; other: number; sound: boolean };   // seconds
   lastExportAt: string | null; exportLaterUntil: string | null;
-  /** The Today screen: what order its parts are in, and which are switched off. */
+  /** Insights: what order its widgets are in, and which are off. See data/home.ts. */
   home: { order: string[]; hidden: string[]; /** Which of the small tiles are switched off. */ tiles: string[]; /** Layouts from before this number get the new order: see data/home.ts. */ v: number };
   /** Coach reads its replies out loud. */
   speak: boolean;
@@ -458,7 +458,7 @@ export function uncut(date: string): Plan | null { return s.plan && planAt(s.pla
 export function changeBlocked(body: ChangeBody, from: string): string | null {
   const p = body.kind === "adjust_session" ? uncut(from) : planOn(from);
   if (!p || !s.plan) return "Load your training plan first.";
-  if (s.level < 2 && !FIRST_KINDS.includes(body.kind)) return "Run the database update on the Today screen first.";
+  if (s.level < 2 && !FIRST_KINDS.includes(body.kind)) return "Run the database update on Insights first.";
   if (from < todayDate()) return "Plan changes start today at the earliest. Past days stay as they were.";
   if (from > p.endsOn) return "That's after your plan ends.";
   if (body.kind === "move_session" && body.payload.day < from) return "Pick today or a later day.";

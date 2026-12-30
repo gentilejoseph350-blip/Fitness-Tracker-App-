@@ -1,6 +1,6 @@
-/* The coach's suggestions, the weekly wins and the line worth knowing. The rules are tried one at
-   a time, then the whole thing against 9 weeks of made-up data. */
-import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
+/* The coach's suggestions and the weekly wins. The rules are tried one at a time, then the whole
+   thing against 9 weeks of made-up data. */
+import { afterAll, describe, expect, test, vi } from "vitest";
 vi.mock("../src/lib/supabase", async () => (await import("./fixtures/memory-db")).supabase);
 vi.mock("../src/data/phone", async () => (await import("./fixtures/memory-db")).phone);
 vi.mock("../src/data/db", async () => (await import("./fixtures/memory-db")).database);
@@ -9,11 +9,9 @@ import { settled, start } from "./fixtures/start";
 import { buildContext } from "../src/coach/context";
 import * as Store from "../src/data/store";
 import * as Suggest from "../src/data/suggest";
-import { whyToday } from "../src/data/why";
 import { winsOf } from "../src/data/wins";
 import { addDays } from "../src/lib/dates";
 import { suggestions, type SuggestFacts } from "../src/lib/suggest";
-import { EVERY_LINE, whyFor, type WhyFacts } from "../src/lib/why";
 
 /** All well: nothing worth suggesting. */
 const fine: SuggestFacts = {
@@ -98,7 +96,7 @@ describe("from what's logged", () => {
     await start(THURSDAY);
     const wins = winsOf(MONDAY), text = wins.map((w) => w.text).join("\n");
     expect(wins.length).toBeGreaterThan(2); expect(wins.length).toBeLessThanOrEqual(5);
-    expect(text).toMatch(/^Personal best: back squat 100 kg × 6$/m); expect(text).toMatch(/^3 sessions done, 2 h 37 min in all$/m);
+    expect(text).toMatch(/^Personal best: back squat 100 kg × 6$/m); expect(text).toMatch(/^2 h 37 min of training$/m);
     expect(text).not.toMatch(/missed|only|behind|still|\b0\b(?!\.)/i);
     expect(winsOf("2027-04-05")).toEqual([]);   // a week that hasn't happened yet
   });
@@ -106,28 +104,4 @@ describe("from what's logged", () => {
     await start(THURSDAY, {}, (d) => { for (const t of ["workouts", "workout_sets", "food_entries", "bodyweight", "garmin_days", "garmin_activities"]) d.rows[t] = (d.rows[t] || []).filter((r) => String(r.performed_on || r.eaten_on || r.measured_on || r.day || "") < MONDAY && t !== "workout_sets"); d.days.clear(); });
     expect(winsOf(MONDAY)).toEqual([]);
   });
-});
-
-describe("worth knowing", () => {
-  const all: WhyFacts = { losing: true, lifts: true, swims: true, watch: true, pressure: true, drinks: true }, none: WhyFacts = { losing: false, lifts: false, swims: false, watch: false, pressure: false, drinks: false };
-  test("the same all day, a new one tomorrow, and every one gets its turn", () => {
-    const year = Array.from({ length: 365 }, (_, i) => whyFor(addDays("2027-01-01", i), all).text);
-    for (let i = 1; i < year.length; i++) expect(year[i]).not.toBe(year[i - 1]);
-    expect(whyFor("2027-01-01", all).text).toBe(year[0]); expect(new Set(year).size).toBe(EVERY_LINE.length);
-    for (let i = 14; i < year.length; i++) expect(year.slice(i - 14, i)).not.toContain(year[i]);
-  });
-  test("only what applies to you", () => {
-    const lines = new Set(Array.from({ length: 400 }, (_, i) => whyFor(addDays("2027-01-01", i), none).text));
-    expect([...lines].some((l) => /swim|bar\.|beer|watch says/i.test(l))).toBe(false); expect(lines.size).toBeGreaterThan(20);
-  });
-  test("short, plain, and safe", () => {
-    for (const { text } of EVERY_LINE) { expect(text.length, text).toBeLessThan(200); expect(text, text).toMatch(/^[A-Z].*[.]$/); expect(text).not.toMatch(/—|guarantee|cure|detox|must |never eat|burns? fat/i); }
-  });
-  test("lines from your own plan and figures turn up too, with real numbers", async () => {
-    await start(THURSDAY);
-    const month = Array.from({ length: 32 }, (_, i) => whyToday(addDays(THURSDAY, i - 31))!.text);
-    expect(month.join("\n")).toMatch(/Your target is 6 sessions a week and your minimum is 4/); expect(month.join("\n")).toMatch(/Your protein target of 160 g is about 1\.9 g for each kilo/); expect(month.join("\n")).toMatch(/Your usual resting heart rate is 5\d/);
-    for (let i = 1; i < month.length; i++) expect(month.slice(Math.max(0, i - 12), i), "day " + i).not.toContain(month[i]);
-  });
-  beforeEach(() => vi.useFakeTimers({ toFake: ["Date"] }));
 });

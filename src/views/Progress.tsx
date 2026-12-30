@@ -9,6 +9,7 @@ import { Chart } from "../components/Chart";
 import { Choice, ICONS } from "../components/common";
 import { MuscleMap } from "../components/MuscleMap";
 import { ReviewCard } from "../components/ReviewCard";
+import { ProgrammeLine } from "../components/Widgets";
 import { WinList } from "../components/Wins";
 import { winsOf } from "../data/wins";
 import { bestHref, bestOf, shareHref } from "../data/share";
@@ -26,11 +27,12 @@ const HUB = [["body", "Body", ICONS.body], ["photos", "Photos", ICONS.camera], [
 export function ProgressView({ arg }: { arg: string }) {
   useGarmin();
   const today = todayDate(), [k, d] = arg.split("@"), kind: SpanKind = k === "month" || k === "plan" ? k : "week";
-  const p = periodOf(kind, isDate(d) && d < today ? d : today), first = firstDay(), due = Review.dueReview();
+  const p = periodOf(kind, isDate(d) && d < today ? d : today), first = firstDay(), due = Review.dueReview(), plan = Store.planOn(today);
   const go = (to: SpanKind, day?: string) => location.replace("#/progress/" + to + (day && day < today ? "@" + day : ""));
   return (
     <div className="view dash">
       <header className="top"><h1>Progress</h1>{kind !== "plan" && sessionsIn(p.from, p.upTo).length > 0 && <a className="btn small sharebtn" aria-label={"Share this " + kind} data-testid="to-share" href={shareHref(kind, p.from)}>{ICONS.share()}Share</a>}</header>
+      {plan && <ProgrammeLine plan={plan} today={today} href="#/plan" />}
       <nav className="hub" aria-label="Look back at">{HUB.map(([to, name, icon]) => <a key={to} className="btn" href={"#/" + to} data-testid={"to-" + to}>{icon()}{name}</a>)}</nav>
       {due && <ReviewCard />}
       <section className="when">
@@ -143,7 +145,7 @@ function Food({ p }: { p: Period }) {
           {f.days > 0 && <div><dt>Eaten<span>{f.target && "target " + n0(f.target.kcal)}</span></dt><dd>{n0(f.kcal)}</dd></div>}
           {(f.both || f.burned) && <div><dt>Burned<span>by your watch</span></dt><dd>{n0(f.both?.burned || f.burned!.kcal)}</dd></div>}
           {f.days > 0 && <div><dt>Protein<span>{f.target && "target " + n0(f.target.protein) + " g"}</span></dt><dd>{n0(f.protein)} g</dd></div>}</dl>}
-        <Chart label={"Calories eaten" + (burned.length ? " and burned" : "") + (long ? ", average for each week" : ", day by day")} bars={{ name: "Eaten", points: eaten }} lines={burned.length ? [{ name: "Burned", points: burned }] : []} limits={target ? [{ value: target, name: "Target " + n0(target) }] : []} from={p.from} to={long ? undefined : p.to} span={long ? 7 : 1} list
+        <Chart label={"Calories eaten" + (burned.length ? " and burned" : "") + (long ? ", average for each week" : ", day by day")} bars={{ name: "Eaten", points: eaten, area: "food" }} lines={burned.length ? [{ name: "Burned", points: burned, area: "train" }] : []} limits={target ? [{ value: target, name: "Target " + n0(target) }] : []} from={p.from} to={long ? undefined : p.to} span={long ? 7 : 1} list
           text={(v) => n0(v) + " kcal"} axis={n0} when={long ? (d) => "a day, " + weekOf(d) : undefined} />
         {f?.both && <p>You ate {Math.abs(gap) < 50 ? "about what you burned" : <><b>{n0(Math.abs(gap))} kcal a day {gap < 0 ? "less" : "more"}</b> than you burned</>}.</p>}
         <p className="dim">{f?.days ? "Averages from " + f.days + " full " + (f.days === 1 ? "day" : "days") + " of food" + (f.both && f.both.days < f.days ? ", " + f.both.days + " with your watch's figures" : "") + "." : "Averages need a full day of food, which is " + n0(FULL_DAY_KCAL) + " kcal or more."}{f?.burned && " A watch can be a few hundred out, so go by your weight."}</p></>}
