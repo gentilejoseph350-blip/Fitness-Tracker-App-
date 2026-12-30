@@ -412,7 +412,9 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 .guesses .kcal .field { width: 84px; min-height: 44px; }
 
 /* ---- coach ---- */
-.coach .top { min-height: 44px; }
+/* The chat opens at its newest message (components/newest.ts), so the top of it stays in view. */
+.coach .top { position: sticky; top: calc(36px + env(safe-area-inset-top)); z-index: 3; min-height: 44px; margin: 0 -16px; padding: 0 16px 6px; background: var(--bg); }
+#app:has(> .coach) > .failbanner { position: sticky; top: calc(36px + env(safe-area-inset-top)); z-index: 5; }
 .ideas { display: grid; gap: 10px; }
 .ideas p { margin-bottom: 4px; }
 .talk { display: flex; flex-direction: column; gap: 10px; }
@@ -451,7 +453,10 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 .chips { flex: 0 0 calc(100% + 32px); margin: 0 -16px; padding: 0 16px; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 .chips::-webkit-scrollbar { display: none; }
 .chips button { flex: none; min-height: 40px; padding: 8px 14px; border: 0; border-radius: 20px; background: var(--raised); font-size: 14px; white-space: nowrap; }
-.coach { padding-bottom: 108px; }
+.coach { overflow-anchor: none; padding-bottom: calc(var(--box, 112px) - 14px + max(0px, var(--kb, 0px) - var(--tabs))); }
+.tonewest { position: absolute; right: max(16px, calc((100vw - 528px) / 2)); bottom: calc(100% + 10px); min-width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); border-radius: 22px; background: var(--raised); box-shadow: 0 4px 16px rgb(0 0 0 / .45); }
+.tonewest svg { width: 20px; height: 20px; }
+.tonewest.unread { padding: 0 12px 0 16px; border: 0; background: var(--text); color: var(--bg); font-weight: 600; }
 
 /* ---- charts ---- */
 /* A line takes the colour of the area it's about: see .in-train and the others. */

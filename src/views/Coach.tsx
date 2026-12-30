@@ -7,6 +7,7 @@ import { actionProblem, carryOut, describeAction, takeBack, turnDown, type ChatA
 import { useAttach } from "../components/Attach";
 import { SuggestionsSheet } from "../components/CoachCards";
 import { useMic } from "../components/Mic";
+import { useNewest } from "../components/newest";
 import { suggestedNow } from "../data/suggest";
 import { canSpeak, hush, say, wakeVoice } from "../coach/voice";
 import { todayDate } from "../lib/dates";
@@ -35,7 +36,7 @@ export function CoachView({ start }: { start: string }) {
   useEffect(() => { if (!blocked) void Api.checkStatus(); }, [blocked]);
   useEffect(() => hush, []);   // leaving the screen stops it reading out
   const status = Api.getStatus(), messages = Store.chatMessages(), sending = Api.isSending(), problem = Api.getProblem(), last = messages[messages.length - 1];
-  useEffect(() => { scrollTo(0, document.documentElement.scrollHeight); }, [messages.length, sending]);
+  const off = blocked || status.state === "off", newest = useNewest(last?.id, last?.role === "user", !off);
 
   // Read out a reply that arrives while you're here, not the ones that were already on screen.
   const heard = useRef(last?.id);
@@ -45,7 +46,7 @@ export function CoachView({ start }: { start: string }) {
     if (last.role === "assistant" && Store.prefs().speak) say([last.text, ...last.actions.map((a) => describeAction(a).title + ".")].filter(Boolean).join(" "));
   }, [last?.id]);
 
-  if (blocked || status.state === "off") {
+  if (off) {
     return (
       <div className="view"><header className="top"><h1>Coach</h1></header>
         <section className="panel notice" data-testid="coach-off"><h2>The coach isn't set up yet</h2>
@@ -69,7 +70,7 @@ export function CoachView({ start }: { start: string }) {
   const pct = status.state === "ready" && status.limit ? Math.min(100, Math.round(status.spent / status.limit * 100)) : null;
 
   return (
-    <div className="view coach">
+    <div className="view coach" ref={newest.view}>
       <header className="top"><div><h1>Coach</h1>{pct != null && <p className="dim">{pct}% of today's limit used</p>}</div>
         {canSpeak && !Store.needsStage1() && <button className="iconbtn" aria-pressed={speak} aria-label="Read replies out loud" data-testid="speak" onClick={() => { if (speak) hush(); else wakeVoice(); Store.setPrefs({ speak: !speak }); toast(speak ? "Replies won't be read out" : "Replies will be read out"); }}>{speak ? ICONS.sound() : ICONS.mute()}</button>}
         {open && <a className="btn small" href={"#/session/" + encodeURIComponent(open.sessionKey!)} data-testid="back-to-session">Back to {open.title}</a>}</header>
@@ -77,13 +78,14 @@ export function CoachView({ start }: { start: string }) {
       {!messages.length && <div className="ideas"><p>Tell me what you did or ate, ask about your training, or say what isn't working. The paperclip sends a photo, screenshot, PDF or export.</p><p>Nothing is saved until you confirm it, and you can undo it.</p>
         {IDEAS.map((i) => <button key={i} className="alt" onClick={() => { setText(i); box.current?.focus(); }}>{i}</button>)}
         {advised > 0 && <button className="btn" data-testid="open-cards" onClick={() => setAdvice(true)}>{advised === 1 ? "See 1 suggestion" : "See " + advised + " suggestions"}</button>}</div>}
-      {messages.length > shown && <button className="btn quiet" onClick={() => setShown(shown + PAGE)}>Show earlier messages</button>}
+      {messages.length > shown && <button className="btn quiet" data-testid="earlier" onClick={() => { newest.hold(); setShown(shown + PAGE); }}>Show earlier messages</button>}
       <div className="talk" aria-live="polite">
         {messages.slice(-shown).map((m) => <Message key={m.id} m={m} />)}
         {sending && <p className="bubble them thinking">{Api.isBuilding() ? "Working on your plan. This can take a minute or two, so keep the app open." : Api.lookingAt() ? "Looking through " + Api.lookingAt() + "…" : last && Api.filesOf(last.id).length ? "Reading what you sent…" : "Thinking…"}</p>}
         {waiting && <p className="outcome bad" role="alert">{problem || "That message didn't get a reply."} <button className="link" onClick={() => void Api.ask()}>Ask again</button></p>}
       </div>
-      <form className="composer" onSubmit={(e) => { e.preventDefault(); send(text); }}>
+      <form className="composer" ref={newest.box} onSubmit={(e) => { e.preventDefault(); send(text); }}>
+        {newest.away && <button type="button" className={"tonewest" + (newest.unread ? " unread" : "")} data-testid="to-newest" aria-label={newest.unread ? "New reply. Go to it" : "Go to the newest message"} onClick={newest.down}>{newest.unread && "New reply"}{ICONS.down()}</button>}
         {messages.length > 0 && !text && !mic.on && !sending && !attach.row && <div className="chips" role="group" aria-label="Quick questions">{advised > 0 && <button type="button" className="hot" data-testid="open-cards" onClick={() => setAdvice(true)}>{advised === 1 ? "1 suggestion" : advised + " suggestions"}</button>}{QUICK.map((q) => <button type="button" key={q.name} onClick={() => quick(q)}>{q.name}</button>)}</div>}
         {(attach.says || mic.says) && <p className="dim" role="status">{attach.says || mic.says}</p>}
         {attach.row}{attach.button}{attach.rest}

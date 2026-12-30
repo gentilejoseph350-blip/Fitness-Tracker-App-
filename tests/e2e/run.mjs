@@ -1253,6 +1253,22 @@ async function theCoach() {
     assert.equal(db.chat_messages.filter((m) => m.content === "How's my week?").length, 1);
   });
 
+  await step("the chat opens at its newest message, stays there as replies arrive, and leaves you be while you read back", async () => {
+    // How far the newest message is above the message box: a small gap when you're at the end, well below it when you're not.
+    const gap = () => page.evaluate(() => { const box = document.querySelector(".composer"), last = [...document.querySelectorAll(".talk > *")].pop(); return box && last ? Math.round(box.getBoundingClientRect().top - last.getBoundingClientRect().bottom) : NaN; }), atEnd = (what) => until(what, async () => { const g = await gap(); return g >= 4 && g <= 40; });
+    const long = (n) => "Message " + n + ". " + "Keep the lifts heavy and the rests honest. ".repeat(4), tab = (name) => page.locator(".tabbar").getByRole("link", { name, exact: true }).click(), first = Date.parse(TODAY + "T00:00:00Z") - 864e5;
+    for (let i = 0; i < 44; i++) db.chat_messages.push({ id: "77777777-0000-4000-8000-0000000000" + String(i).padStart(2, "0"), user_id: USER.id, role: i % 2 ? "assistant" : "user", content: long(i), actions: [], created_at: new Date(first + i * 6e4).toISOString() });
+    await page.goto(BASE + "/#/plan"); await page.reload(); await page.getByRole("heading", { name: "Plan", exact: true }).waitFor(); await tab("Coach"); await atEnd("opening from its tab"); await shot(page, "50-coach-newest", false);
+    await tab("Food"); await page.getByTestId("add-food").waitFor(); await until("other screens start at the top", () => page.evaluate(() => scrollY === 0)); await tab("Coach"); await atEnd("coming back to it");
+    await page.reload(); await page.getByTestId("coach-input").waitFor(); await atEnd("opening the app on it");
+    await ask("Long answer please", words(long("new").repeat(3))); await page.getByText("Message new.").first().waitFor(); await atEnd("a long reply"); assert.equal(await page.getByTestId("to-newest").count(), 0);
+    await page.getByTestId("coach-input").fill("one\ntwo\nthree\nfour"); await atEnd("typing something long"); await page.evaluate(() => document.documentElement.style.setProperty("--kb", "336px")); await atEnd("with the keyboard up"); await page.evaluate(() => document.documentElement.style.setProperty("--kb", "0px")); await page.getByTestId("coach-input").fill(""); await atEnd("and down again");
+    // Reading back: a reply that arrives doesn't pull you away from it.
+    coach.state.wait = 700; await ask("Another", words("Here you go.")); await page.mouse.move(180, 400); await page.mouse.wheel(0, -1500); await page.getByTestId("to-newest").waitFor(); const y = await page.evaluate(() => scrollY);
+    await page.getByTestId("to-newest").getByText("New reply").waitFor(); coach.state.wait = 0; assert.equal(await page.evaluate(() => scrollY), y, "still where you were reading"); await page.getByTestId("to-newest").click(); await atEnd("the button takes you down"); await page.getByText("Here you go.").waitFor(); assert.equal(await page.getByTestId("to-newest").count(), 0);
+    await page.evaluate(() => scrollTo(0, 0)); await page.getByTestId("to-newest").waitFor(); const n = await page.locator(".talk .bubble").count(), top = await page.locator(".talk .bubble").first().elementHandle(), spot = () => top.evaluate((e) => Math.round(e.getBoundingClientRect().top)), was = await spot();
+    await page.getByTestId("earlier").click(); await until("the older ones", async () => (await page.locator(".talk .bubble").count()) > n); assert.ok(Math.abs((await spot()) - was) <= 2, "older ones go in above without moving your place"); await expectSaved(page);
+  });
 }
 
 /** Draws an EAN-13 barcode, the kind on shop food, on a canvas in the page. */

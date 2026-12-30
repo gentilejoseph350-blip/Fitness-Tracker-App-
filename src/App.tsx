@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { configProblem, PROJECT, storedPerson, TEST_COPY, watchPerson, type Person } from "./lib/supabase";
 import * as Store from "./data/store";
 import { FailedBanner, ICONS, OfflineNote, SaveStatus, useHash, useStore } from "./components/common";
@@ -90,7 +90,8 @@ function SignedInGate() {
 
 function Main() {
   const r = useHash();
-  useEffect(() => { window.scrollTo(0, 0); }, [r.name, r.arg]);
+  // Every screen starts at the top, apart from the chat, which opens at its newest message.
+  useLayoutEffect(() => { if (r.name !== "coach") window.scrollTo(0, 0); }, [r.name, r.arg]);
   let content: React.ReactNode, tab: string | undefined = r.name;
   switch (r.name) {
     case "session": content = <SessionView key={r.arg} id={r.arg} />; tab = undefined; break;
