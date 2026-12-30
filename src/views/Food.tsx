@@ -1,6 +1,6 @@
 /* The Food tab: a day's food against your targets, then each meal in its own section, shut until
    you tap it. And the screen for adding to it. */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { lookAt, targetNow } from "../data/eating";
 import { dayOn } from "../data/garmin";
 import * as Store from "../data/store";
@@ -44,7 +44,7 @@ export function FoodView({ date: asked }: { date: string }) {
       </header>
       <DaySummary t={totals(all)} targets={targetsOn(date)} any={all.length > 0} burned={dayOn(date)?.kcal_total} soFar={date === today} />
       {date === today && <News today={today} />}
-      <Meals key={date} date={date} today={today} back={asked === date} all={all} onEntry={setEntry} onMeal={setMeal} />
+      <Meals key={date} date={date} today={today} all={all} onEntry={setEntry} onMeal={setMeal} />
       {date === today && <LookBack today={today} />}
       <button className="btn quiet" onClick={() => setMfp(true)}>Import from MyFitnessPal</button>
       <div className="dock"><a className="btn primary big wide" data-testid="add-food" href={addNow(date)}>Add food</a></div>
@@ -71,7 +71,7 @@ function DaySummary({ t, targets, any, burned, soFar }: { t: Totals; targets: Fo
       ))}</div>
       {any && t.unknown.length > 0 && <p className="dim">Some of this food doesn't say how much {list(t.unknown)} it has, so the real total is higher.</p>}
       {t.estimated && <p className="dim">Includes estimates.</p>}
-      {burned && <p className="dim" data-testid="burned">Your watch says you{soFar ? "'ve burned " + n0(burned) + " kcal so far." : " burned " + n0(burned) + " kcal."}</p>}
+      {!!burned && <p className="dim" data-testid="burned">Your watch says you{soFar ? "'ve burned " + n0(burned) + " kcal so far." : " burned " + n0(burned) + " kcal."}</p>}
     </section>
   );
 }
@@ -89,24 +89,26 @@ function LookBack({ today }: { today: string }) {
 }
 
 const MEAL_ICON: Record<Meal, IconName> = { breakfast: "sunrise", lunch: "sun", dinner: "food", snacks: "snack", drinks: "drink" };
-/** What was open when you went to add something, so it still is when you come back from there. Any
+/** What was open when you went to add something, so it still is when you come straight back. Any
     other way in and everything starts shut. */
 let openThen = { date: "", ids: [] as string[] };
-function Meals({ date, today, back, all, onEntry, onMeal }: { date: string; today: string; back: boolean; all: FoodEntry[]; onEntry: (e: FoodEntry) => void; onMeal: (m: Meal) => void }) {
-  const [open, setOpen] = useState<string[]>(() => (back && openThen.date === date ? openThen.ids : []));
-  useEffect(() => { openThen = { date: "", ids: [] }; }, []);
+const forget = () => { openThen = { date: "", ids: [] }; }, goingTo = (screen: string) => location.hash.startsWith("#/" + screen);
+function Meals({ date, today, all, onEntry, onMeal }: { date: string; today: string; all: FoodEntry[]; onEntry: (e: FoodEntry) => void; onMeal: (m: Meal) => void }) {
+  const [open, setOpen] = useState<string[]>(() => (openThen.date === date ? openThen.ids : [])), now = useRef(open);
+  now.current = open;
+  useEffect(() => { forget(); return () => { if (goingTo("add")) openThen = { date, ids: now.current }; }; }, []);
   const toggle = (id: string) => setOpen((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
   return <div className="folds">
-    {MEALS.map((m) => <MealFold key={m.id} meal={m.id} date={date} today={today} entries={all.filter((e) => e.meal === m.id)} open={open.includes(m.id)} onToggle={() => toggle(m.id)} onAdd={() => { openThen = { date, ids: open }; }} onEntry={onEntry} onMeal={() => onMeal(m.id)} />)}
+    {MEALS.map((m) => <MealFold key={m.id} meal={m.id} date={date} today={today} entries={all.filter((e) => e.meal === m.id)} open={open.includes(m.id)} onToggle={() => toggle(m.id)} onEntry={onEntry} onMeal={() => onMeal(m.id)} />)}
     {date === today && <MealIdeas today={today} unfolded={open.includes("ideas")} onToggle={() => toggle("ideas")} />}
   </div>;
 }
-function MealFold({ meal, date, today, entries, open, onToggle, onAdd, onEntry, onMeal }: { meal: Meal; date: string; today: string; entries: FoodEntry[]; open: boolean; onToggle: () => void; onAdd: () => void; onEntry: (e: FoodEntry) => void; onMeal: () => void }) {
+function MealFold({ meal, date, today, entries, open, onToggle, onEntry, onMeal }: { meal: Meal; date: string; today: string; entries: FoodEntry[]; open: boolean; onToggle: () => void; onEntry: (e: FoodEntry) => void; onMeal: () => void }) {
   const name = mealName(meal), drinks = meal === "drinks", ml = drinks ? entries.reduce((n, e) => n + drinkMl(e), 0) : 0, t = totals(entries);
   const before = entries.length || drinks ? null : lastMeal(meal, date);
   const total = !entries.length ? (date < today ? "Nothing logged" : "Nothing yet") : drinks ? [ml ? litres(ml) : "", t.kcal || !ml ? n0(t.kcal) + " kcal" : ""].filter(Boolean).join(", ") : n0(t.kcal) + " kcal, " + n0(t.protein) + " g protein";
   return (
-    <Fold id={"meal-" + meal} area="food" icon={MEAL_ICON[meal]} name={name} total={tie(total)} empty={!entries.length} open={open} onToggle={onToggle} add={{ label: "Add to " + name.toLowerCase(), href: addTo(meal, date), onClick: onAdd, testId: "add-" + meal }}>
+    <Fold id={"meal-" + meal} area="food" icon={MEAL_ICON[meal]} name={name} total={tie(total)} empty={!entries.length} open={open} onToggle={onToggle} add={{ label: "Add to " + name.toLowerCase(), href: addTo(meal, date), testId: "add-" + meal }}>
       {entries.length > 0 && <div className="list tight">{entries.map((e) => (
         <button key={e.id} className="listrow" data-testid="food-entry" onClick={() => onEntry(e)}>
           <span><b>{e.name}</b><span className="dim">{[amountText(e.amount, e.unit), e.brand, e.estimated ? "estimate" : ""].filter(Boolean).join(", ")}</span></span><span>{n0(e.kcal)}</span></button>
@@ -132,6 +134,7 @@ export function AddView({ arg }: { arg: string }) {
   const [typed, setTyped] = useState(""), [sheet, setSheet] = useState<Showing>(null), [added, setAdded] = useState<FoodEntry[]>([]);
   const [brands, setBrands] = useState<{ busy: boolean; found: FoodPick[]; say: string } | null>(null);
   const [more, setMore] = useState(false);
+  useEffect(() => () => { if (!goingTo("food")) forget(); }, []);
   const [lost, setLost] = useState<{ say: string; barcode?: string } | null>(null);   // a barcode being looked up, or one that didn't work
   const tick = Store.getTick(), known = useMemo(() => ({ uses: usesSince(addDays(today, -60)), last: lastAmounts() }), [tick, today]);
   if (Store.needsStage2()) return <div className="view"><header className="top"><a className="iconbtn" href="#/food" aria-label="Back">{ICONS.back()}</a><h1>Add food</h1></header><UpdateNeeded /></div>;

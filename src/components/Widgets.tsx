@@ -24,6 +24,8 @@ export function AreaCard({ testId, area, icon, name, href, onClick, wide, hint, 
   return href ? <a className={cls} href={href} data-testid={testId}>{inside}</a> : <button type="button" className={cls} onClick={onClick} data-testid={testId}>{inside}</button>;
 }
 /** The one number on a box like that, and what it counts. */
+/** A card with nothing to show yet: says so in words, and what would put something there. */
+export const NoneYet = ({ children }: { children: ReactNode }) => <><b className="noneyet">None yet</b><span className="dim">{children}</span></>;
 export const Figure = ({ value, unit }: { value: string; unit?: string }) => <span className="areafig"><b>{value}</b>{unit && <i>{unit}</i>}</span>;
 interface FactProps { area: Area; icon: IconName; name: string; value: ReactNode; note?: ReactNode; href?: string; onClick?: () => void; testId?: string }
 /** A small box with one number in it. It opens something if there's anywhere to go. */

@@ -9,7 +9,7 @@ import { aWeek, goalWeight, phaseOn, programme, type Plan } from "../lib/plan";
 import { num } from "../lib/training";
 import { ICONS, tie } from "./common";
 import { GoalSheet, NewPlanSheet, PhaseSheet, RulesSheet } from "./PlanSheets";
-import { AreaCard, Chip, Fact, Figure, GoalBar, PhaseTrack, TYPE_ICON } from "./Widgets";
+import { AreaCard, Chip, Fact, Figure, GoalBar, NoneYet, PhaseTrack, TYPE_ICON } from "./Widgets";
 
 const n0 = (n: number) => n.toLocaleString("en-GB"), kg = (n: number) => (Math.round(n * 10) / 10).toLocaleString("en-GB") + " kg";
 const stop = (t: string) => t.replace(/[.\s]+$/, "") + ".";
@@ -30,7 +30,7 @@ export function PlanBoxes({ plan, when, today, goal }: { plan: Plan; when: strin
         <GoalBox plan={plan} today={today} onOpen={() => setOpen("goal")} />
         <CheckInsBox plan={plan} today={today} />
         <AreaCard testId="edit-rules" area="plain" icon="rules" name="Rules" onClick={() => setOpen("rules")}>
-          {plan.rules.length ? <><Figure value={String(plan.rules.length)} unit={plan.rules.length === 1 ? "rule" : "rules"} /><span className="dim clamp">{plan.rules[0]}</span></> : <><Figure value="–" /><span className="dim">None yet. Add your own</span></>}
+          {plan.rules.length ? <><Figure value={String(plan.rules.length)} unit={plan.rules.length === 1 ? "rule" : "rules"} /><span className="dim clamp">{plan.rules[0]}</span></> : <NoneYet>Add your own</NoneYet>}
         </AreaCard>
         {!over && <NewPlan />}
       </div>
@@ -55,7 +55,7 @@ function SessionsBox({ plan, target }: { plan: Plan; target?: number }) {
   const all = plan.sessions, main = all.filter((s) => s.perBlock > 0), shown = main.length ? main : all;
   return (
     <AreaCard testId="to-sessions" area="train" icon="weights" name="Sessions" href="#/plan/@sessions">
-      {!all.length ? <><Figure value="–" /><span className="dim">None yet. Add your first</span></> : <>
+      {!all.length ? <NoneYet>Add your first</NoneYet> : <>
         {target != null ? <Figure value={aWeek(target)} unit="a week" /> : <Figure value={String(all.length)} unit={all.length === 1 ? "session" : "sessions"} />}
         <span className="kinds" aria-hidden="true">{shown.slice(0, 6).map((s) => <i key={s.key}>{ICONS[TYPE_ICON[s.type]]()}</i>)}</span>
         <span className="dim clamp">{shown.map((s) => s.name).join(", ")}</span></>}
@@ -78,7 +78,7 @@ function CheckInsBox({ plan, today }: { plan: Plan; today: string }) {
   const all = plan.checkins, next = all.find((c) => c.date >= today);
   return (
     <AreaCard testId="to-checkins" area="body" icon="ruler" name="Check-ins" href="#/plan/@checkins">
-      {!all.length ? <><Figure value="–" /><span className="dim">Days to measure how you're doing</span></> : <>
+      {!all.length ? <NoneYet>Days to measure how you're doing</NoneYet> : <>
         {next ? <Figure value={next.date === today ? "Today" : shortDate(next.date)} unit={next.date === today ? "" : inDays(next.date, today)} /> : <Figure value={String(all.length)} unit="all done" />}
         <span className="dots" aria-hidden="true">{all.slice(0, 12).map((c) => <i key={c.id} className={c.date < today ? "past" : c === next ? "next" : ""} />)}</span>
         <span className="dim clamp">{next ? next.items.join(", ") : "Add another whenever you like"}</span></>}

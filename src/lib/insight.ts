@@ -51,7 +51,7 @@ export interface InsightFacts {
 
 const and = (xs: string[]) => (xs.length > 1 ? xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1] : xs[0] || "");
 const cap = (t: string) => t.replace(/^./, (c) => c.toUpperCase());
-/** "Shoulders & chest" in the middle of a sentence, leaving names like CrossFit alone. */
+/** An exercise's name in the middle of a sentence, leaving names like CrossFit alone. A session keeps its capital, because "it's lower today" doesn't read as a name. */
 const low = (t: string) => t.replace(/^[A-Z](?=[a-z]+(\s|$))/, (c) => c.toLowerCase());
 const n0 = (x: number) => Math.round(x).toLocaleString("en-GB");
 const near = (x: number, to: number) => Math.round(x / to) * to;
@@ -71,13 +71,13 @@ function list() {
 
 /** What's true of today, the one that matters most first. */
 export function dayInsights(f: InsightFacts): Insight[] {
-  const { out, add } = list(), less = f.sleep != null && f.sleepUsual != null ? f.sleepUsual - f.sleep : null, hard = f.next?.type === "weights" || f.next?.type === "class", name = f.next ? low(f.next.name) : "";
+  const { out, add } = list(), less = f.sleep != null && f.sleepUsual != null ? f.sleepUsual - f.sleep : null, hard = f.next?.type === "weights" || f.next?.type === "class", name = f.next?.name || "";
 
   if (f.done.length) {
     const sets = f.done.reduce((n, x) => n + x.sets, 0), works = [...new Set(f.done.flatMap((x) => x.works))].slice(0, 3), again = f.after ? shared(works, f.after.works) : [];
     if (sets && works.length) add("did", "train", "What you did today", n0(sets) + (sets === 1 ? " set" : " sets") + ", most of them for your " + and(works) + "." + (!f.after ? "" : again.length ? " " + f.after.name + " on " + onDay(f.after.date) + " uses your " + and(again) + " again, so eat and sleep well before then." : works.length && f.after.works.length ? " " + f.after.name + " on " + onDay(f.after.date) + " uses different muscles, so these get to recover." : ""), "#/muscles");
     // A class or a swim has no sets to count, so it looks ahead instead.
-    else if (f.after?.works.length) add("next_up", "train", "Next up is " + low(f.after.name), "It's on " + onDay(f.after.date) + " and works your " + and(f.after.works.slice(0, 3)) + ", so go easy on those until then.", "#/plan");
+    else if (f.after?.works.length) add("next_up", "train", "Next up is " + f.after.name, "It's on " + onDay(f.after.date) + " and works your " + and(f.after.works.slice(0, 3)) + ", so go easy on those until then.", "#/plan");
   }
   if (!f.done.length && f.next && less != null && less >= 0.75 && hard) add("short_night", "rest", "A shorter night than usual", "It's " + name + " today, so give yourself a longer warm-up and stop a rep or two before your limit.", "#/progress/recovery", nightBars(f));
   if (!f.done.length && f.next) {
@@ -87,15 +87,15 @@ export function dayInsights(f: InsightFacts): Insight[] {
     if (f.lift && !f.lift.up && (f.lift.change || 0) >= 0.005) add("stronger", "train", f.lift.name + " is going up", "Last time was " + f.lift.did + ", stronger than the time before. Match it today and you've held the gain.", "#/lifts");
     if (less != null && less <= -0.5 && hard) add("good_night", "rest", "A good night to train on", "You slept longer than usual, and it's " + name + " today. A good day to push your first exercise.", "#/progress/recovery", nightBars(f));
     if (f.lift && !f.lift.up && (f.lift.change || 0) < 0.005) add("to_beat", "train", "What to beat today", f.lift.name + " was " + f.lift.did + " last time. One more rep on any set is progress.", "#/lifts");
-    if (!f.lift && f.next.works.length) add("first", "train", "What today works", cap(name) + " is mostly your " + and(f.next.works.slice(0, 3)) + ". Write down what you lift, so there's something to beat next time.", "#/muscles");
+    if (!f.lift && f.next.works.length) add("first", "train", "What today works", name + " is mostly your " + and(f.next.works.slice(0, 3)) + ". Write down what you lift, so there's something to beat next time.", "#/muscles");
   }
   if (!f.done.length && !f.next && !f.starts) {
     const works = f.tired.slice(0, 3);
-    if (works.length && f.after) add("repair", "rest", "What today's rest is for", "Your " + and(works) + " did the work in the last two days. They repair today, ready for " + low(f.after.name) + " on " + onDay(f.after.date) + ".", "#/muscles");
+    if (works.length && f.after) add("repair", "rest", "What today's rest is for", "Your " + and(works) + " did the work in the last two days. They repair today, ready for " + f.after.name + " on " + onDay(f.after.date) + ".", "#/muscles");
     else if (f.week && f.week.target && f.week.done >= f.week.target) add("target", "train", "This week's work is done", "Everything your plan asks for this week is ticked off. Rest easy, or take a walk to stay loose.", "#/plan");
   }
   if (f.hr != null && f.hrUsual != null && f.hrUsual - f.hr >= 3) add("low_hr", "rest", "Your heart is well rested", "Your resting heart rate is a few beats below your usual. That's normally a sign you've recovered well.", "#/progress/recovery");
-  if (f.starts) add("starts", "train", f.starts.inDays === 1 ? "Your programme starts tomorrow" : f.starts.inDays + " days until week 1", (f.starts.first ? "First up is " + low(f.starts.first) + ". " : "") + (f.sleepUsual == null ? "If you have a watch, wear it at night until then, so the app knows what's normal for you when you start." : "The app already knows your usual sleep and heart rate, so it can tell from day one when you need to ease off."), "#/plan");
+  if (f.starts) add("starts", "train", f.starts.inDays === 1 ? "Your programme starts tomorrow" : f.starts.inDays + " days until week 1", (f.starts.first ? "First up is " + f.starts.first + ". " : "") + (f.sleepUsual == null ? "If you have a watch, wear it at night until then, so the app knows what's normal for you when you start." : "The app already knows your usual sleep and heart rate, so it can tell from day one when you need to ease off."), "#/plan");
   if (!out.length && less != null) add("sleep", "rest", Math.abs(less) < 0.5 ? "A normal night for you" : less > 0 ? "A shorter night than usual" : "More sleep than usual", f.done.length ? (Math.abs(less) < 0.5 ? "You trained on your usual amount of sleep. The same again tonight helps you recover from it." : less > 0 ? "You trained on less sleep than usual, so an early night would help you recover." : "You trained on a good night's sleep. Another one tonight helps you recover.") : f.next ? "Nothing in it says to change today's " + name + "." : less >= 0.5 ? "With nothing planned today, an early night would put it right." : "Nothing is planned today, so your body gets the full benefit of it.", "#/progress/recovery", nightBars(f));
   return out;
 }

@@ -36,7 +36,7 @@ describe("about today", () => {
   test("nothing to go on, nothing said", () => { expect(pickInsights(none, 0)).toEqual({ day: null, week: null }); });
   test("a short night before a hard session comes first, with the week's sleep drawn", () => {
     const i = day({ next: PUSH, sleep: 5.5, sleepUsual: 7.2, nights: nights([7, 7.5, null, 7, 6.8, 7.4, 5.5], [1, 3]), lift: BENCH });
-    expect(i).toMatchObject({ id: "short_night", area: "rest", text: expect.stringMatching(/^It's push today, so give yourself a longer warm-up/) });
+    expect(i).toMatchObject({ id: "short_night", area: "rest", text: expect.stringMatching(/^It's Push today, so give yourself a longer warm-up/) });
     expect(i.bars).toMatchObject({ values: [7, 7.5, null, 7, 6.8, 7.4, 5.5], line: 7.2, lit: [false, true, false, true, false, false, false], say: expect.stringMatching(/^Sleep, last 7 nights: Mon 7\sh, Tue 7\sh\s30\smin, Thu/) });
     expect(day({ next: { ...PUSH, type: "swim" }, sleep: 5.5, sleepUsual: 7.2, lift: null, tired: [] }).id).not.toBe("short_night");
   });
@@ -47,8 +47,8 @@ describe("about today", () => {
     expect(day({ next: PUSH })).toMatchObject({ id: "first", text: expect.stringMatching(/^Push is mostly your chest, shoulders and triceps\. Write down what you lift/) });
   });
   test("the same muscles two days running, and what a rest day is for", () => {
-    expect(day({ next: PUSH, tired: ["shoulders", "back"] })).toMatchObject({ id: "same_muscles", text: "You worked your shoulders in the last two days, and push uses them too. If they're still sore, start lighter and build up." });
-    expect(day({ tired: ["legs", "lower back"], after: { name: "Push", date: "2027-03-19", works: ["chest"] } })).toMatchObject({ id: "repair", text: "Your legs and lower back did the work in the last two days. They repair today, ready for push on Friday." });
+    expect(day({ next: PUSH, tired: ["shoulders", "back"] })).toMatchObject({ id: "same_muscles", text: "You worked your shoulders in the last two days, and Push uses them too. If they're still sore, start lighter and build up." });
+    expect(day({ tired: ["legs", "lower back"], after: { name: "Push", date: "2027-03-19", works: ["chest"] } })).toMatchObject({ id: "repair", text: "Your legs and lower back did the work in the last two days. They repair today, ready for Push on Friday." });
     expect(day({ week: { done: 5, target: 5, daysLeft: 1 } }).id).toBe("target");
   });
   test("once you've trained it's about what you did, and what's next", () => {
@@ -56,11 +56,11 @@ describe("about today", () => {
     expect(day({ done, after: { name: "Shoulders", date: "2027-03-19", works: ["shoulders"] } }).text).toBe("14 sets, most of them for your chest and shoulders. Shoulders on Friday uses your shoulders again, so eat and sleep well before then.");
     expect(day({ done, after: { name: "Legs", date: "2027-03-19", works: ["legs"] } }).text).toMatch(/Legs on Friday uses different muscles/);
     const klass = [{ title: "CrossFit", minutes: 60, sets: 0, works: [] }];   // nothing to count in a class, so it looks ahead
-    expect(day({ done: klass, after: { name: "Lower body", date: "2027-03-19", works: ["legs", "lower back"] } })).toMatchObject({ id: "next_up", title: "Next up is lower body", text: "It's on Friday and works your legs and lower back, so go easy on those until then." });
+    expect(day({ done: klass, after: { name: "Lower body", date: "2027-03-19", works: ["legs", "lower back"] } })).toMatchObject({ id: "next_up", title: "Next up is Lower body", text: "It's on Friday and works your legs and lower back, so go easy on those until then." });
     expect(day({ done: klass, sleep: 7, sleepUsual: 7.1 }).text).toMatch(/^You trained on your usual amount of sleep/); expect(day({ done: klass })).toBeUndefined();
   });
   test("before day one it counts down, and says what helps", () => {
-    expect(day({ starts: { inDays: 3, first: "Lower body" } })).toMatchObject({ id: "starts", title: "3 days until week 1", text: expect.stringMatching(/^First up is lower body\. If you have a watch/) });
+    expect(day({ starts: { inDays: 3, first: "Lower body" } })).toMatchObject({ id: "starts", title: "3 days until week 1", text: expect.stringMatching(/^First up is Lower body\. If you have a watch/) });
     expect(day({ starts: { inDays: 1, first: "" }, sleepUsual: 7 })).toMatchObject({ title: "Your programme starts tomorrow", text: expect.stringMatching(/^The app already knows/) });
   });
 });

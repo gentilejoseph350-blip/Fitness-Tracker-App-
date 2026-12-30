@@ -8,7 +8,7 @@ import { tileText } from "../lib/checkins";
 import { addDays, dayDate, daysBetween, mondayOf, relativeDate, shortDate } from "../lib/dates";
 import { movedText, way, type Trend } from "../lib/trend";
 import { ICONS, tie } from "./common";
-import { AreaCard, Figure, MiniBars, Spark, type IconName } from "./Widgets";
+import { AreaCard, Figure, MiniBars, NoneYet, Spark, type IconName } from "./Widgets";
 
 const n0 = (n: number) => Math.round(n).toLocaleString("en-GB"), one = (n: number) => (Math.round(n * 10) / 10).toLocaleString("en-GB");
 export const METRIC_ICON: Record<string, IconName> = { sleep: "moon", hr: "heart", hrv: "pulse", vo2: "lungs", steps: "steps", stress: "leaf", battery: "battery" };
@@ -34,7 +34,7 @@ function TrainingCard({ today, from }: { today: string; from: string }) {
   return (
     <AreaCard testId="to-training" area="train" icon="weights" name="Training" href="#/progress/training" wide>
       <div className="areasplit">
-        <span>{mine.length ? <><Figure value={n0(mine.length)} unit={mine.length === 1 ? "session" : "sessions"} /><span className="dim">{tie((minutes ? hoursAndMinutes(minutes) + " in all" : "") || "since " + dayDate(from))}</span></> : <><Figure value="–" /><span className="dim">Your first session goes here</span></>}</span>
+        <span>{mine.length ? <><Figure value={n0(mine.length)} unit={mine.length === 1 ? "session" : "sessions"} /><span className="dim">{tie((minutes ? hoursAndMinutes(minutes) + " in all" : "") || "since " + dayDate(from))}</span></> : <NoneYet>Your first session goes here</NoneYet>}</span>
         {mine.length > 0 && weeks.length > 1 && <span className="areabars"><MiniBars values={counts.map((n) => n || null)} line={aims.every((a) => a === aim) ? aim : null} height={48} /><span className="barkey">Each week</span></span>}
       </div>
       {steps && <span className="arealine">{ICONS.steps()}<span><b>{n0(steps.now)}</b> steps a day</span><TrendText m={metric("steps")} t={steps} today={today} short /></span>}
@@ -45,7 +45,7 @@ function StrengthCard({ today, from }: { today: string; from: string }) {
   const all = strengthSince(from, today), some = all.filter((l) => l.change != null), main = some.some((l) => l.main) ? some.filter((l) => l.main) : some, top = main.length ? main.reduce((a, b) => (b.change! > a.change! ? b : a)) : null, up = main.filter((l) => l.change! >= 0.005).length;
   return (
     <AreaCard testId="to-strength" area="train" icon="bolt" name="Strength" href="#/progress/strength">
-      {!top ? <><Figure value="–" /><span className="dim">{all.length ? "Do a lift twice and it shows here" : "Your lifts go here"}</span></> : <>
+      {!top ? <NoneYet>{all.length ? "Do a lift twice and it shows here" : "Your lifts go here"}</NoneYet> : <>
         <Figure value={(top.change! >= 0.005 ? "+" : "") + Math.round(top.change! * 100) + "%"} unit={top.name.toLowerCase()} />
         <Spark values={top.points.map((p) => p.value)} />
         <span className="dim">{up} of {main.length} {main[0].main ? "main lifts" : "lifts"} up</span></>}
@@ -56,7 +56,7 @@ function BodyCard({ today }: { today: string }) {
   const fat = scanTrend("body_fat_pct", today), muscle = scanTrend("muscle_kg", today);
   return (
     <AreaCard testId="to-body" area="body" icon="body" name="Body" href="#/body">
-      {!fat && !muscle ? <><Figure value="–" /><span className="dim">Add a body scan to see your fat and muscle</span></> : <>
+      {!fat && !muscle ? <NoneYet>Add a body scan to see your fat and muscle</NoneYet> : <>
         {fat ? <Figure value={one(fat.now) + "%"} unit="body fat" /> : <Figure value={one(muscle!.now) + " kg"} unit="muscle" />}
         <Spark values={(fat || muscle!).points.map((p) => p.value)} />
         {(fat || muscle)!.by != null ? <Moved by={(fat || muscle)!.by!} small={0.3} good={fat ? -1 : 1} words={(v) => one(v) + (fat ? "" : " kg")} after=" since you started" /> : <span className="dim">Scanned {relativeDate((fat || muscle)!.on, today)}</span>}
@@ -79,7 +79,7 @@ function FoodCard({ today, from }: { today: string; from: string }) {
   const near = f?.days && t ? f.kcal - t.kcal : null;
   return (
     <AreaCard testId="to-food" area="food" icon="food" name="Food" href="#/progress/food">
-      {!f?.days ? <><Figure value="–" /><span className="dim">Log a full day of food and your average shows here</span></> : <>
+      {!f?.days ? <NoneYet>Log a full day of food and your average shows here</NoneYet> : <>
         <Figure value={n0(f.kcal)} unit="kcal a day" />
         {weeks.length > 1 && <MiniBars values={weeks.map((w) => w.value)} line={t?.kcal} height={34} />}
         <span className="dim">{near == null ? "" : Math.abs(near) <= t!.kcal * 0.05 ? "On target. " : n0(Math.abs(near)) + (near < 0 ? " under" : " over") + " your target. "}{n0(f.protein)} g protein</span></>}
@@ -90,7 +90,7 @@ function PhotosCard({ today }: { today: string }) {
   const days = photosByDay(Store.rows("photos").filter((p) => p.date >= Store.dayOne(today))), first = days[days.length - 1], last = days[0];
   return (
     <AreaCard testId="to-photos" area="body" icon="camera" name="Photos" href="#/photos">
-      {!days.length ? <><Figure value="–" /><span className="dim">They show changes the scales miss. Only you can see them</span></>
+      {!days.length ? <NoneYet>They show changes the scales miss. Only you can see them</NoneYet>
         : days.length === 1 ? <><Figure value="1" unit="day" /><span className="dim">Taken {relativeDate(last.date, today)}. Another in 4 weeks and you can compare</span></>
         : <><Figure value={apart(first.date, last.date).split(" ")[0]} unit={apart(first.date, last.date).split(" ")[1] + " apart"} /><span className="dim">First {shortDate(first.date)}, latest {shortDate(last.date)}</span></>}
     </AreaCard>

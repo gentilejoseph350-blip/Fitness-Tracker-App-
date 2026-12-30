@@ -20,7 +20,7 @@ export function Fold({ id, area, icon, name, total, empty, open, onToggle, add, 
         <h2><button type="button" aria-expanded={open} aria-controls={id + "-inside"} data-testid={id + "-open"} onClick={onToggle}>
           <Chip icon={icon} /><span><b>{name}</b><span className="dim">{total}</span></span><span className="chev">{ICONS.down()}</span>
         </button></h2>
-        {add.href ? <a className="addround" href={add.href} aria-label={add.label} data-testid={add.testId} onClick={add.onClick}>{ICONS.plus()}</a> : <button type="button" className="addround" aria-label={add.label} data-testid={add.testId} onClick={add.onClick}>{ICONS.plus()}</button>}
+        {add.href ? <a className="addround" href={add.href} aria-label={add.label} data-testid={add.testId}>{ICONS.plus()}</a> : <button type="button" className="addround" aria-label={add.label} data-testid={add.testId} onClick={add.onClick}>{ICONS.plus()}</button>}
       </div>
       <div className="foldin" id={id + "-inside"} hidden={!open}>{open && children}</div>
     </section>
