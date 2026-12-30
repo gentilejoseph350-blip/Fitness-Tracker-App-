@@ -1,8 +1,9 @@
 # FAT2FIT
 
-A personal training hub that installs to the iPhone home screen (a PWA): a daily call on whether
-to train or rest, today's session, quick logging, a food diary, an editable training plan,
-pictures to share, and an optional built-in coach (Claude).
+A personal training hub that installs to the iPhone home screen (a PWA): a dashboard with a daily
+call on whether to train or rest, today's session and quick logging, where you started and where
+you're heading, a food diary, an editable training plan, pictures to share, and an optional
+built-in coach (Claude). Five tabs: **Insights, Progress, Coach, Plan, Food.**
 All data lives in a Supabase database. The phone keeps only the login, entries that haven't
 been sent yet, and a copy of recent data so the app opens with no signal.
 
@@ -26,12 +27,22 @@ app, which keeps it in your own database.
   change that starts on Monday. The original is never edited, and any change can be undone.
 - **Past sessions can't change.** Each session keeps its own copy of what was planned that day.
 - **The week** runs Monday to Sunday. Saved plans keep their numbers for two weeks, because the
-  first ones were written that way, and `src/lib/plan.ts` turns them into a week.
+  first ones were written that way, and `src/lib/plan.ts` turns them into a week. Every screen says
+  where you are in the plan the same way, "Week 1 of 22", from one function there (`programme`).
+- **Day one:** Settings → *Start fresh* erases what you choose from before a date, and loads a plan
+  that starts on it. From then on nothing older counts towards totals, averages, charts or targets,
+  even if you kept it or Garmin sends it again. It's all still in History.
+- **A new plan** can come from a file made for this app, an export, or your own PDF, Word file,
+  spreadsheet or photo. The first two are read on the phone. The others are copied out by Claude, so
+  they need the coach turned on. You see the plan before it replaces yours, and what your document
+  doesn't say is never made up.
 - **Today's session** comes from what's left of this week, and never puts legs the day after a
   hard class. It's plain rules (`src/lib/training.ts`), not AI.
-- **The coach's call, suggestions, weekly wins, meal ideas and food analysis** are plain rules
-  too. They compare your figures with your own usual, cost nothing, and say so when there's too
-  little to go on. There's no made-up score.
+- **The coach's call, insights, suggestions, weekly wins, meal ideas and food analysis** are plain
+  rules too. They compare your figures with your own usual, cost nothing, and say so when there's
+  too little to go on. There's no made-up score.
+- **Colours:** blue is training, orange is food, violet is recovery and teal is your body, on every
+  screen. They're in one place at the top of `src/styles.css`, and nothing is said by colour alone.
 - **The muscle map** is an estimate from the names of the exercises you logged
   (`src/lib/exercises.ts`). The body figures and the how-to drawings are made by the app itself.
 - **Weights** start blank. After that the app shows last time's numbers, and adds weight once
@@ -82,7 +93,7 @@ app, which keeps it in your own database.
 2. **Tables:** Supabase → SQL Editor → paste all of
    `supabase/migrations/20261220000000_phase1_schema.sql` → Run. Then do the same with
    `20261227000000_fat2fit.sql`, `20261228000000_stage1.sql` and `20261229000000_stage2.sql`
-   from the same folder. The app's Today screen also offers whichever of the last three are
+   from the same folder. The app's Insights screen also offers whichever of the last three are
    missing, to copy in one go. Those three are safe to run again.
 3. **Your account:** Authentication → Users → Add user → Create new user (tick *Auto Confirm User*).
 4. **Switch off sign-ups:** Authentication → Sign In / Providers → turn **off** "Allow new
@@ -99,7 +110,7 @@ app, which keeps it in your own database.
    Then redeploy (Deployments → ⋯ → Redeploy).
 6. **iPhone:** open the production URL in Safari → Share → *Add to Home Screen* → open it from
    the icon → sign in. (The home-screen app keeps its own login, separate from Safari.)
-7. **Plan:** load your plan file on the Today screen.
+7. **Plan:** upload your plan on the Insights or Plan screen.
 
 ## The test copy
 
@@ -183,8 +194,10 @@ psql -d <scratch-db> -f supabase/tests/local_auth_stub.sql \
 ```
 index.html                 app shell (Vite entry)
 src/main.tsx, App.tsx      start-up, login gate, screens + tab bar
-src/views/                 Today, Session, Done (just finished), Food, Eating (how you're eating), Coach, Plan, Changes, Progress, Review (weekly check-in), Lifts, Muscles, Body, Photos, History, Garmin, Share, Settings, Fresh (start again), Login
+src/views/                 Insights, Progress (its sections are in Areas, one week or month in LookBack), Coach, Plan, Food, Session, Done (just finished), Eating (how you're eating), Changes, Review (weekly check-in), Lifts, Muscles, Body, Photos, History, Garmin, Share, Settings, Fresh (start again), Login
 src/components/            shared pieces: chart, muscle map, body figure, swaps, how-tos, mic, file boxes, food, check-in and plan forms, scanner, rest timer, save status
+src/components/Widgets.tsx, WidgetGrid.tsx   the look every screen shares, and dragging widgets about
+src/components/PlanUpload.tsx   a new plan from any file, and the look at it before it's used
 src/data/store.ts          the app's data while it's open, and what each change does
 src/data/tables.ts         what each food, photo and Garmin row looks like, both ways
 src/data/db.ts             the few database calls it uses
@@ -196,10 +209,11 @@ src/data/exportImport.ts   export all data / import an export
 src/data/figures.ts        what a week, a month or the plan adds up to. The dashboard, check-in and coach all use it
 src/data/review.ts         the weekly check-in: gathers the facts, and does what you choose
 src/data/share.ts          what a share picture may say about a session, a best, a week or a month
-src/data/call.ts, suggest.ts, wins.ts, why.ts, mealIdeas.ts, eating.ts   gather the facts for the rules of the same name in src/lib/
+src/data/week.ts           one week a day at a time: what you did or what's planned. Insights and Plan both draw it
+src/data/call.ts, insight.ts, suggest.ts, wins.ts, goal.ts, mealIdeas.ts, eating.ts   gather the facts for the rules in src/lib/
 src/data/simpleMeals.ts    plain meals to suggest, made from the UK food list
 src/data/garmin.ts         fetching from Garmin, and which session each activity belongs to
-src/data/home.ts           the parts of the Today screen, their order and which are shown
+src/data/home.ts           the widgets on Insights, their order and which are shown
 src/data/coachApi.ts       talks to /api/chat
 src/data/ukFoods.json      the built-in UK food list
 src/coach/actions.ts       every card the coach can show: what it says, what it does, how it's undone
@@ -208,10 +222,13 @@ src/coach/lookup.ts        what it can ask to see on top of that
 src/coach/voice.ts         the mic and reading replies out
 src/lib/plan.ts            the plan as data: dated changes, undo, weeks
 src/lib/planBuild.ts       turns "4 weeks, 3 sessions" into a full plan with dates
+src/lib/planRead.ts        turns a plan copied out of your own document into one the app can use
 src/lib/training.ts        today's suggestion, next weights, shorter sessions, weekly average
 src/lib/review.ts          the rules behind the weekly suggestion and the rough-night nudge
 src/lib/call.ts            the rules behind train, go easy or rest
-src/lib/suggest.ts, why.ts, mealIdeas.ts, eating.ts, calories.ts   the rules behind suggestions, the daily line, meal ideas and the food analysis
+src/lib/insight.ts         the rules behind the insights about your day and week
+src/lib/goal.ts, trend.ts  start, now and goal, and which way each figure has moved since day one
+src/lib/suggest.ts, mealIdeas.ts, eating.ts, calories.ts   the rules behind suggestions, meal ideas and the food analysis
 src/lib/exercises.ts       the exercises it knows: muscles, kit and likely swaps
 src/lib/figure.ts, howto.ts   the body the muscle map is drawn on, and the how-to drawings and tips
 src/lib/spoken.ts          numbers and sets out of what you said

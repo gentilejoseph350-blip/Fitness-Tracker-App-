@@ -2,6 +2,10 @@
 
 What is done, what is not, and what could not be checked. Updated at the end of each stage.
 
+The newest part is [Round 3](#round-3-one-look-insights-and-a-fresh-start-live-30-december-2026), near the end. It
+renamed the Today screen to **Insights** and rebuilt Progress, so where an older part below says
+"Today", that's the screen now called Insights.
+
 ## Stage 1: fix what exists (put live 28 December 2026)
 
 It went live without a test copy first, at the owner's request. The test copy is still to be switched on.
@@ -47,7 +51,7 @@ Known, and safe to leave for now:
 Built in four parts, each put live once it was tested: coach and food, body and photos, Garmin
 and dashboards, sharing and polish. All four use one database file,
 `supabase/migrations/20261229000000_stage2.sql`. Until that's been run, the app keeps working
-as before and the Today screen shows what to do.
+as before and the Insights screen shows what to do.
 
 ### Fixed after going live
 
@@ -64,13 +68,13 @@ Done:
 - [x] Import a MyFitnessPal export file. You see what's in it first, and it can be taken out again.
 - [x] **Coach.** Type or speak naturally. It proposes, you confirm, and each card has an Undo. One message can hold several things ("weighed 81.5, had a chicken wrap").
 - [x] It knows your goal, plan, sessions, set notes, food, weigh-ins, check-in results and what you did with its earlier cards.
-- [x] It can build a whole new plan with you, and change any part: exercises, sessions, days, phases, targets, goal, rules and check-ins. It can also change what the Today screen shows.
+- [x] It can build a whole new plan with you, and change any part: exercises, sessions, days, phases, targets, goal, rules and check-ins. It can also change what the Insights screen shows.
 - [x] Shorter or lighter version of a session for one day, from the coach or by hand.
 - [x] Everything the coach can change can also be changed by hand in the Plan tab.
 - [x] Mic button where the phone supports it. Optional read-aloud.
 - [x] Log something that isn't in your plan, with or without a plan loaded.
 - [x] **Starting fresh** (Settings): choose what to clear and up to which day, confirm, then build or load a new plan. Earlier plans are kept, and you can go back to one.
-- [x] Move and hide parts of the Today screen.
+- [x] Move and hide parts of the Today screen. (Round 3 made this press, hold and drag.)
 
 How some of it works, so it isn't a surprise:
 
@@ -118,7 +122,7 @@ Done:
 - [x] **Garmin** (Settings → Garmin) through its official Personal API: activities, sleep, resting heart rate, HRV, steps, calories burned, stress and Body Battery. It fetches by itself when you open the app, every 3 hours at most. No unofficial libraries, and it never asks for your Garmin password.
 - [x] Activities find the session they belong to. You can change that, log one you missed in a tap, or leave it out.
 - [x] A reminder two weeks before the Garmin key runs out, and a clear message if it stops working.
-- [x] **One dashboard** (Progress) for training, strength, weight, food against calories burned, sleep and recovery, and body composition, by week, month or the whole plan.
+- [x] **One dashboard** (Progress) for training, strength, weight, food against calories burned, sleep and recovery, and body composition, by week, month or the whole plan. (Rebuilt in round 3. The week and month views are still there, under "Look back".)
 - [x] **Weekly check-in**, Sunday to Wednesday: what you did, what changed, and one suggestion you can carry out or leave. It uses fixed rules, not Claude, so it costs nothing and works with no signal.
 - [x] Spots lifts that have stopped going up, offers a lighter session after a rough night and a lighter week when the signs add up, and reworks a missed week.
 - [x] The coach sees the same figures, and can propose a lighter week or moving the plan back.
@@ -190,7 +194,7 @@ How some of it works, so it isn't a surprise:
 - The call and the tiles compare last night and your recent training with your own last 4 weeks. There's no score. If the watch has nothing for last night, it says so and goes by your training.
 - When the call is to go easy or rest, buttons on it make today's session lighter, rest today, or say you feel fine and carry on.
 - Saved plans still keep their numbers for two weeks, because the first ones were written that way. The app halves them. With an odd number it asks for one more in one week and one fewer in the next.
-- To add a part to Today: a line in `src/data/home.ts`, what it shows in `src/views/Today.tsx`, and its name in `server/tools.js`.
+- To add a widget to Insights: a line in `src/data/home.ts`, what it shows in `src/views/Insights.tsx`, and its name in `server/tools.js`.
 
 ### In a session
 
@@ -213,7 +217,7 @@ Done:
 - [x] It's told about every exercise you've ever logged, every session, and totals for every week or month. If it needs more it can look things up before it answers (every set of a lift, a month's food, old sessions and so on). That only reads.
 - [x] **Paperclip:** photos, screenshots, PDFs, CSV, Excel, Word and exports. It says what it found and puts it on a card. Nothing saves until you confirm. Session notes, About you, goals, rules and check-in lists can be filled in from a file too.
 - [x] **Suggestions with reasons**, from your own figures. "Not now" hides one for a week.
-- [x] **Worth knowing:** one short line a day about your plan, food or recovery.
+- [x] **Worth knowing:** one short line a day about your plan, food or recovery. (Replaced in round 3 by insights from your own logs.)
 - [x] **Weekly wins** in place of streaks. Good news only.
 
 How some of it works, so it isn't a surprise:
@@ -259,6 +263,88 @@ How some of it works, so it isn't a surprise:
 - **Real Garmin figures**, as before.
 - **Your own data.** Suggestions, wins and the food analysis were tested on made-up logs, and on the real plan with made-up logs.
 - **InBody's own names for the arm and leg columns** in a CSV aren't published, so those are a best guess. A photo of the sheet doesn't depend on them.
+
+## Round 3: one look, Insights, and a fresh start (live 30 December 2026)
+
+Built in parts, each put live once it was tested. None of it needs a new database file.
+
+### The look and the tabs
+
+Done:
+
+- [x] Five tabs: Insights, Progress, Coach, Plan, Food. Insights is the dashboard and replaces Today.
+- [x] One colour for each area on every screen: blue for training, orange for food, violet for recovery and teal for your body. The colours were tested for colour blindness, and nothing is said by colour alone.
+- [x] The same words for where you are, on Insights, Progress and Plan: "Week 1 of 22", or the start date before it begins. Links between related parts: a goal opens the goal, a phase opens the phases, and a check-in opens the check-ins.
+- [x] **New app icon** that reads FAT2FIT, in every size, with new file names so a phone doesn't keep the old one.
+
+### Insights
+
+Done:
+
+- [x] **The week as boxes**, one a day: what you did, or what's planned. A past day with nothing on it says Rest. It never says missed.
+- [x] **Your day and week:** one insight about today and one about this week, from your own logs and your watch, put next to your training. They change as your figures do. They're plain rules, not Claude, so they cost nothing.
+- [x] **Widgets.** Press and hold one to pick it up, drag it where you want it, and add or take off any of them. "Edit" does the same with buttons. Your layout is saved.
+- [x] No figure shows twice unless you add a widget that repeats it.
+
+How some of it works, so it isn't a surprise:
+
+- An insight about the week takes turns by day, so it isn't the same one every morning. There may be none on a day with too little to go on.
+- A finger that moves straight away is scrolling. A widget is only picked up once your finger has been still for a moment.
+
+### Progress
+
+Done:
+
+- [x] **Where you started, where you are and where you're heading** at the top, along the plan's phases, with what's coming up.
+- [x] A large card each for Training, Strength, Body, Recovery and heart, Food, Photos and History. Each opens its section.
+- [x] Body fat, VO2 max, resting heart rate, HRV, sleep, stress, Body Battery and steps, each with its own line and how far it's moved. If there's nothing for one, it says so.
+- [x] **Daily VO2 max from Garmin.** Garmin's Personal API has it now. [Garmin's own client](https://pypi.org/project/garmin-connect-personal-api-python/) gained it in version 1.1.0, on 20 November 2026.
+
+How some of it works, so it isn't a surprise:
+
+- "Now" is your last 7 days and "started" is your first 7. It takes two weeks before the two are compared. Body scans and VO2 max are compared one to one.
+- Green means it moved the way you'd want. Nothing goes red.
+- A watch doesn't work out VO2 max every day. It takes an outdoor run or brisk walk, so the app shows the latest one with its date.
+
+### Plan
+
+Done:
+
+- [x] The week stays day by day. Under it, a box each for each day's numbers, phases (drawn along a line), sessions, goal, check-ins and rules, with the detail behind a tap.
+- [x] **Upload a plan** in one tap, from a file made for this app, a PDF, Word file, spreadsheet or photo. You see it before it replaces yours, and you can go back to the old one.
+
+How some of it works, so it isn't a surprise:
+
+- A file made for this app, or an export, is read on the phone for free. Anything else is copied out by Claude, so it needs the coach on and uses a little of the day's limit.
+- What your document doesn't say is never made up. Daily numbers are carried over from the plan you're on, and it tells you, or you're asked for them.
+
+### Coach and Food
+
+Done:
+
+- [x] The chat opens at the newest message and stays there as replies arrive. If you've scrolled up to read, it leaves you be and shows a "New reply" button.
+- [x] Breakfast, Lunch, Dinner, Snacks, Drinks and "What you could eat" are shut to begin with. Each shows its total and has a + to add to it. One you had open is still open when you come back from adding to it.
+
+### Starting fresh
+
+Done:
+
+- [x] **One screen** (Settings → Start fresh), four steps: keep a copy, choose what to erase, erase it, load your new plan. Nothing goes until you press the button and then confirm the list.
+- [x] It all turns on day one, the date you pick. Only things from before it can be erased. From that day on nothing older counts, even if you kept it or Garmin sends it again.
+- [x] A plan that starts on 1 January calls that day week 1, and your weight and progress start from your first new entry.
+
+How some of it works, so it isn't a surprise:
+
+- A plan can start on any day. The days up to the first Sunday are week 1.
+- You can start a plan you already have part of the way through, from one of its later phases.
+- "Your usual" for sleep and heart rate still looks at the weeks before day one, so the app can tell from the first day when to ease off.
+
+### Could not be checked from here
+
+- **On a real iPhone:** press-and-hold dragging, the chat with the real keyboard, the file picker, and how the icon looks on the Home Screen. All of it was tested in a desktop browser at iPhone size. The iPhone keeps the icon it was given, so the app may have to be taken off the Home Screen and added again.
+- **Copying a plan out of a real document.** There's no API key here, so it was tested against a stand-in that answers in the same format. Check each number in the preview.
+- **Garmin's daily VO2 max**, and the rest of Garmin, as before.
+- **Your own data.** It was all tested on made-up logs, and on the real plan with made-up logs.
 
 ## Not in this version
 
