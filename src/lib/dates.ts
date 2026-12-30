@@ -28,6 +28,11 @@ export function localDay(iso: string): string {
   const d = new Date(iso);
   return isNaN(+d) ? iso.slice(0, 10) : d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 }
+/** How far off a day ahead is: "today", "tomorrow", "in 5 days", "in 3 weeks". */
+export function inDays(d: string, today: string): string {
+  const n = daysBetween(today, d);
+  return n <= 0 ? "today" : n === 1 ? "tomorrow" : n < 14 ? "in " + n + " days" : "in " + Math.round(n / 7) + " weeks";
+}
 /** "today", "yesterday", "Mon 4 Jan" */
 export function relativeDate(d: string, today: string): string {
   const n = daysBetween(d, today);

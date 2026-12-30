@@ -4,11 +4,12 @@ import { useState } from "react";
 import * as Store from "../data/store";
 import { journey, weightLine } from "../data/goal";
 import type { Point } from "../lib/charts";
-import { dayDate, daysBetween, relativeDate, shortDate, todayDate } from "../lib/dates";
+import { dayDate, daysBetween, inDays, relativeDate, shortDate, todayDate } from "../lib/dates";
 import { comingUp, headingWords, pathOf, type Journey } from "../lib/goal";
 import { programme, type Plan } from "../lib/plan";
 import { signed } from "../lib/training";
 import { ICONS, tie } from "./common";
+import { GoalSheet } from "./PlanSheets";
 import { WeightSheet } from "./Tiles";
 import { Chip, PhaseTrack } from "./Widgets";
 
@@ -34,7 +35,7 @@ function GoalPath({ points, j, from, to, words }: { points: Point[]; j: Journey;
 }
 
 export function StoryCard({ plan, today }: { plan: Plan | null; today: string }) {
-  const [weighing, setWeighing] = useState(false), j = journey(today), at = plan && programme(plan, today), before = at?.state === "before", points = weightLine(j, today), words = before ? "Your first weigh-in from " + dayDate(plan!.startsOn) + " is where you start." : headingWords(j, today);
+  const [weighing, setWeighing] = useState(false), [aiming, setAiming] = useState(false), j = journey(today), at = plan && programme(plan, today), before = at?.state === "before", points = weightLine(j, today), words = before ? "Your first weigh-in from " + dayDate(plan!.startsOn) + " is where you start." : headingWords(j, today);
   const moved = j.start && j.now && points.length > 1 ? j.now.kg - j.start.kg : null, old = j.now ? daysBetween(j.now.date, today) : 99, next = plan ? comingUp(plan, today) : [];
   const three: [string, string, string][] = [
     ["Started", before || !j.start ? "–" : kg(j.start.kg), before ? dayDate(plan!.startsOn) : j.start ? dayDate(j.start.date) : "Your first weigh-in"],
@@ -44,15 +45,14 @@ export function StoryCard({ plan, today }: { plan: Plan | null; today: string })
   return (
     <section className="card in-body story" data-testid="story">
       <div className="cardhead"><Chip icon="goal" /><h2>{plan?.goal || "Your weight so far"}</h2></div>
-      <dl className="fromnow">{three.map(([name, value, note]) => <div key={name}><dt>{name}</dt><dd>{value}</dd><dd className="dim">{tie(note)}</dd></div>)}</dl>
+      <dl className="fromnow">{three.map(([name, value, note]) => <div key={name}><dt>{name === "Goal" && plan ? <button type="button" aria-label="Goal. Change it" data-testid="story-goal" onClick={() => setAiming(true)}>Goal{ICONS.right()}</button> : name}</dt><dd>{value}</dd><dd className="dim">{tie(note)}</dd></div>)}</dl>
       {points.length > 0 && !before && <GoalPath points={points} j={j} from={plan ? plan.startsOn : points[0].date} to={plan && plan.endsOn > today ? plan.endsOn : today} words={words} />}
-      {plan && <PhaseTrack plan={plan} today={today} testId="story-track" />}
+      {plan && <a className="plainlink" href="#/plan/@phases" aria-label="Your phases, in your plan"><PhaseTrack plan={plan} today={today} testId="story-track" /></a>}
       <p>{tie(words)}</p>
-      {next.length > 0 && <ul className="coming">{next.map((n) => <li key={n.what}><Chip icon={n.what === "measure" ? "ruler" : "flag"} /><span>{n.text}<span className="dim">{relativeDay(n.date, today)}</span></span></li>)}</ul>}
+      {next.length > 0 && <ul className="coming">{next.map((n) => <li key={n.what}><a href={n.what === "measure" ? "#/plan/@checkins" : "#/plan/@phases"}><Chip icon={n.what === "measure" ? "ruler" : "flag"} /><span>{n.text}<span className="dim">{tie(dayDate(n.date) + ", " + inDays(n.date, today))}</span></span><span className="chev">{ICONS.right()}</span></a></li>)}</ul>}
       {(old > 7 || !j.start) && !Store.needsUpdate() && <button className="btn wide" data-testid="story-weigh" onClick={() => setWeighing(true)}>Weigh in</button>}
       {weighing && <WeightSheet today={todayDate()} onClose={() => setWeighing(false)} />}
+      {aiming && <GoalSheet onClose={() => setAiming(false)} />}
     </section>
   );
 }
-/** "Mon 1 Mar, in 5 days" */
-const relativeDay = (d: string, today: string) => { const n = daysBetween(today, d); return tie(dayDate(d)) + (n === 1 ? ", tomorrow" : n < 14 ? ", in " + n + " days" : ", in " + Math.round(n / 7) + " weeks"); };

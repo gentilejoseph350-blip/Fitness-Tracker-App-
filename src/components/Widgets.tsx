@@ -16,6 +16,15 @@ export const Chip = ({ icon, big }: { icon: IconName; big?: boolean }) => <span 
 export function CardHead({ icon, title, right, more }: { icon: IconName; title: ReactNode; right?: ReactNode; more?: boolean }) {
   return <div className="cardhead"><Chip icon={icon} /><h2>{title}</h2>{right}{more && <span className="chev">{ICONS.right()}</span>}</div>;
 }
+/** A big box that opens something: it says how that part's going, and the rest is behind the tap.
+    `hint` goes where the arrow would. */
+interface AreaProps { testId: string; area: Area; icon: IconName; name: string; href?: string; onClick?: () => void; wide?: boolean; hint?: string; children: ReactNode }
+export function AreaCard({ testId, area, icon, name, href, onClick, wide, hint, children }: AreaProps) {
+  const cls = "card area in-" + area + (wide ? " wide" : ""), inside = <><CardHead icon={icon} title={name} right={hint && <span className="hint">{hint}</span>} more={!hint} />{children}</>;
+  return href ? <a className={cls} href={href} data-testid={testId}>{inside}</a> : <button type="button" className={cls} onClick={onClick} data-testid={testId}>{inside}</button>;
+}
+/** The one number on a box like that, and what it counts. */
+export const Figure = ({ value, unit }: { value: string; unit?: string }) => <span className="areafig"><b>{value}</b>{unit && <i>{unit}</i>}</span>;
 interface FactProps { area: Area; icon: IconName; name: string; value: ReactNode; note?: ReactNode; href?: string; onClick?: () => void; testId?: string }
 /** A small box with one number in it. It opens something if there's anywhere to go. */
 export function Fact({ area, icon, name, value, note, href, onClick, testId }: FactProps) {

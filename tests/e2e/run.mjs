@@ -785,6 +785,21 @@ async function byHand() {
     assert.deepEqual(on(), USUAL); assert.deepEqual(home().hidden, HIDDEN); await page.goto(BASE + "/#/insights"); await weekSays(page, 0); await page.emulateMedia({ reducedMotion: null });
   });
 
+  await step("the Plan tab: the week day by day, then a box for each part, with the detail behind a tap", async () => {
+    const plan = db.plans[0].doc, box = (id) => page.getByTestId(id), back = () => page.getByRole("link", { name: "Back" }).click(); await page.goto(BASE + "/#/plan"); await box("day-" + TODAY).waitFor();
+    assert.equal(await page.locator(".weeklist li").count(), 7); assert.deepEqual(await page.locator("[data-testid=plan-boxes] > *").evaluateAll((all) => all.map((e) => e.dataset.testid || "new")), ["edit-targets", "to-phases", "to-sessions", "edit-goal", "to-checkins", "edit-rules", "new"]);
+    for (const t of ["2,400", "150 g", "9,000"]) await box("edit-targets").getByText(t, { exact: true }).waitFor(); await box("to-phases").getByText(/^Phase one until /).waitFor(); assert.equal(await box("plan-track").locator(".leg").count(), 3); await box("to-sessions").getByText("a week").waitFor(); await box("to-checkins").getByText(/^in \d+ (days|weeks)$/).waitFor();
+    await box("edit-targets").click(); await dialog.getByRole("heading", { name: "Phase one" }).waitFor(); assert.equal(await box("phase-kcal").inputValue(), "2400"); await page.keyboard.press("Escape");
+    await box("to-phases").click(); await page.getByRole("heading", { name: "Phases", exact: true }).waitFor(); await box("phase-one").waitFor(); assert.equal(await page.locator(".phase").count(), 3); await box("phase-one").getByText("You're here").waitFor(); await box("phase-two").getByText("2,300", { exact: true }).waitFor(); await box("phases-track").getByRole("button", { name: /^Phase two, Weeks / }).click(); await dialog.getByRole("heading", { name: "Phase two" }).waitFor(); await page.keyboard.press("Escape"); await shot(page, "56-plan-phases"); await back();
+    await box("to-sessions").click(); await box("plan-push").waitFor(); assert.equal(await page.locator(".rowcard").count(), plan.sessions.length); await box("plan-push").click(); await page.getByRole("heading", { name: "Push" }).waitFor(); await page.goBack(); await back();
+    await box("to-checkins").click(); await box("checkin-c1").waitFor(); await back();
+    await box("edit-rules").click(); await box("rules-list").waitFor(); assert.equal(await box("rules-list").getByRole("listitem").count(), plan.rules.length); await page.keyboard.press("Escape"); await dialog.waitFor({ state: "detached" }); assert.deepEqual(live(), [], "looking changes nothing");
+    // Progress and Plan lead to each other.
+    await box("programme").click(); await page.waitForURL(/#\/progress$/); await box("story-goal").click(); await dialog.getByRole("heading", { name: "Your goal" }).waitFor(); assert.equal(await dialog.getByText("See how far you've come").count(), 0); await page.keyboard.press("Escape"); await dialog.waitFor({ state: "detached" });
+    await page.locator(".coming").getByRole("link", { name: /^Measuring day/ }).click(); await page.waitForURL(/#\/plan\/@checkins$/); await page.goBack(); await box("story-track").click(); await page.waitForURL(/#\/plan\/@phases$/);
+    await page.goto(BASE + "/#/plan/@goal"); await dialog.getByText("See how far you've come").click(); await page.waitForURL(/#\/progress$/); await dialog.waitFor({ state: "detached" });
+  });
+
   await step("short on time: says what stays and what goes, changes today only, and can be put back", async () => {
     await open(page, "push", TODAY);
     await page.getByTestId("short").click();
@@ -830,7 +845,7 @@ async function byHand() {
     assert.deepEqual([now().length, now()[3].name, now()[3].from], [4, "Holiday", add(plan.endsOn, 8)]);
     await page.getByTestId("phase-short").click(); await dialog.getByRole("button", { name: "Remove this phase" }).click(); await dialog.waitFor({ state: "detached" }); await expectSaved(page);
     assert.deepEqual(now().map((f) => f.name), ["Build", "Phase two", "Holiday"]); assert.equal(now()[1].from, add(now()[0].to, 1));
-    await page.goto(BASE + "/#/plan"); await page.getByTestId("edit-rules").click(); await page.getByTestId("rules-text").fill("Sleep first.\nNo phones at the gym."); await page.getByTestId("rules-save").click(); await page.getByText("Sleep first. And 1 more.").waitFor(); await expectSaved(page);
+    await page.goto(BASE + "/#/plan"); await page.getByTestId("edit-rules").click(); await page.getByTestId("rules-change").click(); await page.getByTestId("rules-text").fill("Sleep first.\nNo phones at the gym."); await page.getByTestId("rules-save").click(); await page.getByTestId("edit-rules").getByText("rules", { exact: true }).waitFor(); assert.match(await page.getByTestId("edit-rules").innerText(), /2\s*rules\s*Sleep first\./); await expectSaved(page);
     await shot(page, "59-plan-edited"); await undoAll(); await page.goto(BASE + "/#/plan"); await page.getByText("Phase one").first().waitFor();
   });
 
@@ -906,9 +921,11 @@ async function fresh() {
 
   await step("a second plan takes over, and you can go back to the first", async () => {
     const file = JSON.parse(planFile(PLAN_START)); file.plan = { ...file.plan, id: "bbbbbbbb-0000-4000-8000-000000000002", name: "Real plan", goal: "The real one." };
-    await page.goto(BASE + "/#/plan"); await page.getByTestId("new-plan").click(); await shot(page, "63-new-plan-sheet", false);
-    await pickFile(page, "plan-file", "real.json", JSON.stringify(file)); await page.getByTestId("plan-ready").getByText("It takes over from Example plan, which stays under Earlier plans.").waitFor(); assert.equal(db.plans.length, 1, "only shown so far");
-    await page.getByTestId("plan-load").click(); await expectSaved(page); await page.getByText("The real one.").waitFor();
+    // One tap from the Plan tab to picking a file, and the next thing you see is the plan.
+    await page.goto(BASE + "/#/plan"); const picker = page.waitForEvent("filechooser"); await page.getByTestId("new-plan-file").click(); const pick = { name: "real.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) }; await (await picker).setFiles(pick);
+    await page.getByTestId("plan-ready").getByText("It takes over from Example plan, which stays under Earlier plans.").waitFor(); assert.equal(db.plans.length, 1, "only shown so far"); await shot(page, "63-new-plan-sheet", false);
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click(); await page.getByRole("dialog").waitFor({ state: "detached" }); await page.getByText("Get stronger.").waitFor(); assert.equal(db.plans.length, 1);
+    await page.getByTestId("new-plan-input").setInputFiles(pick); await page.getByTestId("plan-load").click(); await page.getByRole("dialog").waitFor({ state: "detached" }); await expectSaved(page); await page.getByText("The real one.").waitFor();
     await page.reload(); await page.getByText("The real one.").waitFor();
     await page.getByTestId("new-plan").click(); await page.getByRole("dialog").getByText("Example plan").first().waitFor(); await page.getByRole("dialog").getByRole("button", { name: "Use it" }).click(); await page.getByText("Get stronger.").waitFor(); await expectSaved(page);
     assert.match(answers.at(-1), /Go back to Example plan\? Real plan stays in this list\./); assert.equal(db.plans.length, 2);
@@ -1817,7 +1834,7 @@ async function garmin() {
     // Someone connected before VO2 max was fetched gets their last month of it, once.
     const kinds = () => db.user_settings[0].prefs.garmin.kinds, month = (from) => g.asked.slice(from).some((x) => x.includes("startDate=" + add(SUNDAY, -29) + "&endDate=" + SUNDAY)); assert.equal(kinds(), 2);
     delete db.user_settings[0].prefs.garmin.kinds; for (const x of db.garmin_days) delete x.data.vo2; let k = g.asked.length; await page.reload(); await page.getByTestId("garmin-sync").click(); await until("the month again", () => month(k) && kinds() === 2); await expectSaved(page); assert.equal(db.garmin_days.filter((x) => x.data.vo2).length, 5);
-    k = g.asked.length; await page.getByTestId("garmin-sync").click(); await until("only the week", () => g.asked.length > k); await expectSaved(page); assert.ok(!month(k));
+    k = g.asked.length; await page.getByTestId("garmin-sync").click(); await until("only the week, and all of it", async () => g.asked.length > k && (await page.getByTestId("garmin-sync").isEnabled())); await expectSaved(page); assert.ok(!month(k));
     assert.equal(db.garmin_activities.find((x) => x.day === MONDAY).link_by, "me", "fetching again doesn't undo what you chose");
   });
 

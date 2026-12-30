@@ -108,6 +108,7 @@ export function GoalSheet({ onClose }: { onClose: () => void }) {
       <label className="inline"><span>Goal weight<span className="dim">kg, drawn on your weight chart</span></span><NumBox className="field num" value={kg} onChange={setKg} read={spokenWeight} testId="goal-kg" /></label>
       {error}
       <button className="btn primary wide" onClick={save} data-testid="goal-save">Save goal</button>
+      {!location.hash.startsWith("#/progress") && <a className="btn quiet wide" href="#/progress">See how far you've come</a>}
     </PlanSheet>
   );
 }
@@ -136,9 +137,16 @@ export function CheckInEditor({ checkin, onClose }: { checkin?: PlannedCheckIn; 
 }
 const lines = (text: string) => text.split("\n").map((x) => x.trim()).filter(Boolean);
 
+/** The rules to read, and a tap away, to change. */
 export function RulesSheet({ onClose }: { onClose: () => void }) {
-  const was = planNow().rules, [text, setText] = useState(was.join("\n"));
+  const was = planNow().rules, [text, setText] = useState(was.join("\n")), [changing, setChanging] = useState(!was.length);
   const { error, change } = useChange(onClose);
+  if (!changing) return (
+    <Sheet title="Your rules" onClose={onClose}>
+      <ol className="rulelist" data-testid="rules-list">{was.map((r, i) => <li key={i}>{r}</li>)}</ol>
+      <button className="btn wide" data-testid="rules-change" onClick={() => setChanging(true)}>Change them</button>
+    </Sheet>
+  );
   return (
     <PlanSheet title="Your rules" onClose={onClose}>
       <label className="label" htmlFor="rules">One per line</label>
@@ -249,12 +257,14 @@ export function PhaseSheet({ phase, onClose }: { phase?: Phase; onClose: () => v
 }
 
 // ---------------- a different plan ----------------
-export function NewPlanSheet({ onClose }: { onClose: () => void }) {
-  const before = Store.earlierPlans();
+/** `files` = already picked, so it goes straight to reading them and showing you the plan. */
+export function NewPlanSheet({ files, onClose }: { files?: File[]; onClose: () => void }) {
+  const before = Store.earlierPlans(), suggest = startToSuggest(todayDate(), Store.prefs().startedOn, null);
+  if (files) return <Sheet title="Your new plan" onClose={onClose}><PlanUpload files={files} suggest={suggest} onDone={onClose} /></Sheet>;
   return (
     <Sheet title="Start a new plan" onClose={onClose}>
       <p>Your current plan stays, so you can go back to it. Everything you've logged stays in History.</p>
-      <PlanUpload suggest={startToSuggest(todayDate(), Store.prefs().startedOn, null)} onDone={(p) => p && onClose()} />
+      <PlanUpload suggest={suggest} onDone={(p) => p && onClose()} />
       <a className="btn wide" href="#/coach/plan" data-testid="plan-with-coach">Build one with the coach</a>
       <a className="btn quiet wide" href="#/fresh">Erase practice data first</a>
       {before.length > 0 && <><h3>Earlier plans</h3><div className="list">{before.map((p) => (

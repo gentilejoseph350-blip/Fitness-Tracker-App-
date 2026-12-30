@@ -13,7 +13,7 @@ function KnownFile({ known: { kind, file }, onClose }: { known: Known; onClose: 
   if (kind === "diary") return <MfpSheet file={file} onClose={onClose} />;
   if (kind === "scans") return <CheckInSheet kind="body_scan" file={file} onClose={onClose} />;
   if (kind === "export") return <ImportSheet file={file} onClose={onClose} />;
-  return <Sheet title="A training plan" onClose={onClose}><PlanUpload file={file} onDone={onClose} /></Sheet>;
+  return <Sheet title="A training plan" onClose={onClose}><PlanUpload files={[file]} onDone={onClose} /></Sheet>;
 }
 
 export interface Attach { files: Paper[]; busy: boolean; says: string | null; add: (list: Iterable<File>) => Promise<void>; clear: () => void; button: ReactNode; row: ReactNode; rest: ReactNode }

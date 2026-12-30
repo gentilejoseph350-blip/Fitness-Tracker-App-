@@ -75,17 +75,17 @@ export function PlanPreview({ plan: own, from, copied, onUse, onCancel }: { plan
 }
 
 type Got = { plan: Plan } | { read: PlanRead };
-/** Pick a file, or `file` if it's already been picked. `from` is for a fresh start: see PlanPreview. */
-export function PlanUpload({ file, from, suggest, onDone, quiet }: { file?: File; from?: string; /** When to begin if the file doesn't say. */ suggest?: string; onDone?: (p: Plan | null) => void; quiet?: boolean }) {
+/** Pick a file, or `files` if they've already been picked. `from` is for a fresh start: see PlanPreview. */
+export function PlanUpload({ files, from, suggest, onDone, quiet }: { files?: File[]; from?: string; /** When to begin if the file doesn't say. */ suggest?: string; onDone?: (p: Plan | null) => void; quiet?: boolean }) {
   const input = useRef<HTMLInputElement>(null), here = useRef(true), [got, setGot] = useState<Got | null>(null), [busy, setBusy] = useState(""), [error, setError] = useState<string | null>(null), [typed, setTyped] = useState<Record<string, string>>({}), [id] = useState(() => crypto.randomUUID());
   useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
-  const open = async (files: File[]) => {
-    if (!files.length) return;
+  const open = async (picked: File[]) => {
+    if (!picked.length) return;
     setError(null); setGot(null); setTyped({}); setBusy("Opening it…");
     try {
       const papers: Paper[] = [];
       let plan: Plan | null = null;
-      for (const f of files.slice(0, 4)) {
+      for (const f of picked.slice(0, 4)) {
         const x = await openFile(f);
         if (!isKnown(x)) { if (/\.json$/i.test(f.name)) throw new Error("That isn't a FAT2FIT plan file."); papers.push(x); continue; }
         if (x.kind === "plan") plan = parsePlanFile(await f.text());
@@ -104,7 +104,7 @@ export function PlanUpload({ file, from, suggest, onDone, quiet }: { file?: File
     } catch (e) { if (here.current) setError((e as Error).message); }
     if (here.current) setBusy("");
   };
-  useEffect(() => { if (file) void open([file]); }, [file]);
+  useEffect(() => { if (files) void open(files); }, []);
   const draft = got && "read" in got ? draftOf(got.read, suggest || from || todayDate(), Store.planOn(todayDate()), Object.fromEntries(NEEDS.flatMap((n) => { const v = Number((typed[n.key] || "").replace(/[,\s]/g, "")); return v >= n.least && v <= n.most ? [[n.key, Math.round(v)]] : []; })) as Typed) : null;
   const wants = got && "read" in got ? draftOf(got.read, suggest || from || todayDate(), Store.planOn(todayDate())).needs : [], wrong = draft && !draft.needs.length ? specProblem(draft.spec, todayDate(), true) : null;
   const built = useMemo(() => (draft && !draft.needs.length && !wrong ? buildPlan(draft.spec, id) : null), [JSON.stringify(draft?.spec), wrong, id]), plan = got && "plan" in got ? got.plan : built;
