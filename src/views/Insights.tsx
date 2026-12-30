@@ -12,7 +12,7 @@ import { InsightCard } from "../components/InsightCard";
 import { MuscleMap, muscleWords } from "../components/MuscleMap";
 import { ExtraSheet, MoveSheet, ShortSheet } from "../components/PlanSheets";
 import { ReviewCard } from "../components/ReviewCard";
-import { BatteryTile, FoodTile, GoalTile, HrTile, HrvTile, RecoveryTile, SleepTile, StepsTile, StressTile, WaterTile, WeightTile } from "../components/Tiles";
+import { BatteryTile, FoodTile, GoalTile, HrTile, HrvTile, RecoveryTile, SleepTile, StepsTile, StressTile, Vo2Tile, WaterTile, WeightTile } from "../components/Tiles";
 import { UpdateNeeded } from "../components/UpdateNeeded";
 import { KeyNotice, useGarmin, WatchFound } from "../components/Watch";
 import { ThisWeek } from "../components/WeekBoxes";
@@ -44,7 +44,7 @@ export function InsightsView() {
     insight: () => <InsightCard today={today} />,
     sleep: () => <SleepTile today={today} />, recovery: () => <RecoveryTile today={today} />, weight: () => <WeightTile today={today} />, goal: () => <GoalTile today={today} />,
     food: () => <FoodTile today={today} />, steps: () => <StepsTile today={today} />, water: () => <WaterTile today={today} />,
-    hr: () => <HrTile today={today} />, hrv: () => <HrvTile today={today} />, stress: () => <StressTile today={today} />, battery: () => <BatteryTile today={today} />,
+    hr: () => <HrTile today={today} />, hrv: () => <HrvTile today={today} />, stress: () => <StressTile today={today} />, battery: () => <BatteryTile today={today} />, vo2: () => <Vo2Tile today={today} />,
     cards: () => <CoachCards today={today} />,
     wins: () => <Wins today={today} />,
     muscles: () => <Muscles today={today} />,

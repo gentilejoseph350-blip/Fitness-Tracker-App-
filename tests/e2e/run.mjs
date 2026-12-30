@@ -323,8 +323,9 @@ async function training() {
     await page.getByTestId("old-plan").locator("summary").click();
     await page.getByText("Back Squat: 97.5 kg × 5, 4").waitFor();
     await shot(page, "09-history");
-    await page.goto(BASE + "/#/progress"); await page.getByTestId("dash-training").getByText(/of 5 sessions/).waitFor(); await shot(page, "10-progress");
-    await page.getByTestId("to-lifts").click();
+    await page.goto(BASE + "/#/progress/week"); await page.getByTestId("dash-training").getByText(/of 5 sessions/).waitFor();
+    await page.goto(BASE + "/#/progress"); await page.getByTestId("story").getByText("Started").waitFor(); await page.getByTestId("to-training").getByText(/^sessions?$/).waitFor(); await shot(page, "10-progress");
+    await page.getByTestId("to-strength").click(); await page.getByTestId("to-lifts").click();
     await page.getByLabel("Exercise").selectOption("Bench press");
     await page.getByText(/Best 62.5 kg × 6 on .*\. 2.5 kg up on your first entry\./).waitFor();
     await page.getByRole("button", { name: "Reps" }).click();
@@ -758,7 +759,7 @@ async function byHand() {
   const dialog = page.getByRole("dialog"), live = () => db.plan_changes.filter((c) => !c.undone_at).map((c) => c.kind);
   const undoAll = async () => { await page.goto(BASE + "/#/changes"); for (;;) { const b = page.getByTestId("plan-changes").getByRole("button", { name: "Undo" }); if (!(await b.count())) break; await b.first().click(); await expectSaved(page); } assert.deepEqual(live(), []); };
 
-  const USUAL = ["call", "session", "week", "insight", "sleep", "recovery", "weight", "goal", "food", "steps", "cards", "wins", "muscles", "review", "checkin"], HIDDEN = ["hr", "hrv", "stress", "battery", "water"];
+  const USUAL = ["call", "session", "week", "insight", "sleep", "recovery", "weight", "goal", "food", "steps", "cards", "wins", "muscles", "review", "checkin"], HIDDEN = ["hr", "hrv", "stress", "battery", "vo2", "water"];
   const home = () => db.user_settings[0].prefs.home, on = () => home().order.filter((x) => !home().hidden.includes(x));
   await step("widgets: press and hold one, drag it somewhere else, and it's remembered", async () => {
     // A swipe that starts on a widget only scrolls. Nothing is picked up.
@@ -775,7 +776,8 @@ async function byHand() {
     await page.getByTestId("takeoff-week").click(); await page.getByTestId("add-widget").click(); await page.getByTestId("add-water").click(); await page.getByRole("button", { name: "Move Muscle map up" }).click(); await shot(page, "56-widgets", false);
     await dialog.getByRole("button", { name: "Done" }).click(); await page.getByTestId("edit-done").click(); assert.equal(await page.locator(".editing").count(), 0); await expectSaved(page);
     const mine = ["call", "session", "insight", "recovery", "weight", "goal", "sleep", "food", "steps", "cards", "muscles", "wins", "review", "checkin", "water"]; assert.deepEqual(on(), mine);
-    await page.reload(); await page.getByTestId("pick").waitFor(); const now = await widgetsOn(page); assert.deepEqual(now, mine.filter((x) => now.includes(x))); assert.ok(!now.includes("week") && now.includes("water"));
+    await page.reload(); await page.getByTestId("pick").waitFor(); let now;   // the phone's own copy opens first, and it can be a second behind
+    await until("my order", async () => { now = await widgetsOn(page); return now.includes("water") && !now.includes("week") && now.join() === mine.filter((x) => now.includes(x)).join(); });
     await page.getByTestId("water-add").click(); await expectSaved(page); assert.equal(db.food_entries.at(-1).unit, "ml"); await page.getByTestId("tile-water").getByText("250", { exact: true }).waitFor(); assert.equal(await page.evaluate(() => location.hash), "#/insights");
     await page.goto(BASE + "/#/settings"); await page.getByTestId("arrange").click(); await page.getByTestId("home-reset").click(); await dialog.getByRole("button", { name: "Done" }).click(); await expectSaved(page);
     assert.deepEqual(on(), USUAL); assert.deepEqual(home().hidden, HIDDEN); await page.goto(BASE + "/#/insights"); await weekSays(page, 0); await page.emulateMedia({ reducedMotion: null });
@@ -891,6 +893,10 @@ async function fresh() {
     // Move the clock on a day, and it's week 1, however late in the week that is.
     const all = (Date.parse(monday(doc.endsOn)) - Date.parse(monday(TOMORROW))) / 6048e5 + 1; await page.clock.install({ time: new Date(TOMORROW + "T12:00:00") }); await page.reload(); await page.getByText("Week 1 of " + all).first().waitFor();
     await page.goto(BASE + "/#/history"); await page.getByText("Finished sessions show up here.").waitFor();
+    // A weigh-in you kept from before is still there to look at, but it isn't where you started.
+    db.bodyweight.push({ id: "66666666-0000-4000-8000-000000000009", user_id: USER.id, measured_on: YESTERDAY, weight_kg: 84.6 }); await page.reload();
+    await page.goto(BASE + "/#/body"); const before = page.getByTestId("before"); await before.getByText("From before you started (1)").click(); await before.getByText(/84\.6\skg/).waitFor(); await page.getByTestId("weight-chart").getByText("Log a weigh-in to start the line.").waitFor();
+    await page.goto(BASE + "/#/progress"); await page.getByTestId("story").getByText("Your first weigh-in", { exact: true }).waitFor(); assert.equal(await page.getByTestId("story").getByText(/84\.6/).count(), 0); db.bodyweight.pop();
     await page.goto(BASE + "/#/fresh"); await page.getByTestId("fresh-all").click(); await expectSaved(page); assert.equal(db.user_settings[0].prefs.startedOn, null); await page.locator("#toast").getByRole("button", { name: "Undo" }).click(); await expectSaved(page); assert.equal(db.user_settings[0].prefs.startedOn, TOMORROW);
     db.plans.length = 0; const { plan } = JSON.parse(planFile(PLAN_START)); db.plans.push({ id: plan.id, user_id: USER.id, name: plan.name, starts_on: plan.startsOn, ends_on: plan.endsOn, doc: plan, activated_at: PLAN_START + "T08:00:00Z", created_at: PLAN_START + "T08:00:00Z" });
     db.user_settings[0].prefs = { ...db.user_settings[0].prefs, startedOn: null }; await page.clock.setFixedTime(new Date()); await page.reload(); await page.getByText("Start fresh").first().waitFor();
@@ -1490,7 +1496,8 @@ async function body() {
     for (let i = 0; i < 40; i++) if (i % 3 !== 1) db.bodyweight.push({ id: "66666666-0000-4000-8000-0000000000" + String(i).padStart(2, "0"), user_id: USER.id, measured_on: add(TODAY, -i), weight_kg: Math.round((94 + i * 0.06 + (i % 4) * 0.3) * 10) / 10, created_at: add(TODAY, -i) + "T07:00:00Z" });
     db.plans[0].doc.goalKg = 90;
     await page.reload(); await page.goto(BASE + "/#/progress");
-    await page.getByTestId("dash-weight").getByText(/on average/).waitFor(); await page.getByTestId("to-body").click();
+    const story = page.getByTestId("story"); await story.getByText("90 kg", { exact: true }).waitFor(); await story.getByText(/^\d(\.\d)?\skg to go$/).waitFor(); await story.getByText(/^At this pace you'd /).waitFor(); assert.match(await page.getByTestId("goal-path").getAttribute("aria-label"), /^Your weight from 9\d(\.\d)? kg to 9\d(\.\d)? kg, with a goal of 90 kg\. At this pace/);
+    await page.getByTestId("to-body").click();
     const chart = page.getByTestId("weight-chart"), plot = chart.locator(".plot");
     await chart.getByText("Goal 90 kg").waitFor(); await chart.getByText(/^Down .* kg since .* above your goal\.$/).waitFor();
     const now = page.getByTestId("body-now"); await now.getByTestId("body-weight").getByText(/^9\d\.\d kg$/).waitFor(); await now.getByText(/Add a body scan and your muscle and fat go here too/).waitFor(); assert.match(await page.getByTestId("body-figure").getAttribute("aria-label"), /All of it is lit up\.$/);
@@ -1710,7 +1717,7 @@ async function photos() {
 
 /** The app goes live before its database file has been run, so every screen has to open at every stage. */
 async function levels() {
-  const pages = ["today", "food", "coach", "plan", "progress", "progress/month", "progress/plan", "body", "photos", "lifts", "history", "review", "garmin", "settings", "fresh", "share/session", "share/best", "share/week", "share/month"];
+  const pages = ["today", "food", "coach", "plan", "progress", "progress/training", "progress/strength", "progress/recovery", "progress/food", "progress/week", "progress/month", "progress/plan", "body", "photos", "lifts", "history", "review", "garmin", "settings", "fresh", "share/session", "share/best", "share/week", "share/month"];
   for (const [name, flag] of [["FAT2FIT", "oldDatabase"], ["stage 1", "noStage1"], ["stage 2", "noStage2"]]) {
     await step("before the " + name + " database file has been run, every screen still opens", async () => {
       const fake = createFakeSupabase(), db = fake.state.db, d = exampleData(USER.id, TODAY, { weeks: 3 }), old = oldData();
@@ -1736,7 +1743,7 @@ async function garmin() {
 
   await step("Garmin without a key: says how to make one, asks Garmin for nothing, and offers no made-up figures", async () => {
     await page.getByTestId("tile-recovery").getByText("No watch data today").waitFor();
-    await go("progress"); await page.getByTestId("dash-recovery").getByText("Connect your Garmin").waitFor();
+    await go("progress"); await page.getByTestId("to-recovery").getByText(/Connect your Garmin to see/).click(); await page.getByTestId("connect").waitFor(); await page.getByTestId("metric-vo2").getByText("None yet").waitFor();
     await go("settings"); await page.getByTestId("to-garmin").click();
     await page.getByTestId("garmin-setup").getByText(/Add one called GARMIN_API_KEY/).waitFor(); await page.getByText(/never asks for your Garmin password/).waitFor(); await shot(page, "70-garmin-setup");
     assert.equal(g.passes, 0); assert.equal(g.asked.length, 0);
@@ -1774,6 +1781,10 @@ async function garmin() {
     await clock("16:45"); g.days.set(SUNDAY, garminDay(0, { sleepHours: 4.7, rest: 66, hrv: 45, hours: 15, steps: 10400 }));
     await page.reload(); await page.getByTestId("garmin-on").getByText(/today at 16:45/).waitFor(); await expectSaved(page);
     assert.ok(g.asked.slice(n).some((x) => x.includes("startDate=" + add(SUNDAY, -7) + "&endDate=" + SUNDAY))); assert.equal(db.garmin_days.length, 63); assert.equal(db.garmin_days.find((x) => x.day === SUNDAY).data.steps, 10400); assert.equal(g.passes, 1);
+    // Someone connected before VO2 max was fetched gets their last month of it, once.
+    const kinds = () => db.user_settings[0].prefs.garmin.kinds, month = (from) => g.asked.slice(from).some((x) => x.includes("startDate=" + add(SUNDAY, -29) + "&endDate=" + SUNDAY)); assert.equal(kinds(), 2);
+    delete db.user_settings[0].prefs.garmin.kinds; for (const x of db.garmin_days) delete x.data.vo2; let k = g.asked.length; await page.reload(); await page.getByTestId("garmin-sync").click(); await until("the month again", () => month(k) && kinds() === 2); await expectSaved(page); assert.equal(db.garmin_days.filter((x) => x.data.vo2).length, 5);
+    k = g.asked.length; await page.getByTestId("garmin-sync").click(); await until("only the week", () => g.asked.length > k); await expectSaved(page); assert.ok(!month(k));
     assert.equal(db.garmin_activities.find((x) => x.day === MONDAY).link_by, "me", "fetching again doesn't undo what you chose");
   });
 
@@ -1791,7 +1802,7 @@ async function garmin() {
   });
 
   await step("the dashboard: a week, a month and the plan, all from the same figures", async () => {
-    await go("progress"); const part = (id) => page.getByTestId("dash-" + id);
+    await go("progress/week"); const part = (id) => page.getByTestId("dash-" + id);
     await part("training").getByText(/of 6 sessions/).waitFor(); await part("muscles").getByText(/An estimate/).waitFor(); await part("training").getByText(/2 h 49 min in all\. 1 weights session, 2 classes\./).waitFor(); await part("strength").getByText("Personal best").waitFor();
     await part("weight").getByText(/^Down .* kg on the week before\. .* above your goal\.$/).waitFor(); await part("food").getByText(/less than you burned/).waitFor(); await part("composition").getByText("17.9%").waitFor(); await shot(page, "77-week");
     await page.getByTestId("metric-hr").click(); await part("recovery").locator("figcaption").getByText("66 bpm").waitFor(); await part("recovery").getByText("Show the numbers").click(); await part("recovery").getByRole("cell", { name: "66 bpm" }).waitFor();
@@ -1801,12 +1812,23 @@ async function garmin() {
     await page.getByRole("button", { name: "Plan", exact: true }).click(); await part("training").getByLabel("Sessions each week").waitFor(); await part("strength").getByText(/up \d\d%/).waitFor(); await shot(page, "79-plan");
   });
 
+  await step("Progress: where you started, where you are and where you're heading, with a card that opens each part", async () => {
+    await go("progress"); const story = page.getByTestId("story"), card = (id) => page.getByTestId("to-" + id);
+    await page.getByTestId("programme").getByText("Week 9 of 13").waitFor(); for (const t of ["Started", "Now", "Goal"]) await story.getByText(t, { exact: true }).first().waitFor(); await story.getByText(/\skg to go$/).waitFor(); await page.getByTestId("goal-path").waitFor(); await page.getByTestId("story-track").getByText("Today").waitFor();
+    await card("training").getByText("sessions").waitFor(); await card("strength").getByText(/main lifts up$/).waitFor(); await card("body").getByText("17.9%").waitFor(); await card("recovery").getByText("VO2 max").waitFor(); await card("food").getByText("kcal a day").waitFor(); await shot(page, "79b-progress");
+    await card("training").click(); await page.getByTestId("dash-training").getByText(/sessions since you started$/).waitFor(); await page.getByTestId("metric-steps").waitFor(); await page.getByTestId("area-muscles").waitFor();
+    await page.getByRole("link", { name: "Back to Progress" }).click(); await card("strength").click(); await page.getByTestId("strength-lift").first().getByText(/since you started$/).waitFor(); await page.getByTestId("area-bests").getByText("Back squat").first().waitFor();
+    await go("progress"); await card("recovery").click(); const max = page.getByTestId("metric-vo2"); await max.getByText(/^4\d(\.\d)?$/).waitFor(); await max.click(); const sheet = page.getByRole("dialog"); await sheet.getByText(/how fit your heart and lungs are/).waitFor(); await sheet.getByText("Show the numbers").waitFor(); await shot(page, "79c-vo2"); await page.keyboard.press("Escape");
+    await page.getByTestId("metric-sleep").click(); await sheet.getByRole("button", { name: "Since you started" }).click(); await sheet.getByText(/^average, week of/).waitFor(); await page.keyboard.press("Escape");
+    await go("progress"); await card("food").click(); await page.getByText("Calories a day").waitFor(); await page.getByTestId("to-eating").waitFor(); await go("progress"); await page.getByTestId("look-month").click(); await page.getByTestId("period").getByText("March 2027").waitFor();
+  });
+
   await step("the weekly check-in: what you did, what changed, one suggestion, then it's put away", async () => {
     await go("today"); await page.getByTestId("review-card").getByText("Training: 3 of 6 sessions").waitFor(); await page.getByTestId("open-review").click();
     await page.getByText("Back squat 100 kg × 6").first().waitFor(); await page.getByTestId("advice").getByText("One suggestion").waitFor(); await shot(page, "80-review");
     await page.getByTestId("review-done").click(); await expectSaved(page); assert.equal(db.user_settings[0].prefs.review.week, MONDAY); assert.equal(await page.getByTestId("review-card").count(), 0);
     await go("progress"); await page.getByTestId("to-review").click(); await page.getByTestId("advice").waitFor();   // still there to look back at
-    for (const name of ["today", "progress/week", "progress/month", "progress/plan", "garmin", "review", "lifts", "history", "food", "session/" + encodeURIComponent("legs-a@" + MONDAY)]) { await page.setViewportSize({ width: 320, height: 640 }); await go(name); await noSidewaysScroll(page); }
+    for (const name of ["today", "progress", "progress/training", "progress/strength", "progress/recovery", "progress/food", "progress/week", "progress/month", "progress/plan", "body", "garmin", "review", "lifts", "history", "food", "session/" + encodeURIComponent("legs-a@" + MONDAY)]) { await page.setViewportSize({ width: 320, height: 640 }); await go(name); await noSidewaysScroll(page); }
     await page.setViewportSize({ width: 390, height: 844 });
   });
 

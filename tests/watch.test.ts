@@ -51,6 +51,15 @@ describe("our Garmin server", () => {
     expect(json.activities[0]).toMatchObject({ garminId: "77", date: "2027-02-02", data: { type: "strength_training", start: "18:05", seconds: 3300, kcal: 495, hr_avg: 128, lifts: [{ name: "Barbell bench press", sets: 3, reps: 24, kg: 80 }] } });
     expect(JSON.stringify(json)).not.toMatch(/55\.86|-4\.25|12345|owner/i);   // never where you were, or your Garmin account
   });
+  test("VO2 max comes on the days the watch worked one out, from whichever sport it has", async () => {
+    garmin.days.set("2027-02-02", garminDay(3, { vo2: 43.26 })); garmin.days.set("2027-02-03", garminDay(3)); garmin.days.set("2027-02-05", { vo2: 43.9 });
+    const { json } = await ask(week);
+    expect(json.missing).toEqual([]); expect(json.days.map((d: { date: string; data: { vo2?: number } }) => [d.date, d.data.vo2])).toEqual([["2027-02-02", 43.3], ["2027-02-03", undefined], ["2027-02-05", 43.9]]);
+    expect(garmin.asked.filter((x) => x.includes("maxmet"))).toEqual(["/metrics-service/metrics/maxmet/daily/2027-02-01/2027-02-07"]);
+    const v = (more: object) => server.vo2Figures(more).figures, d = { calendarDate: "2027-02-02" };
+    expect(v({ generic: null, cycling: { ...d, vo2MaxValue: 47 } })).toEqual({ vo2: 47 }); expect(v({ generic: { ...d, vo2MaxPreciseValue: 0, vo2MaxValue: null } })).toEqual({}); expect(v({})).toEqual({});
+    garmin.down = ["/metrics-service"]; expect((await ask(week)).json).toMatchObject({ missing: ["vo2"], days: [{ date: "2027-02-02", data: { hr_rest: expect.any(Number) } }, { date: "2027-02-03" }] });
+  });
   test("a day the watch wasn't worn is left out, not saved as zeros", async () => {
     garmin.days.set("2027-02-03", { summary: garminDay(1, { worn: false }).summary });
     expect((await ask(week)).json.days).toEqual([]);

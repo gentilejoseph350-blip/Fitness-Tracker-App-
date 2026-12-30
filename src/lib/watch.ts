@@ -8,6 +8,7 @@ export interface DayFigures {
   steps?: number; step_goal?: number; kcal_total?: number; kcal_active?: number; kcal_resting?: number; hr_rest?: number; stress?: number; battery_high?: number; battery_low?: number;
   minutes_moderate?: number; minutes_vigorous?: number; sleep_s?: number; deep_s?: number; light_s?: number; rem_s?: number; awake_s?: number; nap_s?: number; sleep_score?: number; bed?: string; up?: string;
   hrv?: number; hrv_week?: number; hrv_status?: "poor" | "low" | "unbalanced" | "balanced"; hrv_from?: number; hrv_to?: number;
+  vo2?: number;   // only on days the watch worked one out
 }
 export interface ActivityFigures {
   /** Garmin's own name for it, which can include the town. Never put it on a picture to share. */

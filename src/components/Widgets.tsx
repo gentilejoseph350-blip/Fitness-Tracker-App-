@@ -68,13 +68,13 @@ export function GoalBar({ share, from, to }: { share: number; from: string; to: 
   return <span className="goalbar"><span className="bar"><i style={{ width: Math.max(share * 100, share > 0 ? 4 : 0) + "%" }} /></span><span className="goalends"><span>{from}</span><span>{to}</span></span></span>;
 }
 /** Where you are in the programme, in one line. It's the same on Insights, Progress and Plan, and
-    each links to one of the others. */
-export function ProgrammeLine({ plan, today, href }: { plan: Plan; today: string; href: string }) {
+    each links to one of the others. `words` = just that, where the phases are drawn underneath. */
+export function ProgrammeLine({ plan, today, href, words }: { plan: Plan; today: string; href: string; words?: boolean }) {
   const p = programme(plan, today), all = daysBetween(plan.startsOn, plan.endsOn) + 1, at = p.state === "on" ? (daysBetween(plan.startsOn, today) + 0.5) / all : p.state === "after" ? 1 : 0, where = href === "#/plan" ? "your plan" : "your progress";
   return (
     <a className="progline in-train" href={href} data-testid="programme" aria-label={p.text + (p.phase ? ", " + p.phase.name : "") + ". Open " + where + "."}>
       <span className="progtext"><b>{p.text}</b>{p.phase && <span>{p.phase.name}</span>}{ICONS.right()}</span>
-      <span className="proglegs" aria-hidden="true">{plan.phases.map((f) => <i key={f.id} style={{ flexGrow: daysBetween(f.from, f.to) + 1 }} className={f.to < today ? "past" : f.from <= today ? "now" : ""} />)}{p.state === "on" && <u style={{ left: (at * 100).toFixed(2) + "%" }} />}</span>
+      {!words && <span className="proglegs" aria-hidden="true">{plan.phases.map((f) => <i key={f.id} style={{ flexGrow: daysBetween(f.from, f.to) + 1 }} className={f.to < today ? "past" : f.from <= today ? "now" : ""} />)}{p.state === "on" && <u style={{ left: (at * 100).toFixed(2) + "%" }} />}</span>}
     </a>
   );
 }
@@ -87,8 +87,9 @@ export function PhaseTrack({ plan, today, onPick, testId = "track" }: { plan: Pl
     <div className="track in-train" data-testid={testId}>
       <div className="trackbar">
         {plan.phases.map((f) => {
-          const cls = "leg" + (f.to < today ? " past" : f.from <= today ? " now" : ""), name = part(f) >= 0.13 ? f.name : "", words = f.name + ", " + phaseWeeks(plan, f) + (cls.endsWith("now") ? ", you're here" : "");
-          return onPick ? <button type="button" key={f.id} className={cls} style={{ flexGrow: part(f) }} aria-label={words} onClick={() => onPick(f)}><span>{name}</span></button> : <span key={f.id} className={cls} style={{ flexGrow: part(f) }} title={words}><span>{name}</span></span>;
+          // The name goes on the longer side of today's marker, so the two never cross.
+          const cls = "leg" + (f.to < today ? " past" : f.from <= today ? " now" : ""), gone = cls.endsWith("now") ? (daysBetween(f.from, today) + 0.5) / (daysBetween(f.from, f.to) + 1) : 0, side = !gone ? undefined : gone > 0.5 ? "byleft" : "byright", room = gone ? Math.max(gone, 1 - gone) : 1, name = part(f) * room >= 0.13 ? <span className={side} style={gone ? { maxWidth: "calc(" + (room * 100).toFixed(1) + "% - 5px)" } : undefined}>{f.name}</span> : null, words = f.name + ", " + phaseWeeks(plan, f) + (cls.endsWith("now") ? ", you're here" : "");
+          return onPick ? <button type="button" key={f.id} className={cls} style={{ flexGrow: part(f) }} aria-label={words} onClick={() => onPick(f)}>{name}</button> : <span key={f.id} className={cls} style={{ flexGrow: part(f) }} title={words}>{name}</span>;
         })}
         {on && <i className="here" style={{ left: (at * 100).toFixed(2) + "%" }} aria-hidden="true" />}
       </div>

@@ -1,7 +1,7 @@
 /* insight.ts — gathers what today's and this week's insights go by. The rules are in lib/insight.ts. */
 import * as Garmin from "./garmin";
 import * as Store from "./store";
-import { daysIn, eatenOn, FULL_DAY_KCAL, liftsIn, metric, minutesIn, musclesIn, musclesOf, sessionsIn, sleepOn, strengthSince, targetsFor, usual } from "./figures";
+import { daysIn, eatenOn, FULL_DAY_KCAL, liftsIn, metric, minutesIn, musclesIn, musclesOf, sessionsIn, sleepOn, strengthSince, targetsFor, trendFor, usual } from "./figures";
 import { addDays, daysBetween, mondayOf, todayDate } from "../lib/dates";
 import { countSets, mostWorked, MUSCLES, type Muscle, type MuscleSets } from "../lib/exercises";
 import { pickInsights, type Insight, type InsightFacts } from "../lib/insight";
@@ -38,6 +38,7 @@ export function insightFacts(today = todayDate()): InsightFacts {
   const steps = metric("steps"), walked = split(daysIn(ago(14), ago(1)).flatMap((d) => { const v = steps.on(d); return v != null && (Garmin.dayOn(d)?.hours ?? 24) >= 16 ? [{ d, v }] : []; }));
   const kg = (d: string) => { const a = weekAverage(Store.weighIns(), d); return a && a.n >= 2 ? a.avg : null; }, w1 = kg(today), w0 = kg(ago(21)), goal = plan && goalWeight(plan), lifts = w1 != null && w0 != null ? strengthSince(ago(28)).filter((l) => l.main && l.points.length > 1) : [];
   const at = phase && plan ? plan.phases.indexOf(plan.phases.find((f) => f.id === phase.id)!) : -1, was = at > 0 ? plan!.phases[at - 1] : null, then = at >= 0 ? plan!.phases[at + 1] : undefined;
+  const max = metric("vo2"), fit = trendFor(max, today);
   const g = Garmin.dayOn(today), minutes = { now: minutesIn(sessionsIn(monday, today)), before: minutesIn(sessionsIn(addDays(monday, -7), ago(7))) };
   return {
     starts: plan && today < plan.startsOn ? { inDays: daysBetween(today, plan.startsOn), first: session(Store.suggestion(plan.startsOn)?.key)?.name || "" } : null,
@@ -52,6 +53,7 @@ export function insightFacts(today = todayDate()): InsightFacts {
     tired: names(mostWorked(before.sets)), worked: names(most(soFar.sets)), untouched: names(untouched), covers: cover ? { name: cover.s!.name, date: cover.d.date, muscles: names(cover.hits) } : null,
     minutes: minutes.now && minutes.before ? minutes : null, protein: protein && aim?.protein ? { ...protein, target: aim.protein } : null,
     kcal: last.length && aims.every(Boolean) ? { mean: mean(last.map((x) => x.e.kcal))!, target: mean(aims)!, days: last.length } : null, steps: walked,
+    vo2: fit?.by != null && fit.on >= ago(6) ? { now: max.text(fit.now), by: fit.by, moved: max.by(fit.by) } : null,
     trend: w1 != null && w0 != null ? { aWeek: (w1 - w0) / 3, losing: goal != null && w1 - goal > 0.5, lifts: lifts.length, up: lifts.filter((l) => l.change! >= -0.015).length } : null,
   };
 }

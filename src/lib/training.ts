@@ -139,6 +139,8 @@ export interface Target { weight: number | null; amount: number | null }
 export interface NextTarget { sets: Target[]; message: string; up: boolean }
 
 export function num(n: number | null | undefined): string { return n == null ? "" : String(Math.round(n * 100) / 100); }
+/** "up 0.4 kg", "no change" */
+export const signed = (n: number, unit = "") => (Math.abs(n) < 0.05 ? "no change" : (n > 0 ? "up " : "down ") + num(Math.round(Math.abs(n) * 10) / 10) + unit);
 
 /** "80 kg × 8, 8, 7" or "80 kg × 8, 85 kg × 6" */
 export function setsText(sets: LoggedSet[], load: Exercise["load"]): string {

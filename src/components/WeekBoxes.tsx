@@ -8,12 +8,14 @@ import { ICONS } from "./common";
 import { CardHead, Ring, TYPE_ICON } from "./Widgets";
 
 const SAYS: Record<PlanDay["state"], string> = { done: "done", open: "started", planned: "planned", rest: "Rest", before: "", after: "", free: "" };
+/** Short enough for a small box: "CrossFit conditioning" is just "CrossFit". */
+const brief = (name: string) => { const w = name.split(" "); return w.length > 1 && w[w.length - 1].length > 10 ? w.slice(0, -1).join(" ") : name; };
 function DayBox({ d }: { d: PlanDay }) {
   const first = d.sessions[0], type = first?.type || d.planned?.type, title = first?.title || d.planned?.name || (d.state === "rest" ? "Rest" : ""), more = d.sessions.length - 1;
   const inside = <>
     <span className="boxday">{dayDate(d.date).slice(0, 3)}<b>{Number(d.date.slice(8))}</b></span>
     <span className="boxicon">{type ? ICONS[TYPE_ICON[type]]() : d.state === "rest" ? ICONS.moon() : null}{d.state === "done" && <i className="tick">{ICONS.check()}</i>}</span>
-    <span className="boxname">{title}{more > 0 && <i>+{more}</i>}</span>
+    <span className="boxname">{brief(title)}{more > 0 && <i>+{more}</i>}</span>
   </>;
   const cls = "daybox is-" + d.state + (d.now ? " now" : "") + (d.past ? " past" : ""), href = d.sessions.length > 1 ? "#/history" : first ? first.href : d.planned ? "#/plan/" + d.planned.key : undefined;
   const words = longDate(d.date) + (d.now ? ", today" : "") + ": " + (d.sessions.length ? d.sessions.map((s) => s.title).join(" and ") + ", " + SAYS[d.state] : d.planned ? d.planned.name + ", planned" : SAYS[d.state] || "nothing yet");

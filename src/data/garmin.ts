@@ -85,18 +85,22 @@ async function fetchSpan(from: string, to: string) {
   missed = [...out];
 }
 const FIRST_DAYS = 30, OVERLAP = 7, MORE_DAYS = 92;
+/** Moves on when the app starts asking for something new, so the last month is fetched once more to
+    fill it in. 2 = VO2 max. */
+const KINDS = 2;
 
 /** Fetch what's new. The first time, that's the last 30 days. Days you've erased aren't fetched
     again, unless you ask for older ones. */
 export async function sync(): Promise<boolean> {
   if (busy || Store.isPartial() || Store.needsStage2()) return false;
   who = Store.getUserId(); lastTry = Date.now(); busy = "Asking Garmin"; emit();
-  const today = todayDate(), last = lastSync();
+  const today = todayDate(), last = lastSync(), have = Store.prefs().garmin.kinds >= KINDS;
   let ok = false;
   try {
-    const from = [last ? addDays(last.day, -OVERLAP) : addDays(today, 1 - FIRST_DAYS), addDays(today, -365), Store.prefs().garmin.from || ""].reduce((a, b) => (b > a ? b : a));
+    const month = addDays(today, 1 - FIRST_DAYS), week = last ? addDays(last.day, -OVERLAP) : month;
+    const from = [!have && month < week ? month : week, addDays(today, -365), Store.prefs().garmin.from || ""].reduce((a, b) => (b > a ? b : a));
     await fetchSpan(from < today ? from : today, today);
-    Store.setPrefs({ garmin: { ...Store.prefs().garmin, lastSyncAt: new Date().toISOString() } });
+    Store.setPrefs({ garmin: { ...Store.prefs().garmin, lastSyncAt: new Date().toISOString(), ...(missed.includes("vo2") ? {} : { kinds: KINDS }) } });
     status = { state: "ready" }; ok = true;
   } catch (e) { if (!(e instanceof NoGo && e.code === "signed_out")) note(e); }
   busy = ""; emit();
@@ -133,6 +137,19 @@ let byDay: { tick: number; days: Map<string, DayFigures> } | null = null;
 export function dayOn(date: string): DayFigures | undefined {
   if (byDay?.tick !== Store.getTick()) byDay = { tick: Store.getTick(), days: new Map(Store.rows("days").map((d) => [d.date, dayFigures(d)])) };
   return byDay.days.get(date);
+}
+
+let fitness: { tick: number; on: Map<string, number> } | null = null;
+/** VO2 max that day: Garmin's daily figure, or the one that came with an activity. Most days have
+    neither, because the watch only works one out after certain walks and runs. */
+export function vo2On(date: string): number | null {
+  if (fitness?.tick !== Store.getTick()) {
+    const on = new Map<string, number>();
+    for (const a of Store.rows("activities")) { const v = figures(a).vo2max; if (v) on.set(a.date, Math.max(v, on.get(a.date) || 0)); }
+    for (const d of Store.rows("days")) { const v = dayFigures(d).vo2; if (v) on.set(d.date, v); }
+    fitness = { tick: Store.getTick(), on };
+  }
+  return fitness.on.get(date) ?? null;
 }
 
 // ---------------- which session each activity belongs to ----------------

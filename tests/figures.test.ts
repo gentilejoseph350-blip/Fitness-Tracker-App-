@@ -51,7 +51,7 @@ describe("a week, a month, the plan", () => {
     expect(F.foodIn("2030-01-01", "2030-01-07")).toBeNull();
   });
   test("a half-logged day, and a day the watch was off for hours, stay out of the averages", async () => {
-    await start(THURSDAY, {}, (d) => { const t = addDays(MONDAY, 1); d.rows.food_entries = d.rows.food_entries.filter((e) => e.eaten_on !== t || e.meal === "breakfast"); d.days.get(addDays(MONDAY, 2))!.summary.wellnessChronology = { totalDurationInMillis: 9 * 3600000 }; });
+    await start(THURSDAY, {}, (d) => { const t = addDays(MONDAY, 1); d.rows.food_entries = d.rows.food_entries.filter((e) => e.eaten_on !== t || e.meal === "breakfast"); d.days.get(addDays(MONDAY, 2))!.summary!.wellnessChronology = { totalDurationInMillis: 9 * 3600000 }; });
     expect(F.foodIn(MONDAY, THURSDAY)).toMatchObject({ days: 2, burned: { days: 2 }, both: { days: 1 } });
   });
   test("sleep and recovery: averages, and your own usual", () => {
@@ -122,7 +122,7 @@ describe("the weekly check-in", () => {
     expect(Review.reviewFor(MONDAY).sore).toEqual([{ name: "Legs A", text: "You wrote “Knee was sore on the last set” on Monday", href: "#/session/" + encodeURIComponent("legs-a@" + MONDAY) }]);
   });
   test("a poor night is noticed, once, until you say you're fine", async () => {
-    await start(SUNDAY, {}, (d) => { const x = d.days.get(SUNDAY)!; x.sleep.sleepTimeSeconds = 4.5 * 3600; x.summary.heartRate = { restingValue: 65 }; });
+    await start(SUNDAY, {}, (d) => { const x = d.days.get(SUNDAY)!; x.sleep!.sleepTimeSeconds = 4.5 * 3600; x.summary!.heartRate = { restingValue: 65 }; });
     expect(Review.poorNight()).toMatchObject({ why: expect.stringMatching(/^You slept 4 h 30 min and your resting heart rate is 1\d above usual\.$/), ill: true });
     Store.setPrefs({ fineOn: SUNDAY }); expect(Review.poorNight()).toBeNull();
   });

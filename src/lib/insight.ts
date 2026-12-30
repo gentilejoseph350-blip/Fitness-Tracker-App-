@@ -43,6 +43,8 @@ export interface InsightFacts {
   kcal: { mean: number; target: number; days: number } | null;
   /** Average steps over the last two weeks, the same way. */
   steps: { train: number; rest: number } | null;
+  /** The latest VO2 max, if it's from the last week, and how far it's moved since you started. */
+  vo2: { now: string; by: number; moved: string } | null;
   /** Kilos a week over the last three, and how many main lifts held or went up over the same time. */
   trend: { aWeek: number; losing: boolean; up: number; lifts: number } | null;
 }
@@ -113,6 +115,7 @@ export function weekInsights(f: InsightFacts): Insight[] {
     if (up >= lifts / 2) add("cut_works", "body", "Lighter, and still strong", "Your weight is coming down while " + (up === lifts ? (lifts === 2 ? "both" : "all " + lifts) + " of your main lifts are" : up + " of your " + lifts + " main lifts " + (up === 1 ? "is" : "are")) + " holding or going up. That's a good sign that most of what's going is fat.", "#/progress/strength");
     else add("cut_costs", "body", "Weight is down, and so are some lifts", "Your weight is coming down, but " + (lifts - up) + " of your " + lifts + " main lifts have slipped. More sleep and hitting your protein are the first things to try.", "#/progress/strength");
   }
+  if (f.vo2 && f.vo2.by >= 0.5) add("fitter", "rest", "Your heart and lungs are fitter", "Your watch puts your VO2 max at " + f.vo2.now + ", up " + f.vo2.moved + " since you started. It's how much oxygen your body can use when you work hard.", "#/progress/recovery");
   if (f.untouched.length && f.worked.length) {
     if (f.covers) add("still_to_come", "train", cap(and(f.untouched.slice(0, 2))) + " still to come", "Your " + and(f.worked.slice(0, 3)) + " have had sets this week. " + f.covers.name + " on " + onDay(f.covers.date) + " covers your " + and(f.covers.muscles.slice(0, 3)) + ".", "#/muscles");
     else if (f.week && f.week.daysLeft <= 3) add("untouched", "train", "Not trained yet this week", "Your " + and(f.untouched.slice(0, 2)) + " haven't had any sets since Monday. If you fit in one more session, that would even things up.", "#/muscles");
@@ -131,7 +134,7 @@ export function weekInsights(f: InsightFacts): Insight[] {
     const more = f.minutes.now > f.minutes.before, tired = f.sleepUsual != null && slept.length >= 3 && mean(slept) < f.sleepUsual - 0.4;
     add("load", "train", more ? "More training than last week" : "A lighter week so far", cap(hoursText(f.minutes.now / 60)) + " so far, and " + hoursText(f.minutes.before / 60) + " by this point last week." + (more ? (tired ? " You've slept a bit less than usual too, so ease off if you feel run down." : " Building up bit by bit is how you get fitter.") : f.week && f.week.done < f.week.target ? " There's still time, and a short session counts." : ""), "#/progress/training");
   }
-  if (f.steps && f.steps.train - f.steps.rest >= 2000) add("steps_rest", "train", "You walk less on rest days", "About " + n0(near(f.steps.train, 100)) + " steps on days you train and " + n0(near(f.steps.rest, 100)) + " on days you don't. A walk on a rest day loosens you up.", "#/progress/recovery");
+  if (f.steps && f.steps.train - f.steps.rest >= 2000) add("steps_rest", "train", "You walk less on rest days", "About " + n0(near(f.steps.train, 100)) + " steps on days you train and " + n0(near(f.steps.rest, 100)) + " on days you don't. A walk on a rest day loosens you up.", "#/progress/training");
   if (f.kcal && f.kcal.days >= 4) {
     const by = f.kcal.mean - f.kcal.target, last = "Over your last " + f.kcal.days + " full days you averaged ";
     if (Math.abs(by) <= f.kcal.target * 0.05) add("kcal_on", "food", "Your week averages out", "Some days are higher and some lower, and over your last " + f.kcal.days + " full days it comes to within " + n0(Math.max(10, near(Math.abs(by), 10))) + " kcal a day of your target. The average is what counts.", "#/eating");

@@ -36,7 +36,7 @@ const sessionShape = () => ({
   legs: yes("true if it works the legs hard."), where: text("Empty if it doesn't matter."), note: text("Anything they should know about it, or empty."),
   exercises: list(exercise(), "In order, main lifts first. Empty for a class or a walk."),
 });
-const HOME = ["call", "session", "week", "insight", "sleep", "recovery", "weight", "goal", "food", "steps", "cards", "wins", "muscles", "review", "checkin", "hr", "hrv", "stress", "battery", "water"];   // as in src/data/home.ts
+const HOME = ["call", "session", "week", "insight", "sleep", "recovery", "weight", "goal", "food", "steps", "cards", "wins", "muscles", "review", "checkin", "hr", "hrv", "stress", "battery", "vo2", "water"];   // as in src/data/home.ts
 
 const LOOKS = ["exercise", "sessions", "food", "weight", "watch", "results", "plan_changes", "messages"];   // as in src/coach/lookup.ts
 

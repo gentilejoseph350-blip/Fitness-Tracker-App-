@@ -3,11 +3,12 @@
 import { expect, vi } from "vitest";
 import { db } from "./memory-db";
 import { exampleData } from "./example-data.mjs";
+import type { FakeDay } from "../e2e/fake-garmin.mjs";
 import * as Store from "../../src/data/store";
 // @ts-expect-error the server is plain JavaScript on purpose
 import * as server from "../../server/garmin.js";
 
-const figuresFor = (x: Record<string, Record<string, unknown>>) => ({ ...(x.summary && server.dayFigures(x.summary)), ...(x.sleep && server.sleepFigures(x.sleep)), ...(x.hrv && server.hrvFigures(x.hrv)) });
+const figuresFor = (x: FakeDay) => ({ ...(x.summary && server.dayFigures(x.summary)), ...(x.sleep && server.sleepFigures(x.sleep)), ...(x.hrv && server.hrvFigures(x.hrv)), ...server.vo2Figures({ generic: { calendarDate: "", vo2MaxPreciseValue: x.vo2 } }).figures });
 export async function start(today: string, options: Parameters<typeof exampleData>[2] = {}, change?: (d: ReturnType<typeof exampleData>) => void) {
   vi.setSystemTime(new Date(today + "T14:00:00"));
   const d = exampleData("me", today, options); change?.(d);

@@ -27,6 +27,7 @@ export const HOME = [
   { id: "hrv", name: "HRV", about: "How well you're recovering, from your watch", icon: "pulse", area: "rest", off: true },
   { id: "stress", name: "Stress", about: "Garmin's stress figure for each day", icon: "leaf", area: "rest", off: true },
   { id: "battery", name: "Body Battery", about: "Garmin's estimate of your energy", icon: "battery", area: "rest", off: true },
+  { id: "vo2", name: "VO2 max", about: "How fit your heart and lungs are, from your watch", icon: "lungs", area: "rest", off: true },
   { id: "water", name: "Drinks", about: "What you've drunk today, and a button to add water", icon: "drink", area: "food", off: true },
 ] as const satisfies Kind[];
 export type HomeId = (typeof HOME)[number]["id"];

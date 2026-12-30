@@ -3,8 +3,8 @@
 
    - Garmin swaps the key for a pass that lasts a day. The pass is kept in this server's memory
      only, and reused, because Garmin limits how many it gives out.
-   - Each request fetches up to 31 days: the day's figures, sleep, HRV and activities. Only the
-     numbers the app shows are passed on. Where you were, and anything about your account, isn't.
+   - Each request fetches up to 31 days: the day's figures, sleep, HRV, VO2 max and activities.
+     Only the numbers the app shows are passed on. Where you were, and anything about your account, isn't.
    - It only reads. The app saves what comes back, with your own login.
    - Nothing is ever tried again in a loop. If Garmin says no, you're told what it said. */
 import { checkLogin, fail, json } from "./login.js";
@@ -106,6 +106,12 @@ export function hrvFigures(h) {
   const status = String(h.status || "").toLowerCase();
   return some({ hrv: pos(h.lastNightAvg), hrv_week: pos(h.weeklyAvg), hrv_status: /^(poor|low|unbalanced|balanced)$/.test(status) ? status : undefined, hrv_from: pos(h.baseline?.balancedLow), hrv_to: pos(h.baseline?.balancedUpper) });
 }
+/** VO2 max, on the days the watch worked one out: from running and walking, or cycling if that's
+    all there is. */
+export function vo2Figures(v) {
+  const x = v.generic || v.cycling || v.rowing || {};
+  return { date: x.calendarDate, figures: some({ vo2: pos(x.vo2MaxPreciseValue, 1) ?? pos(x.vo2MaxValue, 1) }) };
+}
 /** `name` can hold the town you ran in, so the app never puts it on a picture to share. */
 export function activity(a) {
   const id = String(a.activityId ?? ""), [date, time] = String(a.startTimeLocal || "").split(/[ T]/);
@@ -148,6 +154,7 @@ export async function fetchDays(cfg, pass, from, to) {
     days: get(cfg, pass, "/usersummary-service/v2/dailysummaries?" + span).then((x) => list(x?.data ?? x)),
     sleep: get(cfg, pass, "/sleep-service/sleep/dailySleepSummariesByDate?" + span).then(list),
     hrv: get(cfg, pass, "/hrv-service/hrv/daily/" + from + "/" + to).then((x) => list(x?.hrvSummaries)),
+    vo2: get(cfg, pass, "/metrics-service/metrics/maxmet/daily/" + from + "/" + to).then(list),
     activities: activities(cfg, pass, from, to),
   };
   const names = Object.keys(asks), got = await Promise.allSettled(Object.values(asks)), part = {}, missing = [], errors = [];
@@ -158,6 +165,7 @@ export async function fetchDays(cfg, pass, from, to) {
   for (const d of part.days || []) into(d.calendarDate, dayFigures(d));
   for (const d of part.sleep || []) into(d.calendarDate, sleepFigures(d));
   for (const d of part.hrv || []) into(d.calendarDate, hrvFigures(d));
+  for (const v of part.vo2 || []) { const { date, figures } = vo2Figures(v || {}); into(date, figures); }
   return {
     days: [...byDay].map(([date, data]) => ({ date, data })).sort((a, b) => (a.date < b.date ? -1 : 1)),
     activities: (part.activities || []).map(activity).filter(Boolean), missing,

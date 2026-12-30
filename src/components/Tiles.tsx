@@ -4,15 +4,16 @@
 import { useState, type ReactNode } from "react";
 import * as Store from "../data/store";
 import { lastNight, recoveryTile, weightTile, type Tone } from "../data/call";
-import { daysIn, metric, sleepOn, targetsFor, usual } from "../data/figures";
+import { daysIn, metric, sleepOn, targetsFor, trendFor, usual } from "../data/figures";
 import { addWater, drinkMl, foodOn } from "../data/foodList";
 import { journey } from "../data/goal";
 import type { HomeId } from "../data/home";
 import { hoursText, tileText } from "../lib/checkins";
-import { addDays } from "../lib/dates";
+import { addDays, relativeDate } from "../lib/dates";
 import { totals } from "../lib/food";
-import { aboutWhen } from "../lib/goal";
+import { aboutWhen, headed, type Journey } from "../lib/goal";
 import { weekAverage } from "../lib/training";
+import { movedText } from "../lib/trend";
 import { CheckInSheet } from "./CheckInSheet";
 import { ICONS, Sheet, tie } from "./common";
 import { LastWeighed, WeighForm } from "./WeighForm";
@@ -35,7 +36,7 @@ function Tile({ id, area, icon, name, value, unit, text, tone = "plain", go, pic
   const body = typeof go === "string" ? <a className="tilebody" data-testid={"tile-" + id} href={go} aria-label={words}>{inside}</a> : <button type="button" className="tilebody" data-testid={"tile-" + id} onClick={go} aria-label={words}>{inside}</button>;
   return <div className={"card tile in-" + area}>{body}{extra}</div>;
 }
-const RECOVERY = "#/progress/recovery";
+const RECOVERY = "#/progress/recovery", TRAINING = "#/progress/training";
 
 export function SleepTile({ today }: { today: string }) {
   const [open, setOpen] = useState(false), m = metric("sleep"), h = sleepOn(today), u = usual(m, today), by = h != null && u != null ? h - u : null, near = by != null && Math.abs(by) < 0.5, week = lately(today, 7, m.on), known = week.filter((v) => v != null).length > 1;
@@ -61,11 +62,12 @@ export function WeightTile({ today }: { today: string }) {
     {open && <WeightSheet today={today} onClose={() => setOpen(false)} />}
   </>;
 }
+const PACE: Record<"towards" | "away" | "steady" | "soon", (j: Journey) => string> = { soon: () => "Your pace shows after two weeks", steady: () => "Steady just now", towards: () => "Going the right way, slowly", away: (j) => (j.aWeek! > 0 ? "Up" : "Down") + " a little lately" };
 export function GoalTile({ today }: { today: string }) {
   const j = journey(today), kg = (n: number) => (Math.round(n * 10) / 10).toLocaleString("en-GB") + " kg";
   if (j.goal == null) return <Tile id="goal" area="body" icon="goal" name="Goal" value="–" text="No goal weight in your plan yet" tone="none" go="#/plan" />;
   if (j.left == null || !j.start) return <Tile id="goal" area="body" icon="goal" name="Goal" value={kg(j.goal)} text="Weigh in to see how far it is" tone="none" go="#/progress" />;
-  return <Tile id="goal" area="body" icon="goal" name="Goal" value={j.there ? "You're there" : kg(j.left)} unit={j.there ? undefined : "to go"} text={j.there ? "Within half a kilo of " + kg(j.goal) : j.reach ? "Around " + aboutWhen(j.reach, today) + " at this pace" : j.aWeek == null ? "Your pace shows after two weeks" : "Steady just now"} tone={j.there ? "good" : "plain"} go="#/progress"
+  return <Tile id="goal" area="body" icon="goal" name="Goal" value={j.there ? "You're there" : kg(j.left)} unit={j.there ? undefined : "to go"} text={j.there ? "Within half a kilo of " + kg(j.goal) : j.reach ? "Around " + aboutWhen(j.reach, today) + " at this pace" : PACE[headed(j) || "soon"](j)} tone={j.there ? "good" : "plain"} go="#/progress"
     picture={<GoalBar share={j.share} from={kg(j.start.kg)} to={kg(j.goal)} />} />;
 }
 export function FoodTile({ today }: { today: string }) {
@@ -76,8 +78,8 @@ export function FoodTile({ today }: { today: string }) {
 }
 export function StepsTile({ today }: { today: string }) {
   const m = metric("steps"), v = m.on(today), t = targetsFor(today)?.steps || null, week = lately(today, 7, m.on);
-  if (v == null) return <Tile id="steps" area="train" icon="steps" name="Steps" value="–" text="No watch data today" tone="none" go={RECOVERY} />;
-  return <Tile id="steps" area="train" icon="steps" name="Steps" value={n0(v)} text={t ? "of " + n0(t) + " today" : "so far today"} tone={t && v >= t ? "good" : "plain"} go={RECOVERY} picture={<MiniBars values={week} line={t} />} />;
+  if (v == null) return <Tile id="steps" area="train" icon="steps" name="Steps" value="–" text="No watch data today" tone="none" go={TRAINING} />;
+  return <Tile id="steps" area="train" icon="steps" name="Steps" value={n0(v)} text={t ? "of " + n0(t) + " today" : "so far today"} tone={t && v >= t ? "good" : "plain"} go={TRAINING} picture={<MiniBars values={week} line={t} />} />;
 }
 /** Any other figure from the watch: today's, or the latest there is, against your usual. */
 function MetricTile({ today, id, icon, name }: { today: string; id: "hr" | "hrv" | "stress" | "battery"; icon: IconName; name: string }) {
@@ -90,13 +92,19 @@ export const HrTile = ({ today }: { today: string }) => <MetricTile today={today
 export const HrvTile = ({ today }: { today: string }) => <MetricTile today={today} id="hrv" icon="pulse" name="HRV" />;
 export const StressTile = ({ today }: { today: string }) => <MetricTile today={today} id="stress" icon="leaf" name="Stress" />;
 export const BatteryTile = ({ today }: { today: string }) => <MetricTile today={today} id="battery" icon="battery" name="Body Battery" />;
+/** The watch only works this out now and then, so it's the latest one, with its day. */
+export function Vo2Tile({ today }: { today: string }) {
+  const m = metric("vo2"), t = trendFor(m, today);
+  if (!t) return <Tile id="vo2" area="rest" icon="lungs" name="VO2 max" value="–" text="None from your watch yet" tone="none" go={RECOVERY} />;
+  return <Tile id="vo2" area="rest" icon="lungs" name="VO2 max" value={m.text(t.now)} text={t.by == null ? "Measured " + relativeDate(t.on, today) : movedText(t.by, m.small, m.by) + " since you started"} tone={t.by != null && t.by >= m.small ? "good" : "plain"} go={RECOVERY} picture={t.points.length > 1 && <Spark values={t.points.map((p) => p.value)} />} />;
+}
 export function WaterTile({ today }: { today: string }) {
   const ml = foodOn(today).filter((e) => e.meal === "drinks").reduce((n, e) => n + drinkMl(e), 0);
   return <Tile id="water" area="food" icon="drink" name="Drinks" value={ml < 1000 ? n0(ml) : (Math.round(ml / 10) / 100).toLocaleString("en-GB")} unit={ml < 1000 ? "ml" : "litres"} text="6 to 8 glasses suits most people" go="#/food" extra={!Store.needsUpdate() && <button type="button" className="btn small" data-testid="water-add" onClick={() => addWater(today, 250)}>+ 250 ml water</button>} />;
 }
 
 /** Weigh in, and see which way it's going. */
-function WeightSheet({ today, onClose }: { today: string; onClose: () => void }) {
+export function WeightSheet({ today, onClose }: { today: string; onClose: () => void }) {
   const t = weightTile(today);
   return (
     <Sheet title="Weight" onClose={onClose}>

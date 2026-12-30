@@ -274,7 +274,7 @@ describe("everything you've logged", () => {
 describe("the widgets on Insights", () => {
   test("keeps your order, hides what you hid, and a new one turns up in its usual place", () => {
     setHome([{ id: "weight", shown: true }, { id: "food", shown: true }, { id: "session", shown: false }]);
-    expect(homeParts().map((p) => p.id + (p.shown ? "" : " off"))).toEqual(["call", "weight", "goal", "food", "steps", "cards", "wins", "muscles", "review", "checkin", "hr off", "hrv off", "stress off", "battery off", "water off", "session off", "week", "insight", "sleep", "recovery"]);
+    expect(homeParts().map((p) => p.id + (p.shown ? "" : " off"))).toEqual(["call", "weight", "goal", "food", "steps", "cards", "wins", "muscles", "review", "checkin", "hr off", "hrv off", "stress off", "battery off", "vo2 off", "water off", "session off", "week", "insight", "sleep", "recovery"]);
   });
 });
 

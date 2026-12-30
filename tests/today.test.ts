@@ -100,7 +100,7 @@ describe("the widgets on Insights", () => {
   beforeEach(() => open({}));
   test("starts with the coach's call, and the extra ones wait in the list", () => {
     expect(shown()).toEqual(USUAL); expect(usualHome().filter((p) => p.shown).map((p) => p.id)).toEqual(USUAL);
-    expect(homeParts().filter((p) => !p.shown).map((p) => p.id)).toEqual(["hr", "hrv", "stress", "battery", "water"]);
+    expect(homeParts().filter((p) => !p.shown).map((p) => p.id)).toEqual(["hr", "hrv", "stress", "battery", "vo2", "water"]);
   });
   test("a layout from before the widgets carries over: your order, what you'd hidden, and nothing shown twice", async () => {
     await open({ home: { v: 2, order: ["call", "session", "week", "muscles", "glance", "cards", "wins", "why", "review", "checkin", "targets", "recovery", "weight"], hidden: ["week", "targets", "recovery"], tiles: ["steps", "food"] } });

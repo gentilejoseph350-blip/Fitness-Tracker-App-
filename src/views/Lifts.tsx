@@ -15,7 +15,7 @@ export function LiftsView() {
   useStore();
   return (
     <div className="view">
-      <header className="top"><a className="iconbtn" href="#/progress" aria-label="Back to Progress">{ICONS.back()}</a><h1>Lifts</h1></header>
+      <header className="top"><a className="iconbtn" href="#/progress/strength" aria-label="Back to Strength">{ICONS.back()}</a><h1>Lifts</h1></header>
       <Lifts />
       <BestLifts />
     </div>

@@ -9,7 +9,7 @@ import { dayDate, relativeDate, todayDate } from "../lib/dates";
 import { activityText, typeName } from "../lib/watch";
 
 const PAGE = 12, KEY_PAGE = "https://connect.garmin.com/app/settings/personalApiToken";
-const PARTS: Record<string, string> = { days: "steps, heart rate and calories", sleep: "sleep", hrv: "HRV", activities: "activities" };
+const PARTS: Record<string, string> = { days: "steps, heart rate and calories", sleep: "sleep", hrv: "HRV", vo2: "VO2 max", activities: "activities" };
 const clock = (t: number) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
 export function GarminView() {

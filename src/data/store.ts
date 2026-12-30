@@ -54,7 +54,7 @@ export interface Prefs {
   speak: boolean;
   /** When Garmin last sent anything, the day its key runs out, and the first day it may fetch by
       itself: set when you erase the older ones, so they don't come straight back. */
-  garmin: { lastSyncAt: string | null; keyEnds: string | null; from: string | null };
+  garmin: { lastSyncAt: string | null; keyEnds: string | null; from: string | null; /** Which kinds of figure have been fetched so far: see data/garmin.ts. */ kinds: number };
   /** The last weekly check-in you dealt with: that week's Monday, and what you chose. */
   review: { week: string; did: string } | null;
   /** The day you said you were fine to train as planned after a poor night, and the last day you chose to rest. */
@@ -95,7 +95,7 @@ function readPrefs(p: unknown): Prefs {
   return {
     ...o, rest: { on: r.on !== false, main: secs(r.main, 120), other: secs(r.other, 90), sound: r.sound !== false }, lastExportAt: o.lastExportAt || null, exportLaterUntil: o.exportLaterUntil || null,
     home: { order: words(o.home?.order), hidden: words(o.home?.hidden), tiles: words(o.home?.tiles), v: typeof o.home?.v === "number" ? o.home.v : 0 }, speak: o.speak === true,
-    garmin: { lastSyncAt: word(o.garmin?.lastSyncAt), keyEnds: word(o.garmin?.keyEnds), from: word(o.garmin?.from) }, review: word(o.review?.week) ? { week: o.review!.week, did: word(o.review!.did) || "" } : null, fineOn: word(o.fineOn), restOn: word(o.restOn),
+    garmin: { lastSyncAt: word(o.garmin?.lastSyncAt), keyEnds: word(o.garmin?.keyEnds), from: word(o.garmin?.from), kinds: typeof o.garmin?.kinds === "number" ? o.garmin.kinds : 1 }, review: word(o.review?.week) ? { week: o.review!.week, did: word(o.review!.did) || "" } : null, fineOn: word(o.fineOn), restOn: word(o.restOn),
     notNow: Object.fromEntries(Object.entries(o.notNow && typeof o.notNow === "object" ? o.notNow : {}).filter((x): x is [string, string] => typeof x[1] === "string")),
     notMe: words(o.notMe), startedOn: isDate(o.startedOn) ? o.startedOn : null,
   };

@@ -9,7 +9,7 @@ import * as Store from "../data/store";
 import { todaysCall } from "../data/call";
 import { lookAt, SPAN, targetNow } from "../data/eating";
 import { suggestedNow } from "../data/suggest";
-import { aimIn, averageOf, daysIn, firstDay, foodIn, liftedIn, metric, METRICS, minutesIn, musclesIn, periodOf, sessionsIn, stuckLifts, usual } from "../data/figures";
+import { aimIn, averageOf, daysIn, firstDay, foodIn, liftedIn, metric, METRICS, minutesIn, musclesIn, periodOf, sessionsIn, startDay, stuckLifts, trendFor, usual } from "../data/figures";
 import { foodOn, targetsOn } from "../data/foodList";
 import { homeParts } from "../data/home";
 import { mealName, type FoodEntry } from "../data/tables";
@@ -136,6 +136,8 @@ function theWatch(L: string[], today: string) {
   for (const { d, g } of days) L.push("- " + d + (d === today ? " (last night, and today so far)" : "") + ": " + watchText(g));
   const normal = METRICS.filter((m) => m.id !== "battery").flatMap((m) => { const v = usual(m, today); return v == null ? [] : [m.name + " " + m.text(v)]; });
   if (normal.length) L.push("Their usual, from the 4 weeks before today: " + normal.join(", ") + ".");
+  const since = METRICS.flatMap((m) => { const t = trendFor(m, today); return !t ? [] : m.rare ? [m.name + " " + m.text(t.now) + " on " + t.on + (t.was == null ? "" : " and " + m.text(t.was) + " on " + t.from)] : t.was == null ? [] : [m.name + " " + m.text(t.now) + " now and " + m.text(t.was) + " in their first week"]; });
+  if (since.length) L.push("Since they started, on " + startDay(today) + ": " + since.join("; ") + ".");
   const loose = Garmin.activities().filter((a) => a.date > addDays(today, -7) && !Garmin.workoutFor(a)).slice(0, 8).map((a) => a.date + " " + typeName(Garmin.figures(a).type) + ", " + activityText(Garmin.figures(a)));
   if (loose.length) L.push("Recorded by the watch but not in their history: " + loose.join("; "));
 }

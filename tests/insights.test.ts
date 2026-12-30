@@ -12,7 +12,7 @@ import { insightFacts, insightsNow } from "../src/data/insight";
 import * as Store from "../src/data/store";
 import { weekFor } from "../src/data/week";
 import { addDays } from "../src/lib/dates";
-import { aboutWhen, journeyOf } from "../src/lib/goal";
+import { aboutWhen, headed, headingWords, journeyOf } from "../src/lib/goal";
 import { dayInsights, pickInsights, weekInsights, type InsightFacts } from "../src/lib/insight";
 import { programme } from "../src/lib/plan";
 
@@ -21,13 +21,17 @@ vi.useFakeTimers({ toFake: ["Date"] }); afterAll(() => { vi.useRealTimers(); });
 /** Nothing known at all. */
 const none: InsightFacts = {
   starts: null, phase: null, next: null, done: [], after: null, week: null, sleep: null, sleepUsual: null, nights: [], hr: null, hrUsual: null, lift: null,
-  tired: [], worked: [], untouched: [], covers: null, minutes: null, protein: null, kcal: null, steps: null, trend: null,
+  tired: [], worked: [], untouched: [], covers: null, minutes: null, protein: null, kcal: null, steps: null, vo2: null, trend: null,
 };
 const PUSH = { name: "Push", type: "weights", works: ["chest", "shoulders", "triceps"] }, BENCH = { name: "Bench press", did: "70 kg × 8, 7, 6", next: "72.5 kg", up: false, change: 0 };
 const nights = (hours: (number | null)[], trained: number[] = []) => hours.map((h, i) => ({ date: addDays("2027-03-15", i), hours: h, trained: trained.includes(i) }));
 const day = (more: Partial<InsightFacts>) => dayInsights({ ...none, ...more })[0], week = (more: Partial<InsightFacts>) => weekInsights({ ...none, ...more })[0];
 const CUT = { name: "Cut 1", day: 20, weeksLeft: 4, kcal: 2500, target: "4", aim: "Lose fat, hold your strength", before: { name: "Reset", kcal: 2800, target: "5" }, next: { name: "Cut 2", from: "2027-03-01", kcal: 2400, target: "6" } };
 
+test("a new VO2 max that's gone up is worth a line, and one that hasn't isn't", () => {
+  expect(week({ vo2: { now: "44.3", by: 1.2, moved: "1.2" } })).toMatchObject({ id: "fitter", area: "rest", text: expect.stringMatching(/^Your watch puts your VO2 max at 44\.3, up 1\.2 since you started\./), href: "#/progress/recovery" });
+  expect(week({ vo2: { now: "44.3", by: -0.8, moved: "0.8" } })).toBeUndefined();
+});
 describe("about today", () => {
   test("nothing to go on, nothing said", () => { expect(pickInsights(none, 0)).toEqual({ day: null, week: null }); });
   test("a short night before a hard session comes first, with the week's sleep drawn", () => {
@@ -141,6 +145,15 @@ describe("start, now and goal", () => {
     expect(journeyOf(line(95, 0.3, 6), 90, "2027-05-30", TODAY)).toMatchObject({ share: 0, reach: null, atEnd: null });   // going the other way
     expect(journeyOf(line(95, 0.02, 6), 90, null, TODAY).reach).toBeNull(); expect(journeyOf([{ date: TODAY, kg: 95 }], 90, null, TODAY)).toMatchObject({ start: { kg: 95 }, share: 0, left: 5, aWeek: null, reach: null });
     expect(journeyOf(line(95, -0.5, 6), null, null, TODAY)).toMatchObject({ goal: null, left: null, share: 0, reach: null }); expect(journeyOf([], 90, null, TODAY)).toMatchObject({ start: null, now: null, left: null });
+  });
+  test("the pace in a sentence, honest and never a telling-off", () => {
+    const say = (from: number, aWeek: number, weeks: number, goal: number | null = 90, ends: string | null = "2027-05-30") => headingWords(journeyOf(line(from, aWeek, weeks), goal, ends, TODAY), TODAY);
+    expect(say(100, -0.5, 8)).toBe("At this pace you'd be about 91.5 kg when your plan ends on Sun 30 May, and at your goal around mid June."); expect(say(94, -0.5, 6)).toMatch(/^At this pace you'd get there around .*, before your plan ends\.$/);
+    expect(say(94, -0.5, 6, 90, null)).toMatch(/^At this pace you'd get there around [\w ]+\.$/); expect(say(92.7, -0.4, 6)).toMatch(/^You're at your goal/);
+    expect(say(95, 0.3, 6)).toBe("Your weight has gone up by about 0.3 kg a week lately. Your coach can help you work out why."); expect(say(95, 0.02, 6)).toBe("Your weight is steady just now.");
+    expect(say(95, -0.5, 1)).toBe("Your pace shows after two weeks of weigh-ins."); expect(say(95, -0.5, 6, null)).toMatch(/^Set a goal weight/); expect(headingWords(journeyOf([], 90, null, TODAY), TODAY)).toBe("Log your first weigh-in and your line starts here.");
+    expect(headed(journeyOf(line(95, 0.3, 6), 98, null, TODAY))).toBe("towards");   // someone who wants to gain
+    expect(headingWords(journeyOf(line(130, -0.12, 8), 90, null, TODAY), TODAY)).toBe("It's going the right way, slowly.");
   });
   test("a time of the month, not a day", () => { expect([aboutWhen("2027-05-03", TODAY), aboutWhen("2027-05-15", TODAY), aboutWhen("2027-06-28", TODAY), aboutWhen("2028-01-15", TODAY)]).toEqual(["early May", "mid May", "late June", "mid January 2028"]); });
   test("your own start is the plan's, not years ago", async () => {

@@ -8,12 +8,13 @@ import { CheckInSheet } from "../components/CheckInSheet";
 import { Choice, ICONS, toast, useStore } from "../components/common";
 import { UpdateNeeded } from "../components/UpdateNeeded";
 import { WeighForm } from "../components/WeighForm";
+import { CardHead, type Area, type IconName } from "../components/Widgets";
 import { limbsOf } from "../lib/bodyscan";
 import { daily } from "../lib/charts";
 import { CHECKS, figureText, hoursText, pressureAverage, pressureLevel, pressureNote, resultText, timeText, type CheckKind, type CheckResult } from "../lib/checkins";
 import { addDays, dayDate, daysBetween, relativeDate, todayDate } from "../lib/dates";
 import { goalWeight } from "../lib/plan";
-import { num, weekAverage } from "../lib/training";
+import { num, signed, weekAverage } from "../lib/training";
 
 type Range = "month" | "plan" | "all";
 export function BodyView() {
@@ -25,7 +26,7 @@ export function BodyView() {
   const long = daysBetween(oldest, today) > 31, from = !long || range === "all" ? "" : range === "plan" && plan ? plan.startsOn : addDays(today, -30);
   const of = (k: CheckKind) => all.filter((c) => c.kind === k && c.date >= from), add = (k: CheckKind) => () => setAdding(k), rows = rowsNow(from), pick = rows.some((r) => r.key === want) ? want : rows[0]?.key || "weight";
   return (
-    <div className="view">
+    <div className="view section">
       <header className="top"><a className="iconbtn" href="#/progress" aria-label="Back to Progress">{ICONS.back()}</a><h1>Body</h1></header>
       {long && <Choice label="How far back" value={range} options={options} onChange={setRange} />}
       <BodyNow rows={rows} pick={pick} onPick={setPick} scans={Store.checkResults("body_scan")} from={from} />
@@ -38,6 +39,7 @@ export function BodyView() {
         <Test kind="sleep" mine={of("sleep")} today={today} onAdd={add("sleep")} />
         <button className="btn wide" data-testid="add-check" onClick={() => setAdding("any")}>Add another kind of result</button>
       </>}
+      <Before today={today} />
       {adding && <CheckInSheet kind={adding === "any" ? undefined : adding} onClose={() => setAdding(null)} />}
     </div>
   );
@@ -73,7 +75,7 @@ function rowsNow(from: string): Row[] {
 function BodyNow({ rows, pick, onPick, scans, from }: { rows: Row[]; pick: string; onPick: (key: string) => void; scans: CheckResult[]; from: string }) {
   const { lights, says } = MEANS[pick], row = rows.find((r) => r.key === pick), withLimbs = scans.find((c) => limbsOf(c.result)), limbs = withLimbs && limbsOf(withLimbs.result), on = pick === "muscle_kg" ? limbs : null;
   return (
-    <section data-testid="body-now">
+    <section className="card in-body" data-testid="body-now">
       <div className="bodynow">
         <BodyFigure lights={lights} limbs={on} room={!!limbs} />
         <div className="bodyrows" role="group" aria-label="What to look at">
@@ -85,7 +87,6 @@ function BodyNow({ rows, pick, onPick, scans, from }: { rows: Row[]; pick: strin
     </section>
   );
 }
-export const signed = (n: number, unit = "") => (Math.abs(n) < 0.05 ? "no change" : (n > 0 ? "up " : "down ") + num(Math.round(Math.abs(n) * 10) / 10) + unit);
 
 /** The 7-day average as a line, with each weigh-in as a dot. */
 export function WeightChart({ from, to, today, goal }: { from: string; to?: string; today: string; goal: number | null | undefined }) {
@@ -101,7 +102,7 @@ function Weight({ from, today, goal }: { from: string; today: string; goal: numb
   const moved = shown.length > 1 ? weekAverage(w, last.date)!.avg - weekAverage(w, first.date)!.avg : null;
   const remove = (date: string, kg: number) => { if (confirm("Delete the weigh-in for " + dayDate(date) + " (" + num(kg) + " kg)? This can't be undone.")) { Store.deleteBodyweight(date); toast("Weigh-in deleted"); } };
   return (
-    <section data-testid="weight-chart"><h2>Weight</h2>
+    <section className="card in-body" data-testid="weight-chart"><CardHead icon="scale" title="Weight" />
       {!shown.length ? <p className="dim">{w.length ? "No weigh-ins in this time." : "Log a weigh-in to start the line."}</p> : <>
         <WeightChart from={from} today={today} goal={goal} />
         {(moved != null || !!goal) && <p>{moved != null && signed(moved, " kg").replace(/^./, (x) => x.toUpperCase()) + " since " + dayDate(first.date) + ". "}{goal && toGoal(weekAverage(w, last.date)!.avg, goal)}</p>}
@@ -135,7 +136,7 @@ export const SHORT: Record<string, string> = { weight: "Weight", muscle_kg: "Mus
 function Scans({ pick: key, mine, today }: { pick: string; mine: CheckResult[]; today: string }) {
   const points = scanPoints(mine, key), first = points[0], last = points[points.length - 1], text = (v: number) => figureText(key, tenth(v)), moved = points.length > 1 ? tenth(last.value - first.value) : 0;
   return (
-    <section data-testid="scans"><h2>{SHORT[key]}</h2>
+    <section className="card in-body" data-testid="scans"><CardHead icon="body" title={SHORT[key]} />
       {points.length > 1 ? <>
         <Chart label={"Body scans, " + SHORT[key].toLowerCase()} lines={[{ name: SHORT[key], points, area: "body" }]} least={key === "body_fat_pct" ? 4 : key === "visceral_level" ? 3 : 5} text={text} say={(d) => [text(points.find((p) => p.date === d)!.value), relativeDate(d, today)]} />
         <p>{moved ? (moved > 0 ? "Up" : "Down") + " from " + text(first.value) + " on " : "The same as on "}{dayDate(first.date)}.</p>
@@ -150,7 +151,7 @@ function Pressure({ mine, all, today, onAdd }: { mine: CheckResult[]; all: Check
   const inOrder = oldestFirst(mine), line = (k: string) => daily(inOrder.map((c) => ({ date: c.date, value: c.result[k] }))).map((p) => ({ ...p, value: Math.round(p.value) })), top = line("systolic"), bottom = line("diastolic");
   const avg = pressureAverage(all, today), level = avg && pressureLevel(avg.systolic, avg.diastolic);
   return (
-    <section data-testid="pressure"><h2>Blood pressure</h2>
+    <section className="card in-rest" data-testid="pressure"><CardHead icon="heart" title="Blood pressure" />
       {!mine.length ? <p className="dim">Take it sitting still, morning and evening. The app tells you if it's one to see a GP about.</p> : <>
         {top.length > 1 && <Chart label="Blood pressure, top and bottom number, with the limits for home readings" lines={[{ name: "top number", points: top, area: "rest" }, { name: "bottom number", points: bottom, area: "body" }]} limits={[{ value: 135, name: "High from 135" }, { value: 85, name: "High from 85" }]} whole
           say={(d) => { const n = mine.filter((c) => c.date === d).length; return [top.find((p) => p.date === d)!.value + "/" + bottom.find((p) => p.date === d)!.value, relativeDate(d, today) + (n > 1 ? ", average of " + n : "")]; }} />}
@@ -162,6 +163,20 @@ function Pressure({ mine, all, today, onAdd }: { mine: CheckResult[]; all: Check
   );
 }
 
+/** What was logged before you started fresh. It's kept, but nothing counts it any more. */
+function Before({ today }: { today: string }) {
+  const from = Store.dayOne(today), weighed = from ? Store.weighIns(true).filter((w) => w.date < from) : [], others = from ? Store.checkResults(undefined, true).filter((c) => c.date < from) : [], n = weighed.length + others.length;
+  if (!n) return null;
+  const rows = [...weighed.map((w) => ({ key: "w" + w.date, date: w.date, what: "Weight", text: num(w.kg) + " kg" })), ...others.map((c) => ({ key: c.id, date: c.date, what: CHECKS[c.kind].name, text: resultText(c) }))].sort((a, b) => (a.date < b.date ? 1 : -1));
+  return (
+    <details className="card in-plain old" data-testid="before"><summary>From before you started ({n})</summary>
+      <p className="dim">Kept, but not counted. Your progress starts on {dayDate(from)}.</p>
+      <div className="list tight">{rows.map((r) => <div className="listrow" key={r.key}><span>{r.what}<span className="dim">{relativeDate(r.date, today)}</span></span><span className="end">{r.text}</span></div>)}</div>
+    </details>
+  );
+}
+
+const LOOK: Record<"row" | "swim_test" | "sleep", [Area, IconName]> = { row: ["train", "pulse"], swim_test: ["train", "swim"], sleep: ["rest", "moon"] };
 /** A row, a swim test or sleep typed in by hand. Nothing shows until there's one to show. */
 function Test({ kind, mine, today, onAdd }: { kind: "row" | "swim_test" | "sleep"; mine: CheckResult[]; today: string; onAdd: () => void }) {
   if (!mine.length) return null;
@@ -169,7 +184,7 @@ function Test({ kind, mine, today, onAdd }: { kind: "row" | "swim_test" | "sleep
   const text = (v: number) => (kind === "row" ? timeText(Math.round(v)) : kind === "sleep" ? hoursText(v) : Math.round(v).toLocaleString("en-GB") + " m"), points = daily(oldestFirst(mine).map((c) => ({ date: c.date, value: value(c) })));
   const what = kind === "row" ? "per 500 m" : kind === "sleep" ? "asleep" : "without stopping";
   return (
-    <section data-testid={"test-" + kind}><h2>{CHECKS[kind].name}</h2>
+    <section className={"card in-" + LOOK[kind][0]} data-testid={"test-" + kind}><CardHead icon={LOOK[kind][1]} title={CHECKS[kind].name} />
       {points.length > 1 && <Chart label={CHECKS[kind].name} lines={[{ name: CHECKS[kind].name, points }]} text={text} axis={(v) => (kind === "row" ? timeText(v) : String(v))} least={kind === "row" ? 10 : kind === "sleep" ? 3 : 0} say={(d) => [text(points.find((p) => p.date === d)!.value), what + ", " + relativeDate(d, today) + (kind === "row" ? ". Lower is faster" : "")]} />}
       <Results mine={mine} today={today} />
       <button className="btn wide" onClick={onAdd}>{kind === "sleep" ? "Add a night" : "Add a " + CHECKS[kind].name.toLowerCase()}</button>

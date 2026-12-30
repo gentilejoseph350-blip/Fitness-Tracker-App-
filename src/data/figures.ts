@@ -4,11 +4,13 @@
 import * as Garmin from "./garmin";
 import * as Store from "./store";
 import { addDays, dayDate, daysBetween, mondayOf, shortDate, todayDate, localDay } from "../lib/dates";
+import { daily } from "../lib/charts";
 import { hoursText } from "../lib/checkins";
 import { countSets } from "../lib/exercises";
 import { totals, type Totals } from "../lib/food";
 import { phaseOn, weekOf, type Load, type Phase, type PlanItem } from "../lib/plan";
 import { bestBy, isMainLift, stalledSince, weekAverage, type LoggedSet } from "../lib/training";
+import { trendOf, type Trend } from "../lib/trend";
 import { WHOLE_DAY } from "../lib/watch";
 
 // ---------------- a week, a month, the plan ----------------
@@ -228,18 +230,30 @@ export function lastKcalMove(today: string): { on: string; was: number; now: num
 }
 
 // ---------------- sleep and recovery ----------------
-export interface Metric { id: string; name: string; /** What it means, in plain words. */ about: string; on: (d: string) => number | null; text: (v: number) => string; axis?: (v: number) => string; least: number; good: 1 | -1 | 0; /** Today's isn't finished until midnight. */ soFar?: boolean }
+export interface Metric {
+  id: string; name: string;
+  /** What it means, in plain words. */
+  about: string;
+  on: (d: string) => number | null; text: (v: number) => string; axis?: (v: number) => string; least: number; good: 1 | -1 | 0;
+  /** Any change smaller than this is only wobble, and how to say a bigger one: "25 min". */
+  small: number; by: (v: number) => string;
+  /** Today's isn't finished until midnight. */
+  soFar?: boolean;
+  /** Not measured every day, so the latest is the one that counts. */
+  rare?: boolean;
+}
 const watch = (get: (g: NonNullable<ReturnType<typeof Garmin.dayOn>>) => number | undefined) => (d: string) => { const g = Garmin.dayOn(d); return (g && get(g)) ?? null; };
-const whole = (v: number) => Math.round(v).toLocaleString("en-GB");
+const whole = (v: number) => Math.round(v).toLocaleString("en-GB"), tenths = (v: number) => (Math.round(v * 10) / 10).toLocaleString("en-GB");
 /** Hours asleep the night before: from the watch, or typed in at a check-in. */
 export function sleepOn(d: string): number | null { const s = Garmin.dayOn(d)?.sleep_s; return s ? s / 3600 : Store.checkResults("sleep").find((c) => c.date === d)?.result.hours ?? null; }
 export const METRICS: Metric[] = [
-  { id: "sleep", name: "Sleep", about: "", on: sleepOn, text: hoursText, axis: (v) => Math.round(v * 10) / 10 + " h", least: 3, good: 1 },
-  { id: "hr", name: "Resting heart rate", about: "Lower than your usual is a good sign. Well above it can mean you're tired, stressed or getting ill.", on: watch((g) => g.hr_rest), text: (v) => whole(v) + " bpm", least: 10, good: -1 },
-  { id: "hrv", name: "HRV", about: "Heart rate variability: how much the gap between heartbeats changes while you sleep. Compare it with your own usual, not anyone else's. A drop can mean you haven't recovered.", on: watch((g) => g.hrv), text: (v) => whole(v) + " ms", least: 20, good: 1 },
-  { id: "steps", name: "Steps", about: "", on: watch((g) => g.steps), text: whole, axis: (v) => (v >= 1000 ? Math.round(v / 100) / 10 + "k" : String(v)), least: 2000, good: 1, soFar: true },
-  { id: "stress", name: "Stress", about: "Garmin's score out of 100, worked out from your heart rate. Up to 25 is resting, over 75 is high.", on: watch((g) => g.stress), text: whole, least: 20, good: -1, soFar: true },
-  { id: "battery", name: "Body Battery", about: "Garmin's estimate of your energy, out of 100. This is each day's highest.", on: watch((g) => g.battery_high), text: whole, least: 30, good: 1, soFar: true },
+  { id: "sleep", name: "Sleep", about: "", on: sleepOn, text: hoursText, axis: (v) => Math.round(v * 10) / 10 + " h", least: 3, good: 1, small: 0.25, by: hoursText },
+  { id: "hr", name: "Resting heart rate", about: "Lower than your usual is a good sign. Well above it can mean you're tired, stressed or getting ill.", on: watch((g) => g.hr_rest), text: (v) => whole(v) + " bpm", least: 10, good: -1, small: 1, by: whole },
+  { id: "hrv", name: "HRV", about: "Heart rate variability: how much the gap between heartbeats changes while you sleep. Compare it with your own usual, not anyone else's. A drop can mean you haven't recovered.", on: watch((g) => g.hrv), text: (v) => whole(v) + " ms", least: 20, good: 1, small: 2, by: whole },
+  { id: "vo2", name: "VO2 max", about: "How much oxygen your body can use when you work hard, so it's a good guide to how fit your heart and lungs are. Garmin estimates it from outdoor runs and brisk walks of 15 minutes or more, so it isn't there every day.", on: Garmin.vo2On, text: tenths, least: 5, good: 1, small: 0.5, by: tenths, rare: true },
+  { id: "steps", name: "Steps", about: "", on: watch((g) => g.steps), text: whole, axis: (v) => (v >= 1000 ? Math.round(v / 100) / 10 + "k" : String(v)), least: 2000, good: 1, small: 300, by: whole, soFar: true },
+  { id: "stress", name: "Stress", about: "Garmin's score out of 100, worked out from your heart rate. Up to 25 is resting, over 75 is high.", on: watch((g) => g.stress), text: whole, least: 20, good: -1, small: 1.5, by: whole, soFar: true },
+  { id: "battery", name: "Body Battery", about: "Garmin's estimate of your energy, out of 100. This is each day's highest.", on: watch((g) => g.battery_high), text: whole, least: 30, good: 1, small: 2, by: whole, soFar: true },
 ];
 /** The average between those days, and how many days it's from. */
 export function averageOf(m: Metric, from: string, to: string): { value: number; n: number } | null { return average(m, since(from), to); }
@@ -252,6 +266,20 @@ export const metric = (id: string) => METRICS.find((m) => m.id === id)!;
     your body doesn't start again when a plan does, so this is the one thing that looks further
     back than day one. */
 export function usual(m: Metric, day: string): number | null { const a = average(m, addDays(day, -28), addDays(day, -1)); return a && a.n >= 7 ? a.value : null; }
+
+/** The day your progress counts from: your plan's first day, or the day you started fresh if
+    that's later. With no plan under way it's the first day there's anything for. */
+export const startDay = (today = todayDate()) => periodOf("plan", today).from;
+/** One figure from your first week to now. */
+export function trendFor(m: Metric, today = todayDate()): Trend | null {
+  return trendOf(daysIn(startDay(today), today).flatMap((d) => { const v = m.soFar && d === today ? null : m.on(d); return v == null ? [] : [{ date: d, value: v }]; }), m.rare);
+}
+/** The same for one of a body scan's figures, counting any from the week before you started, so a
+    scan taken to begin with is where it starts. If they're all older, it's the last one. */
+export function scanTrend(key: string, today = todayDate()): Trend | null {
+  const all = daily(Store.checkResults("body_scan").flatMap((c) => (c.result[key] == null || c.date > today ? [] : [{ date: c.date, value: c.result[key] }]))), mine = all.filter((p) => p.date >= addDays(startDay(today), -7));
+  return trendOf(mine.length ? mine : all.slice(-1), true);
+}
 
 /** One point a week, on each Monday, for long stretches where one a day would be a scribble. */
 export function weekly(from: string, to: string, on: (d: string) => number | null): { date: string; value: number }[] {
