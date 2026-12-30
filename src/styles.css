@@ -353,12 +353,6 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 .macros b { font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .macros b i { font-style: normal; font-weight: 400; font-size: 13px; color: var(--muted); }
 .macros .bar { height: 6px; }
-.view > .meal { gap: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
-.mealhead { display: flex; justify-content: space-between; align-items: center; min-height: 44px; }
-.mealhead > button:first-child { flex: 1; display: flex; align-items: baseline; gap: 10px; min-height: 44px; padding: 8px 0; border: 0; background: none; text-align: left; }
-.mealhead .iconbtn { margin-right: -10px; color: var(--text); }
-.meal .list .listrow { min-height: 48px; border-top: 0; font-variant-numeric: tabular-nums; }
-.meal .list .listrow b { font-weight: 400; }
 .dock { position: sticky; z-index: 4; bottom: var(--tabs); margin: 0 -16px; padding: 14px 16px 10px; background: linear-gradient(transparent, var(--bg) 24%); }
 .adding { gap: 16px; min-height: calc(100dvh - 36px - env(safe-area-inset-top)); }
 .titlepick { flex: 1; display: flex; align-items: baseline; gap: 6px; font-size: 22px; font-weight: 700; }
@@ -415,8 +409,8 @@ input[type=date].field { -webkit-appearance: none; appearance: none; }
 /* The chat opens at its newest message (components/newest.ts), so the top of it stays in view. */
 .coach .top { position: sticky; top: calc(36px + env(safe-area-inset-top)); z-index: 3; min-height: 44px; margin: 0 -16px; padding: 0 16px 6px; background: var(--bg); }
 #app:has(> .coach) > .failbanner { position: sticky; top: calc(36px + env(safe-area-inset-top)); z-index: 5; }
-.ideas { display: grid; gap: 10px; }
-.ideas p { margin-bottom: 4px; }
+.coach .ideas { display: grid; gap: 10px; }
+.coach .ideas p { margin-bottom: 4px; }
 .talk { display: flex; flex-direction: column; gap: 10px; }
 .bubble { max-width: 86%; padding: 10px 14px; border-radius: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .bubble.me { align-self: flex-end; background: var(--line); border-bottom-right-radius: 5px; }
@@ -663,7 +657,6 @@ button.more { border: 0; background: none; cursor: pointer; }
 
 /* ---- the Food tab: what you could eat, and how you've been eating ---- */
 .lookback .listrow b { font-weight: 600; }
-.ideas { gap: 4px !important; display: grid; }
 .points { display: grid; }
 .points li { display: flex; gap: 12px; padding: 12px 0; }
 .points li + li { border-top: 1px solid var(--line); }
@@ -895,7 +888,45 @@ button.more { border: 0; background: none; cursor: pointer; }
 .card.call { gap: 8px; background: linear-gradient(165deg, var(--raised), var(--surface) 75%); }
 .advice.card h2 { font-size: 18px; }
 a.card .dim { color: var(--muted); }
+
+/* sections that stay shut until you tap them, with their total on the outside (components/Fold.tsx) */
+.folds { display: grid; gap: 8px; }
+.card.fold { padding: 0; gap: 0; border-radius: 18px; }
+.foldhead { display: flex; align-items: center; padding-right: 10px; }
+.foldhead h2 { flex: 1; min-width: 0; }
+.foldhead h2 > button { width: 100%; min-height: 66px; display: flex; align-items: center; gap: 12px; padding: 9px 10px 9px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.foldhead h2 span:not(.chip, .chev) { min-width: 0; }
+.foldhead h2 > button > span:nth-child(2) { flex: 1; display: grid; gap: 1px; }
+.foldhead b { font-size: 17px; font-weight: 650; line-height: 1.3; }
+.foldhead .dim { font-size: 14px; font-weight: 400; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.foldhead .chev { display: flex; transition: transform .2s; }
+.fold.open .foldhead .chev { transform: rotate(180deg); }
+.addround { flex: none; width: 46px; height: 46px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgb(255 255 255 / .09); color: var(--text); cursor: pointer; }
+.addround svg { width: 22px; height: 22px; }
+.fold.empty .chip { background: none; color: var(--hi); box-shadow: inset 0 0 0 1.5px var(--tint), inset 0 0 0 99px rgb(255 255 255 / .05); }
+.foldin { display: grid; gap: 10px; padding: 2px 16px 16px; }
+.foldin[hidden] { display: none; }
+.foldin > * { min-width: 0; }
+.foldin > .btn { justify-self: start; }
+.foldin .listrow { min-height: 50px; font-variant-numeric: tabular-nums; }
+.foldin .listrow b { font-weight: 500; }
+.foldin .addrow { border-color: rgb(110 128 176 / .28); }
+.foldin .addrow:first-child { border-top: 0; }
+.twoup { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.twoup .btn { justify-content: center; }
+/* the day's total */
+.daysum .bar { background: rgb(11 16 32 / .5); }
+.daysum .bar i { background: var(--hue); }
+.daysum .bar.hit i { background: var(--good); }
 @media (max-width: 359px) {
+  .foldhead { padding-right: 8px; }
+  .foldhead h2 > button { gap: 9px; padding-left: 11px; padding-right: 6px; }
+  .foldhead .dim { font-size: 13px; }
+  .foldhead .chev svg { width: 18px; height: 18px; }
+  .addround { width: 44px; height: 44px; }
+  .macros { gap: 10px; }
+  .macros b { font-size: 15px; }
+  .macros b i { font-size: 12px; }
   .tilebody { padding: 11px 11px 12px; }
   .tile .tilemain b { font-size: 24px; }
   .tile .tilehead { gap: 6px; font-size: 13px; }

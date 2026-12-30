@@ -1,5 +1,6 @@
-/* The Food tab: a day's food against your targets, and the screen for adding to it. */
-import { useMemo, useState } from "react";
+/* The Food tab: a day's food against your targets, then each meal in its own section, shut until
+   you tap it. And the screen for adding to it. */
+import { useEffect, useMemo, useState } from "react";
 import { lookAt, targetNow } from "../data/eating";
 import { dayOn } from "../data/garmin";
 import * as Store from "../data/store";
@@ -8,11 +9,13 @@ import { lookUp, searchBrands } from "../data/openFoodFacts";
 import { MEALS, mealName, type Food, type FoodEntry, type Meal, type SavedMeal } from "../data/tables";
 import { AmountSheet, EntrySheet, MealSheet, OwnFoodSheet, PhotoSheet, QuickAddSheet, SavedMealSheet } from "../components/FoodSheets";
 import { ICONS, tie, toast, useStore } from "../components/common";
+import { Fold } from "../components/Fold";
 import { MealIdeas } from "../components/MealIdeas";
 import { MfpSheet } from "../components/MfpSheet";
 import { TextBox } from "../components/Mic";
 import { Scanner } from "../components/Scanner";
 import { UpdateNeeded } from "../components/UpdateNeeded";
+import type { IconName } from "../components/Widgets";
 import { amountText, litres, mealAt, nice, pickOf, portion, realBarcode, recentFoods, sameBarcode, searchFoods, totals, wordsOf, type FoodPick, type FoodTargets, type Totals } from "../lib/food";
 import { addDays, dayDate, daysBetween, isDate, longDate, relativeDate, todayDate } from "../lib/dates";
 
@@ -40,8 +43,9 @@ export function FoodView({ date: asked }: { date: string }) {
         <button className="iconbtn" aria-label="The day after" disabled={ahead >= AHEAD} onClick={() => go(addDays(date, 1))}>{ICONS.right()}</button>
       </header>
       <DaySummary t={totals(all)} targets={targetsOn(date)} any={all.length > 0} burned={dayOn(date)?.kcal_total} soFar={date === today} />
-      {date === today && <><LookBack today={today} /><MealIdeas today={today} /></>}
-      {MEALS.map((m) => <MealBlock key={m.id} meal={m.id} date={date} today={today} entries={all.filter((e) => e.meal === m.id)} onEntry={setEntry} onMeal={() => setMeal(m.id)} />)}
+      {date === today && <News today={today} />}
+      <Meals key={date} date={date} today={today} back={asked === date} all={all} onEntry={setEntry} onMeal={setMeal} />
+      {date === today && <LookBack today={today} />}
       <button className="btn quiet" onClick={() => setMfp(true)}>Import from MyFitnessPal</button>
       <div className="dock"><a className="btn primary big wide" data-testid="add-food" href={addNow(date)}>Add food</a></div>
       {entry && <EntrySheet entry={entry} onClose={() => setEntry(null)} />}
@@ -59,7 +63,7 @@ const list = (words: string[]) => (words.length < 2 ? words.join("") : words.sli
 function DaySummary({ t, targets, any, burned, soFar }: { t: Totals; targets: FoodTargets | null; any: boolean; burned?: number; soFar: boolean }) {
   const left = targets ? targets.kcal - t.kcal : 0;
   return (
-    <section className="daysum" aria-label="Today's total">
+    <section className="card in-food daysum" aria-label={soFar ? "Today's total" : "The day's total"}>
       <p><b className="bignum">{n0(targets ? Math.abs(left) : t.kcal)}</b> {!targets ? "kcal so far" : left >= 0 ? "kcal left" : "kcal over"}</p>
       {targets && <><Bar value={t.kcal} of={targets.kcal} /><p className="dim">{n0(t.kcal)} eaten of {n0(targets.kcal)}{soFar && <>. <a href="#/eating/target" data-testid="why-kcal">Why {n0(targets.kcal)}?</a></>}</p></>}
       <div className="macros">{(["protein", "carbs", "fat"] as const).map((k) => (
@@ -72,33 +76,46 @@ function DaySummary({ t, targets, any, burned, soFar }: { t: Totals; targets: Fo
   );
 }
 
-/** One line on how you've been eating, with the whole story a tap away. A target that's just
-    changed, or is about to, is the bigger news. */
+/** A target that's just changed, or is about to. */
+function News({ today }: { today: string }) {
+  const news = targetNow(today)?.news;
+  return news ? <div className="list lookback"><a className="listrow" href="#/eating/target" data-testid="target-news"><span><b>{tie(news)}</b><span className="dim">See why</span></span><span className="chev">{ICONS.right()}</span></a></div> : null;
+}
+/** One line on how you've been eating, with the whole story a tap away. */
 function LookBack({ today }: { today: string }) {
-  const l = lookAt(today), news = targetNow(today)?.news;
-  if (!l.days && !news && !Store.rows("food").length) return null;   // nothing to look back on yet
-  return <div className="list lookback">
-    {news && <a className="listrow" href="#/eating/target" data-testid="target-news"><span><b>{tie(news)}</b><span className="dim">See why</span></span><span className="chev">{ICONS.right()}</span></a>}
-    <a className="listrow" href="#/eating" data-testid="look-back"><span><b>How you're eating</b><span className="dim">{tie(l.short)}</span></span><span className="chev">{ICONS.right()}</span></a>
-  </div>;
+  const l = lookAt(today);
+  if (!l.days && !Store.rows("food").length) return null;   // nothing to look back on yet
+  return <div className="list lookback"><a className="listrow" href="#/eating" data-testid="look-back"><span><b>How you're eating</b><span className="dim">{tie(l.short)}</span></span><span className="chev">{ICONS.right()}</span></a></div>;
 }
 
-function MealBlock({ meal, date, today, entries, onEntry, onMeal }: { meal: Meal; date: string; today: string; entries: FoodEntry[]; onEntry: (e: FoodEntry) => void; onMeal: () => void }) {
-  const name = mealName(meal), drinks = meal === "drinks", ml = drinks ? entries.reduce((n, e) => n + drinkMl(e), 0) : 0, kcal = totals(entries).kcal;
+const MEAL_ICON: Record<Meal, IconName> = { breakfast: "sunrise", lunch: "sun", dinner: "food", snacks: "snack", drinks: "drink" };
+/** What was open when you went to add something, so it still is when you come back from there. Any
+    other way in and everything starts shut. */
+let openThen = { date: "", ids: [] as string[] };
+function Meals({ date, today, back, all, onEntry, onMeal }: { date: string; today: string; back: boolean; all: FoodEntry[]; onEntry: (e: FoodEntry) => void; onMeal: (m: Meal) => void }) {
+  const [open, setOpen] = useState<string[]>(() => (back && openThen.date === date ? openThen.ids : []));
+  useEffect(() => { openThen = { date: "", ids: [] }; }, []);
+  const toggle = (id: string) => setOpen((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
+  return <div className="folds">
+    {MEALS.map((m) => <MealFold key={m.id} meal={m.id} date={date} today={today} entries={all.filter((e) => e.meal === m.id)} open={open.includes(m.id)} onToggle={() => toggle(m.id)} onAdd={() => { openThen = { date, ids: open }; }} onEntry={onEntry} onMeal={() => onMeal(m.id)} />)}
+    {date === today && <MealIdeas today={today} unfolded={open.includes("ideas")} onToggle={() => toggle("ideas")} />}
+  </div>;
+}
+function MealFold({ meal, date, today, entries, open, onToggle, onAdd, onEntry, onMeal }: { meal: Meal; date: string; today: string; entries: FoodEntry[]; open: boolean; onToggle: () => void; onAdd: () => void; onEntry: (e: FoodEntry) => void; onMeal: () => void }) {
+  const name = mealName(meal), drinks = meal === "drinks", ml = drinks ? entries.reduce((n, e) => n + drinkMl(e), 0) : 0, t = totals(entries);
   const before = entries.length || drinks ? null : lastMeal(meal, date);
+  const total = !entries.length ? (date < today ? "Nothing logged" : "Nothing yet") : drinks ? [ml ? litres(ml) : "", t.kcal || !ml ? n0(t.kcal) + " kcal" : ""].filter(Boolean).join(", ") : n0(t.kcal) + " kcal, " + n0(t.protein) + " g protein";
   return (
-    <section className="meal" aria-label={name}>
-      <div className="mealhead">
-        {entries.length ? <button data-testid={"meal-" + meal} onClick={onMeal}><h2>{name}</h2><span className="dim">{[ml ? litres(ml) : "", kcal || !ml ? n0(kcal) + " kcal" : ""].filter(Boolean).join(", ")}</span></button> : <h2>{name}</h2>}
-        <a className="iconbtn" href={addTo(meal, date)} aria-label={"Add to " + name.toLowerCase()}>{ICONS.plus()}</a>
-      </div>
+    <Fold id={"meal-" + meal} area="food" icon={MEAL_ICON[meal]} name={name} total={tie(total)} empty={!entries.length} open={open} onToggle={onToggle} add={{ label: "Add to " + name.toLowerCase(), href: addTo(meal, date), onClick: onAdd, testId: "add-" + meal }}>
       {entries.length > 0 && <div className="list tight">{entries.map((e) => (
         <button key={e.id} className="listrow" data-testid="food-entry" onClick={() => onEntry(e)}>
           <span><b>{e.name}</b><span className="dim">{[amountText(e.amount, e.unit), e.brand, e.estimated ? "estimate" : ""].filter(Boolean).join(", ")}</span></span><span>{n0(e.kcal)}</span></button>
       ))}</div>}
+      {!entries.length && !before && !drinks && <p className="dim">Tap + to add what you had.</p>}
       {before && <button className="btn small" onClick={() => { logItems(before.entries, meal, date); toast("Added"); }}>Same as {relativeDate(before.date, today)}, {n0(totals(before.entries).kcal)} kcal</button>}
       {drinks && <div className="row"><button className="btn small" data-testid="water-250" onClick={() => addWater(date, 250)}>+ 250 ml water</button><button className="btn small" onClick={() => addWater(date, 500)}>+ 500 ml water</button></div>}
-    </section>
+      {entries.length > 0 && <button className="btn quiet small lead" data-testid={"meal-" + meal + "-more"} onClick={onMeal}>Save, copy or delete {drinks ? "these" : "this meal"}</button>}
+    </Fold>
   );
 }
 
@@ -164,6 +181,7 @@ export function AddView({ arg }: { arg: string }) {
         <button className="btn" onClick={() => setSheet({ k: "photo" })}>{ICONS.camera()}Photo</button>
         <button className="btn" onClick={() => setSheet({ k: "quick" })}>{ICONS.bolt()}Quick add</button>
       </div>}
+      {!search && meal === "drinks" && <div className="twoup">{[250, 500].map((ml) => <button key={ml} className="btn withicon" data-testid={"add-water-" + ml} onClick={() => { addWater(date, ml); toast(ml + " ml of water added"); }}>{ICONS.drink()}{ml} ml water</button>)}</div>}
       {lost && <div className="outcome" role="status"><p>{lost.say}</p>{lost.barcode && <div className="row"><button className="btn" onClick={() => void barcode(lost.barcode!)}>Try again</button><button className="btn" onClick={() => { setSheet({ k: "own", barcode: lost.barcode }); setLost(null); }}>Type it in</button></div>}</div>}
       {saved.length > 0 && <section><h3>Saved meals</h3><div>{saved.map((m) => (
         <div className="addrow" key={m.id}><button data-testid="saved-meal" onClick={() => setSheet({ k: "saved", saved: m })}><b>{m.name}</b><span className="dim">{m.items.length} {m.items.length === 1 ? "item" : "items"}, {n0(totals(m.items).kcal)} kcal</span></button>

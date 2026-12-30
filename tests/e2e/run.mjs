@@ -120,6 +120,8 @@ const dragWidget = async (page, id, to) => {
   await touch("touchEnd"); await page.locator(".ghost").waitFor({ state: "detached" }); await cdp.detach();
 };
 const widgetsOn = (page) => page.locator(".widget:not(.bare)").evaluateAll((all) => all.map((e) => e.dataset.id));
+/** Open one of the sections on the Food tab, which all start shut. */
+const unfold = async (page, id) => { const b = page.getByTestId(id + "-open"); await b.waitFor(); if ((await b.getAttribute("aria-expanded")) === "false") await b.click(); };
 /** Finish the session on screen, and go from "Done" back to Insights. */
 const finish = async (page) => { await page.getByTestId("toggle-done").click(); await page.getByTestId("done-today").click(); await page.waitForURL(/#\/insights/); };
 const noSidewaysScroll = async (page) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "page scrolls sideways");
@@ -1338,7 +1340,22 @@ async function food() {
     await page.getByRole("button", { name: "Undo" }).click();
     await until("taken off", () => db.food_entries.length === 1);
     await finish();
-    await page.getByTestId("food-entry").getByText("Egg, boiled").waitFor();
+    const breakfast = page.getByTestId("meal-breakfast"); await breakfast.getByText(/^1\d\d\skcal, 1\d\sg protein$/).waitFor(); assert.equal(await page.getByTestId("food-entry").count(), 0, "shut, with its total on the outside");
+    await unfold(page, "meal-breakfast"); await page.getByTestId("food-entry").getByText("Egg, boiled").waitFor();
+  });
+
+  await step("Food's sections: all shut to begin with, each with a total and a +, and one you had open stays open while you add to it", async () => {
+    await page.getByRole("link", { name: "Insights", exact: true }).click(); await page.locator(".tabbar").getByRole("link", { name: "Food" }).click(); await page.getByTestId("meal-lunch").waitFor();
+    const folds = page.locator(".fold"); assert.deepEqual(await folds.evaluateAll((all) => all.map((e) => e.dataset.testid)), ["meal-breakfast", "meal-lunch", "meal-dinner", "meal-snacks", "meal-drinks", "ideas"]);
+    assert.deepEqual(await folds.locator("[aria-expanded]").evaluateAll((all) => all.map((e) => e.getAttribute("aria-expanded"))), Array(6).fill("false")); assert.equal(await folds.locator(".addround").count(), 6);
+    await page.getByTestId("ideas").getByText(/^[\d,]+\skcal, \d+\sg protein left$/).waitFor(); await page.getByTestId("meal-lunch").getByText("Nothing yet").waitFor(); await noSidewaysScroll(page); await shot(page, "40-food-shut");
+    await unfold(page, "meal-breakfast"); await page.getByTestId("meal-breakfast-open").click(); await page.getByTestId("food-entry").waitFor({ state: "detached" });
+    // Off to add something and back again.
+    await unfold(page, "meal-breakfast"); await page.getByTestId("add-breakfast").click(); await page.getByRole("link", { name: "Back to Food" }).click(); await page.getByTestId("food-entry").getByText("Egg, boiled").waitFor(); assert.equal(await page.locator(".fold.open").count(), 1);
+    await page.getByRole("button", { name: "The day before" }).click(); await page.getByTestId("meal-breakfast").getByText("Nothing logged").waitFor(); assert.equal(await page.locator(".fold.open").count(), 0); assert.equal(await page.getByTestId("ideas").count(), 0, "ideas are only for today");
+    // Water is one tap once you're adding a drink.
+    await page.goto(BASE + "/#/food"); await page.getByTestId("add-drinks").click(); await page.getByTestId("add-water-250").click(); await page.getByText("250 ml of water added").waitFor(); await expectSaved(page); assert.equal(Number(entry("Water").amount), 250); await page.getByRole("link", { name: "Back to Food" }).click(); await page.getByTestId("meal-drinks").getByText(/^250\sml$/).waitFor();
+    db.food_entries.splice(db.food_entries.indexOf(entry("Water")), 1); await page.reload(); await page.getByTestId("meal-drinks").getByText("Nothing yet").waitFor();
   });
 
   await step("shop-bought food: searched only when asked, credited, and kept for next time", async () => {
@@ -1429,21 +1446,21 @@ async function food() {
     await page.getByRole("button", { name: "Quick add" }).click();
     await page.getByTestId("num-kcal").fill("150"); await page.getByTestId("quick-save").click(); await expectSaved(page);
     await finish();
-    await page.getByTestId("water-250").click(); await page.getByTestId("water-250").click(); await page.getByRole("button", { name: "+ 500 ml water" }).click();
+    await unfold(page, "meal-drinks"); await page.getByTestId("water-250").click(); await page.getByTestId("water-250").click(); await page.getByRole("button", { name: "+ 500 ml water" }).click();
     await until("one entry for water", () => Number(entry("Water")?.amount) === 1000);
     assert.equal(db.food_entries.filter((e) => e.name === "Water").length, 1);
     await page.getByText("1 litre", { exact: false }).first().waitFor();
     await shot(page, "45-food-day");
     await noSidewaysScroll(page);
-    await page.getByTestId("food-entry").filter({ hasText: "Egg, boiled" }).click();
+    await unfold(page, "meal-breakfast"); await page.getByTestId("food-entry").filter({ hasText: "Egg, boiled" }).click();
     await page.getByTestId("amount").fill("3"); await page.getByRole("dialog").getByRole("button", { name: "Snacks" }).click(); await page.getByTestId("amount-save").click(); await expectSaved(page);
     const e = entry("Egg, boiled"); assert.deepEqual([Number(e.amount), e.meal], [3, "snacks"]); assert.ok(e.kcal > 200);
-    await page.getByTestId("food-entry").filter({ hasText: "Quick add" }).click(); await page.getByTestId("entry-delete").click();
+    await unfold(page, "meal-snacks"); await page.getByTestId("food-entry").filter({ hasText: "Quick add" }).click(); await page.getByTestId("entry-delete").click();
     await until("deleted", () => !entry("Quick add"));
   });
 
   await step("save a meal, add it in one go, and repeat yesterday's", async () => {
-    await page.getByTestId("meal-dinner").click();
+    await unfold(page, "meal-dinner"); await page.getByTestId("meal-dinner-more").click();
     await page.getByTestId("meal-name").fill("Curry night"); await shot(page, "46-meal", false);
     await page.getByRole("dialog").getByRole("button", { name: "Save" }).click(); await expectSaved(page);
     assert.equal(db.saved_meals[0].items.length, 3);
@@ -1454,7 +1471,7 @@ async function food() {
     const half = db.food_entries.find((e) => e.name === "Chicken curry" && e.eaten_on === add(TODAY, 1));
     assert.deepEqual([db.food_entries.length, Number(half.kcal), half.estimated, half.meal], [n + 3, 240, true, "lunch"]);
     await finish();
-    await page.getByRole("button", { name: /Same as today/ }).first().click(); await expectSaved(page);
+    await unfold(page, "meal-dinner"); await page.getByRole("button", { name: /Same as today/ }).first().click(); await expectSaved(page);
     await until("copied", () => db.food_entries.filter((e) => e.eaten_on === add(TODAY, 1)).length > 3);
   });
 
@@ -1913,7 +1930,7 @@ async function eating() {
   const { ctx, page } = await newPhone(fake), today = (meal) => db.food_entries.filter((e) => e.eaten_on === DAY && (!meal || e.meal === meal)), before = today().length; await page.clock.setFixedTime(at); await login(page); await page.goto(BASE + "/#/food");
 
   await step("what you could eat: from what's left today, your own meals first, one tap to add and one to undo", async () => {
-    const part = page.getByTestId("ideas"); await part.getByText(/^For dinner, with 1,320\skcal and 1\d\d\sg of protein left\.$/).waitFor(); assert.equal(await part.getByTestId("idea").count(), 2); await part.getByText("Chilli and rice").waitFor(); assert.match(await part.innerText(), /Had \d+ times/); await shot(page, "93-ideas");
+    const part = page.getByTestId("ideas"); await part.getByText(/^1,320\skcal, 1\d\d\sg protein left$/).waitFor(); await unfold(page, "ideas"); await part.getByText("These fit for dinner.").waitFor(); assert.equal(await part.getByTestId("idea").count(), 3); await part.getByText("Chilli and rice").waitFor(); assert.match(await part.innerText(), /Had \d+ times/); await shot(page, "93-ideas");
     await part.getByTestId("idea").filter({ hasText: "Chilli and rice" }).getByTestId("idea-add").click(); await page.getByText("Added to dinner").waitFor(); await expectSaved(page); assert.deepEqual(today("dinner").map((e) => [e.name, e.kcal]), [["Chilli and rice", 1010]]);
     await page.getByRole("button", { name: "Undo", exact: true }).click(); await expectSaved(page); assert.equal(today().length, before);
   });
@@ -1921,7 +1938,7 @@ async function eating() {
     await page.getByTestId("all-ideas").click(); const sheet = page.getByRole("dialog"); await sheet.getByRole("button", { name: "Dinner", pressed: true }).waitFor(); const fresh = sheet.getByTestId("idea").filter({ hasText: /new idea|Mostly foods/ }).first(), name = await fresh.locator("b").innerText(); await shot(page, "94-all-ideas", false);
     for (const t of await sheet.getByTestId("idea").allInnerTexts()) assert.ok(Number(/([\d,]+)\skcal/.exec(t)[1].replace(",", "")) <= 1320, t);
     await fresh.locator("button").first().click(); await sheet.getByRole("heading", { name }).waitFor(); await sheet.getByText(/^Leaves [\d,]+\skcal/).waitFor(); const n = await sheet.locator(".listrow").count(); await shot(page, "95-one-idea", false); await page.getByTestId("idea-save").click(); await expectSaved(page);
-    assert.ok(n > 1 && today("dinner").length === n && today("dinner").every((e) => e.ref.startsWith("uk:") && e.unit === "g")); await page.getByTestId("ideas").getByText(/^For a snack/).waitFor(); await page.getByRole("button", { name: "Undo", exact: true }).click(); await expectSaved(page); assert.equal(today().length, before);
+    assert.ok(n > 1 && today("dinner").length === n && today("dinner").every((e) => e.ref.startsWith("uk:") && e.unit === "g")); await page.getByTestId("ideas").getByText("These fit for a snack.").waitFor(); await page.getByRole("button", { name: "Undo", exact: true }).click(); await expectSaved(page); assert.equal(today().length, before);
   });
   await step("an idea that isn't for you stays away until you bring it back", async () => {
     await page.getByTestId("all-ideas").click(); const sheet = page.getByRole("dialog"); await sheet.getByRole("button", { name: "Snack" }).click(); const first = sheet.getByTestId("idea").first(), name = await first.locator("b").innerText(), same = sheet.getByTestId("idea").filter({ has: page.getByText(name, { exact: true }) });

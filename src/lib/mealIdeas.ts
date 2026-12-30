@@ -129,6 +129,11 @@ export function pickIdeas(all: Candidate[], room: Room, when: When, day: string,
 
 // ---------------- in words ----------------
 /** What to say about the room that's left. `any` = something's logged today. */
+/** What's left today, in a few words. */
+export function roomShort(left: { kcal: number; protein: number }): string {
+  if (left.kcal < NO_ROOM) return left.kcal < -150 ? "Past today's target, and that's OK" : "Today's calories are done";
+  return Math.round(left.kcal).toLocaleString("en-GB") + " kcal" + (left.protein >= 5 ? ", " + Math.round(left.protein) + " g protein" : "") + " left";
+}
 export function roomText(left: { kcal: number; protein: number }, any: boolean, hour: number): string {
   if (left.kcal < -150) return "You're past today's target, and that's OK. One day doesn't undo anything, so eat as normal tomorrow.";
   if (left.kcal < NO_ROOM) return "That's today's calories done." + (left.protein > 20 ? " A bit short on protein is fine for one day." : "") + " If you're still hungry, have some fruit, veg or a yogurt.";
